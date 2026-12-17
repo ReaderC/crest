@@ -5,7 +5,7 @@ import { content, fade as nameFade, springs } from "../design/motion";
 import { bare as bareNotch } from "./reveal";
 import { livePosition, useNowPlaying } from "../platform/media";
 import { isLinux, isMac, noWinApis, isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
-import { PrivacyDots, usePrivacyDots } from "../features/privacy/PrivacyDots";
+import { Dots, PrivacyDots, usePrivacyDots } from "../features/privacy/PrivacyDots";
 import { privacy, usePresenting } from "../features/privacy/store";
 import { fullscreen, useGamingLive } from "../features/system/gaming";
 import { focusMode, setFocusMode } from "./focus";
@@ -705,8 +705,6 @@ export function Notch() {
             {lineIdle && status !== "open" && !hiddenForFullscreen && <LineProgress along={side ? "y" : "x"} />}
           </div>
           {editing && status !== "open" && <ClosedResize style={style} edge={edge} widest={span} />}
-          {/* Open they stand in the header. */}
-          {status === "open" && !line && !idleLine && <PrivacyDots />}
 
           <AnimatePresence>
             {status === "open" && (
@@ -735,7 +733,7 @@ export function Notch() {
                 {/* The Music tool's cover behind the whole panel; while it shows, the panel takes the closed notch's light ink (darkInk). On a dark
                     theme it stays over the glass, see-through so the glass shows; on a light theme the glass turns off (blocks above). */}
                 <CoverBackdrop glass={glass === "shown"} top={dockTop} />
-                <Header title={t(tab.label)} />
+                <Header title={t(tab.label)} showDots={!line && !idleLine} />
                 {/* Moved in the tree, not by CSS order, so Tab reaches the tools in the order they show (#76). */}
                 {dockTop && dock}
                 <EdgeRider clip on={!dockTop && edge === "top"} className="relative min-h-0 flex-1 overflow-clip">
@@ -839,9 +837,10 @@ function LineProgress({ along }: { along: "x" | "y" }) {
   );
 }
 
-/** Header: tool title on the left, actions + pin on the right. The middle (camera) stays free. */
-function Header({ title }: { title: string }) {
+/** Header: tool title on the left, actions, pin and privacy dots on the right. */
+function Header({ title, showDots }: { title: string; showDots: boolean }) {
   const isPinned = pinned.use();
+  const dots = usePrivacyDots();
   return (
     // Empty header space = drag handle; the hit zone around it starts the drag (one handler, or two drags would run).
     // The title's colour is body's, worked out from the theme's label: set again here so the cover's ink reaches it.
@@ -864,6 +863,11 @@ function Header({ title }: { title: string }) {
         </AnimatePresence>
       </div>
       <div className="flex items-center gap-1">
+        {showDots && dots.length > 0 && (
+          <span className="me-1 flex items-center">
+            <Dots dots={dots} />
+          </span>
+        )}
         {/* Tools render here via <HeaderActions> (src/notch/header.tsx). The grid stacks old and new during a switch. */}
         <div ref={(el) => headerSlot.set(el)} className="grid" />
         <HeaderButton label={isPinned ? t("Lösen") : t("Offen halten")} active={isPinned} onClick={togglePin}>
