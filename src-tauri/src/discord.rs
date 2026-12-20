@@ -65,6 +65,7 @@ pub struct Call {
     guild_icon: Option<String>,
     mute: bool,
     deaf: bool,
+    push_to_talk: bool,
     speaking: bool,
     members: Vec<Member>,
 }
@@ -76,6 +77,7 @@ pub struct Member {
     name: String,
     avatar: String,
     speaking: bool,
+    speaking_at: u64,
     muted: bool,
 }
 
@@ -168,8 +170,12 @@ struct Session {
     guild_id: Option<String>,
     /// Who is speaking right now (user IDs).
     speaking: HashMap<String, bool>,
+    /// Monotonic sequence of when each speaking user started talking, so the most recent speaker shows first.
+    speaking_order: HashMap<String, u64>,
+    speaking_seq: u64,
     mute: bool,
     deaf: bool,
+    push_to_talk: bool,
 }
 
 type Res<T> = Result<T, String>;
@@ -187,8 +193,11 @@ impl Session {
             call: None,
             guild_id: None,
             speaking: HashMap::new(),
+            speaking_order: HashMap::new(),
+            speaking_seq: 0,
             mute: false,
             deaf: false,
+            push_to_talk: false,
         }
     }
 
@@ -272,6 +281,9 @@ impl Session {
             ("GET_VOICE_SETTINGS", _) | ("DISPATCH", "VOICE_SETTINGS_UPDATE") => {
                 self.mute = data["mute"].as_bool().unwrap_or(self.mute);
                 self.deaf = data["deaf"].as_bool().unwrap_or(self.deaf);
+                if let Some(ptt) = is_push_to_talk(data) {
+                    self.push_to_talk = ptt;
+                }
                 self.publish();
             }
             ("GET_SELECTED_VOICE_CHANNEL", _) => self.set_channel(data).await?,
@@ -291,12 +303,23 @@ impl Session {
             }
             ("DISPATCH", "SPEAKING_START" | "SPEAKING_STOP") => {
                 if let Some(id) = data["user_id"].as_str() {
-                    self.speaking.insert(id.to_string(), evt == "SPEAKING_START");
+                    let on = evt == "SPEAKING_START";
+                    self.speaking.insert(id.to_string(), on);
+                    if on {
+                        self.speaking_seq += 1;
+                        self.speaking_order.insert(id.to_string(), self.speaking_seq);
+                    } else {
+                        self.speaking_order.remove(id);
+                    }
                     self.publish();
                 }
             }
             ("DISPATCH", "VOICE_STATE_CREATE" | "VOICE_STATE_UPDATE") => {
                 let m = member(data);
+                if m.muted {
+                    self.speaking.remove(&m.id);
+                    self.speaking_order.remove(&m.id);
+                }
                 if let Some(call) = self.call.as_mut() {
                     match call.members.iter_mut().find(|x| x.id == m.id) {
                         Some(x) => *x = m,
@@ -307,6 +330,8 @@ impl Session {
             }
             ("DISPATCH", "VOICE_STATE_DELETE") => {
                 let id = data["user"]["id"].as_str().unwrap_or_default();
+                self.speaking.remove(id);
+                self.speaking_order.remove(id);
                 if let Some(call) = self.call.as_mut() {
                     call.members.retain(|x| x.id != id);
                 }
@@ -379,6 +404,7 @@ impl Session {
                 }
             }
             self.speaking.clear();
+            self.speaking_order.clear();
         }
         let Some(id) = new else {
             self.call = None;
@@ -417,8 +443,10 @@ impl Session {
         let call = self.call.clone().map(|mut c| {
             c.mute = self.mute;
             c.deaf = self.deaf;
+            c.push_to_talk = self.push_to_talk;
             for m in &mut c.members {
                 m.speaking = self.speaking.get(&m.id).copied().unwrap_or(false);
+                m.speaking_at = if m.speaking { self.speaking_order.get(&m.id).copied().unwrap_or(0) } else { 0 };
             }
             c.speaking = self.me.as_ref().is_some_and(|me| self.speaking.get(me).copied().unwrap_or(false));
             c
@@ -474,7 +502,12 @@ fn member(v: &Value) -> Member {
     let name = v["nick"].as_str().or(user["global_name"].as_str()).or(user["username"].as_str()).unwrap_or_default().to_string();
     let vs = &v["voice_state"];
     let muted = ["mute", "self_mute", "deaf", "self_deaf"].iter().any(|k| vs[*k].as_bool().unwrap_or(false));
-    Member { id, name, avatar, speaking: false, muted }
+    Member { id, name, avatar, speaking: false, speaking_at: 0, muted }
+}
+
+/// Whether Discord's voice settings payload selects Push-to-Talk mode.
+fn is_push_to_talk(data: &Value) -> Option<bool> {
+    data["mode"]["type"].as_str().map(|mode| mode == "PUSH_TO_TALK")
 }
 
 /// Minimal URL encoding for form fields.
@@ -485,4 +518,16 @@ fn encode(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_push_to_talk_from_voice_settings() {
+        assert_eq!(is_push_to_talk(&json!({ "mode": { "type": "PUSH_TO_TALK" } })), Some(true));
+        assert_eq!(is_push_to_talk(&json!({ "mode": { "type": "VOICE_ACTIVITY" } })), Some(false));
+        assert_eq!(is_push_to_talk(&json!({ "mute": false })), None);
+    }
 }

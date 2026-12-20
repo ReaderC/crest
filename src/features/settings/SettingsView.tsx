@@ -1617,7 +1617,7 @@ const NO_LINUX_PARTS = new Set<PartId>(["discord", "downloads"]);
 
 /** Parts of the closed row (notch and capsule share them): drag to reorder, switch on/off. Same pattern as `Tools()`. */
 function ClosedParts() {
-  const { closed: c, music, tools, notices, github, leetcode: lcSettings, dock, screenTime } = settings.use();
+  const { closed: c, music, discord, tools, notices, github, leetcode: lcSettings, dock, screenTime } = settings.use();
   const [dragging, setDragging] = useState<PartId | null>(null);
   const setClosed = (patch: (cur: ClosedSettings) => Partial<ClosedSettings>) => updateSettings((cur) => ({ closed: { ...cur.closed, ...patch(cur.closed) } }));
   // Only these always show; battery, power and temperature can be missing, so they cannot keep the part alone. The network
@@ -1685,6 +1685,7 @@ function ClosedParts() {
                 {/* Every lyric in the closed notch, the lyrics-only row included, which shows lyrics with the title off too (#212). */}
                 {id === "title" && (on || music.notchLyrics) && <SubSwitch label={t("Songtext")} checked={closedLyrics(music)} onChange={(v) => setMusic(closedLyricsPatch(v))} />}
                 {on && id === "title" && <SubSwitch label={t("Endlos scrollen")} checked={music.titleLoop} onChange={(titleLoop) => setMusic({ titleLoop })} />}
+                {on && id === "discord" && <SubSwitch label={t("Sprechende")} checked={discord.closedSpeakers} onChange={(closedSpeakers) => updateSettings((cur) => ({ discord: { ...cur.discord, closedSpeakers } }))} />}
                 <Switch label={t(label)} checked={on} onChange={(v) => setClosed((cur) => ({ parts: { ...cur.parts, [id]: v } }))} />
               </div>
             </Reorder.Item>
@@ -1741,7 +1742,7 @@ function Discord() {
   const s = settings.use();
   const state = discordState.use();
   const [id, setId] = useState(s.discord.clientId);
-  const save = () => updateSettings({ discord: { clientId: id.trim() } });
+  const save = () => updateSettings({ discord: { ...s.discord, clientId: id.trim() } });
   return (
     <Group title="Discord" id="settings-discord">
       <Row icon="cable" label={t("Status")} hint={state.error ? tBackend(state.error) : undefined}>
