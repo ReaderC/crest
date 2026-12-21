@@ -2,8 +2,9 @@ import { askNotch } from "../../lib/tauriTransport";
 import { isNotchWindow } from "../../lib/windowKind";
 import { createStore } from "../../lib/store";
 import { isMac } from "../../platform/native";
-import { keepAwake } from "../../platform/services";
+import { keepAwake, systemControls } from "../../platform/services";
 import { awakeStart, type Awake } from "./awake";
+import { powerTimerAfterGap, powerTimerState, powerTimerWarning, type PowerTimer, type PowerWarning } from "./powerTimer";
 
 /** Keep awake; never saved, so Crest always starts with it off. */
 export const awake = createStore<Awake>(null);
@@ -31,3 +32,58 @@ export function stopAwake() {
 
 // A reloaded notch starts off, so the backend must too. Another window loading must not end the notch's keep-awake.
 if (!isMac && isNotchWindow) void keepAwake(false, null).catch(() => {});
+
+/** Scheduled power action (#159); never saved, so Crest never runs a leftover shutdown after restarting. */
+export const powerTimer = createStore<PowerTimer | null>(null);
+/** Current warning mark or 10 s countdown published by the 1 s interval (immune to long-timeout sleep drift). */
+export const powerWarning = createStore<PowerWarning | null>(null);
+
+let powerTick: number | undefined;
+let powerError: ((e: unknown) => void) | undefined;
+
+function publishWarning(next: PowerWarning | null) {
+  const prev = powerWarning.get();
+  if (prev?.final === next?.final && prev?.seconds === next?.seconds) return;
+  powerWarning.set(next);
+}
+
+export function cancelPowerTimer() {
+  window.clearInterval(powerTick);
+  powerTick = undefined;
+  powerError = undefined;
+  powerTimer.set(null);
+  publishWarning(null);
+}
+
+/** Starts a scheduled power action; replaces any previous one. Cancels silently if the PC slept past the due time. */
+export function startPowerTimer(next: PowerTimer, onError?: (e: unknown) => void) {
+  // The taskbar has its own stores and cannot show the notch's warnings.
+  if (!isNotchWindow) return;
+  window.clearInterval(powerTick);
+  powerError = onError;
+  powerTimer.set(next);
+  let lastTick = Date.now();
+  publishWarning(powerTimerWarning(next, lastTick));
+  // Checked once a second rather than one long setTimeout so sleep drift is detected cleanly.
+  powerTick = window.setInterval(() => {
+    const now = Date.now();
+    const gap = now - lastTick;
+    lastTick = now;
+    const cur = powerTimer.get();
+    if (!cur) return cancelPowerTimer();
+    const restarted = powerTimerAfterGap(cur, now, gap);
+    if (restarted) {
+      powerTimer.set(restarted);
+      publishWarning(powerTimerWarning(restarted, now));
+      return;
+    }
+    const state = powerTimerState(cur, now);
+    if (state === "wait") {
+      publishWarning(powerTimerWarning(cur, now));
+      return;
+    }
+    const err = powerError;
+    cancelPowerTimer();
+    if (state === "fire") void systemControls.power(cur.action).catch((e) => err?.(e));
+  }, 1000);
+}

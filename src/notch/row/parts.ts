@@ -130,6 +130,7 @@ export function partTool(part: string): string | null {
     case "script":
       return "notices";
     case "awake":
+    case "powerTimer":
     case "bluetooth":
       return "overview";
     case "screentime":

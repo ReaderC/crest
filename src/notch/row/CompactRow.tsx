@@ -32,7 +32,8 @@ import { ScriptParts, scriptPartsWidth } from "./parts/ScriptPart";
 import { scriptParts } from "../../features/notices/store";
 import { Coffee } from "../../ui/iconset";
 import { t } from "../../i18n";
-import { awake } from "../../features/overview/store";
+import { awake, powerTimer } from "../../features/overview/store";
+import { POWER_RING, PowerTimerRing } from "../../features/overview/PowerNotice";
 import { DownloadsPart, downloadsCaption, downloadsWidth } from "./parts/DownloadsPart";
 import { useBtPart } from "./parts/BtPart";
 import { useDayPart, useScreenTimePart } from "./parts/ScreenTimePart";
@@ -90,6 +91,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const readings = useReadings(closed, gaming);
   const dots = usePrivacyDots();
   const awakeOn = !!awake.use();
+  const scheduledPower = powerTimer.use();
   const gh = useGithubToday();
   const lc = useLeetcodeToday();
   const weather = useWeatherNow(closed.parts.weather);
@@ -169,6 +171,9 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     }
   }
   if (awakeOn) fixed("awake", 13, () => <Coffee size={13} weight="fill" className="text-label-2" aria-label={t("PC bleibt wach")} />);
+  if (scheduledPower) {
+    fixed("powerTimer", POWER_RING, () => <PowerTimerRing timer={scheduledPower} />);
+  }
   if (dots.length) fixed("privacy", dotsWidth(dots.length), () => <Dots dots={dots} />);
 
   const items = parts.map((p) => p.item);
