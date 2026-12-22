@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BT_LOW, BT_RINGS, afterConnect, btLine, btLow, btRows, btShown, btView, wifiAction, wifiView, type BtDevice, type WifiNetwork } from "./quickPages.ts";
+import { BT_LOW, BT_RINGS, afterConnect, btLine, btLow, btRows, btShown, btView, merged, wifiAction, wifiView, type BtDevice, type WifiList, type WifiNetwork } from "./quickPages.ts";
 
 const net = (p: Partial<WifiNetwork>): WifiNetwork => ({ ssid: "Home", bars: 3, kind: "personal", saved: false, connected: false, ...p });
 
@@ -39,6 +39,27 @@ test("a failed connection says why, and a rejected key opens the password", () =
   assert.deepEqual(afterConnect("anything"), { note: "Das hat nicht geklappt", password: false, settings: false });
 });
 
+test("while a scan runs the rows update in place, new ones come after and none leaves; only the network in use moves, to the top", () => {
+  const list = (...names: string[]): WifiList => ({ state: "allowed", networks: names.map((n) => net({ ssid: n.replace("*", ""), connected: n.endsWith("*") })) });
+  const names = (l: WifiList | null) => l?.networks.map((n) => n.ssid + (n.connected ? "*" : ""));
+  const shown = list("Home*", "Cafe", "Lab");
+  assert.deepEqual(names(merged(shown, list("Home*", "Zoo", "Lab"))), ["Home*", "Cafe", "Lab", "Zoo"]);
+  assert.deepEqual(names(merged(shown, list("Lab*", "Home"))), ["Lab*", "Home", "Cafe"]);
+  // Left: what Windows no longer lists is not in use either.
+  assert.deepEqual(names(merged(shown, list("Cafe"))), ["Home", "Cafe", "Lab"]);
+  // A new signal shows where the row stands.
+  assert.equal(merged(shown, { state: "allowed", networks: [net({ ssid: "Cafe", bars: 1 })] })!.networks[1].bars, 1);
+  // Nothing new: the same list, so nothing renders.
+  assert.equal(merged(shown, structuredClone(shown)), shown);
+  // Nothing to list yet, after a consent just given or a scan that found none: the page searches.
+  for (const before of [null, list(), { state: "ask", networks: [] } as WifiList]) {
+    assert.equal(merged(before, list()), null);
+    assert.deepEqual(names(merged(before, list("Home"))), ["Home"]);
+  }
+  // A consent taken back shows at once.
+  assert.equal(merged(shown, { state: "denied", networks: [] })!.state, "denied");
+});
+
 test("the Wi-Fi page opens at its one size and never asks for another as networks come in", () => {
   const panel = readFileSync(new URL("./window/QuickPanel.tsx", import.meta.url), "utf8");
   const page = readFileSync(new URL("./window/WifiPage.tsx", import.meta.url), "utf8");
@@ -64,7 +85,8 @@ test("the Wi-Fi page scans each time it sees the radio come on, at its consent a
   assert.match(readFileSync(new URL("./window/QuickPanel.tsx", import.meta.url), "utf8"), /onPointerEnter=\{onNear\}/);
   // The page's three scans: the radio coming on, the consent's answer, the refresh button.
   assert.equal(src.match(/read\(true\)/g)?.length, 3);
-  for (const timer of ["setInterval", "setTimeout"]) assert.ok(!src.includes(timer), `WifiPage.tsx must not contain ${timer}`);
+  // Its one timer rereads Windows' own list while a scan runs, and scans nothing (wifiPage.test.ts).
+  assert.equal(src.match(/setTimeout|setInterval/g)?.length, 1);
 });
 
 const dev = (p: Partial<BtDevice>): BtDevice => ({ id: "1", name: "Buds", categories: [], connected: false, battery: null, ...p });

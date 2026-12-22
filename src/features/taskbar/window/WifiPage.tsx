@@ -6,7 +6,7 @@ import { NetGlyph } from "../../../ui/glyphs";
 import { RadioSwitch, type SwitchJob } from "../../overview/QuickControls";
 import { panel, panelHeld } from "../panel";
 import { PAGE_ROW, PASSWORD_ROW } from "../panelModel";
-import { afterConnect, wifiAction, wifiView, type WifiList, type WifiNetwork } from "../quickPages";
+import { afterConnect, merged, wifiAction, wifiView, type WifiList, type WifiNetwork } from "../quickPages";
 import { barsGlyph } from "../statusModel";
 import { QuickPageFrame, away } from "./QuickPage";
 
@@ -19,18 +19,25 @@ const BUTTON = "pressable shrink-0 rounded-full px-2.5 py-1 text-footnote font-m
  * break up Bluetooth audio (#48).
  */
 let pending: Promise<WifiList> | null = null;
+/** The last list in this run: the page draws it in its first frame, and its scan then updates the rows in place. */
+let last: WifiList | null = null;
 export function prescanWifi(): void {
   if (pending) return;
-  pending = taskbar.wifiScan(true).finally(() => (pending = null));
+  pending = taskbar.wifiScan(true).then((l) => (last = l)).finally(() => (pending = null));
   pending.catch(() => {});
+  // What Windows lists already, for that first frame.
+  taskbar.wifiScan(false).then((l) => (last = merged(last, l)), () => {});
 }
+/** How often the page reads Windows' own list again while a scan runs: it fills within a second, the scan's answer takes about 4 s. */
+const REREAD_MS = 600;
 
 /** The network a connect or a disconnect waits on, and which of the two, for its row's caption. */
 type Busy = { ssid: string; disconnect: boolean };
 
 /** The quick panel's Wi-Fi page: the networks nearby once Windows' location consent is given, joined with a click or a password. */
 export function WifiPage({ on, job }: { on: boolean; job: SwitchJob }) {
-  const [list, setList] = useState<WifiList | null>(null);
+  // Only a list with networks: a refusal, a missing adapter or an empty scan may be over by now, so after one the page searches.
+  const [list, setList] = useState<WifiList | null>(() => (last?.networks.length ? last : null));
   const [failed, setFailed] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   // The network whose password row is open, and the one connecting or disconnecting.
@@ -39,12 +46,15 @@ export function WifiPage({ on, job }: { on: boolean; job: SwitchJob }) {
   const [note, setNote] = useState<string | null>(null);
   const view = wifiView(on, list, failed);
 
-  // Resolves once the list or its failure is in, never rejected: `settle` waits on it. A scan joins the one already under way.
+  // Resolves once the list or its failure is in, never rejected: `settle` waits on it. A scan joins the one already under way and its
+  // list replaces the one shown; without one Windows' own list updates it. Only a scan spins the refresh icon: a reread after a
+  // connect may land while one still runs.
   const read = (scan: boolean) => {
-    setScanning(scan);
+    if (scan) setScanning(true);
     return (scan ? (pending ?? taskbar.wifiScan(true)) : taskbar.wifiScan(false))
       .then((l) => {
-        setList(l);
+        last = scan ? l : merged(last, l);
+        setList(last);
         setFailed(null);
         setNote(null);
       })
@@ -52,21 +62,37 @@ export function WifiPage({ on, job }: { on: boolean; job: SwitchJob }) {
         const code = String(e);
         setFailed(code);
         // The last list stays on screen (wifiView), so the failure shows as the footer's note.
-        if (list && code !== "settings") setNote(afterConnect(code).note);
+        if (last?.networks.length && code !== "settings") setNote(afterConnect(code).note);
       })
-      .finally(() => setScanning(false));
+      .finally(() => {
+        if (scan) setScanning(false);
+      });
   };
 
   // Each time the page sees the radio on, as it opens or when it comes on while the page is open, it scans once: a user's action,
-  // never a timer (#48). Meanwhile the networks Windows already knows show at once; an empty report keeps "Searching" instead.
+  // never a timer (#48).
   useEffect(() => {
     if (!on) return;
-    // Only into an empty page: a scan that landed first keeps its list.
-    void taskbar.wifiScan(false).then((l) => {
-      if (l.state !== "allowed" || l.networks.length) setList((now) => now ?? l);
-    }, () => {});
     void read(true);
   }, [on]);
+
+  // While a scan runs, the networks Windows already knows show at once and those it finds as they come: reading its list scans nothing.
+  useEffect(() => {
+    if (!scanning) return;
+    let over = false;
+    let timer = 0;
+    const reread = async () => {
+      const l = await taskbar.wifiScan(false).catch(() => null);
+      if (over) return;
+      if (l) setList((last = merged(last, l)));
+      timer = window.setTimeout(reread, REREAD_MS);
+    };
+    void reread();
+    return () => {
+      over = true;
+      clearTimeout(timer);
+    };
+  }, [scanning]);
 
   useEffect(() => () => panelHeld.set(false), []);
   // Held while Windows' prompt is open: a second click would ask again and the first answer would end the hold.

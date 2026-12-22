@@ -1,7 +1,7 @@
 //! The quick panel's Wi-Fi page, through Windows.Devices.WiFi: the networks nearby, connecting with a saved profile or a
-//! password typed once, and disconnecting.
+//! password typed once, and disconnecting. While a scan runs the page lists what Windows' own list has (`nearby`, wlanapi).
 //!
-//! Windows asks the user's location consent for every call of that namespace. `taskbar_wifi_scan` only reads it (`CheckAccess`,
+//! Windows asks the user's location consent for every call of either. `taskbar_wifi_scan` only reads it (`CheckAccess`,
 //! which never prompts), and only `taskbar_wifi_allow`, run by a click on the page, may show Windows' prompt
 //! (`RequestAccessAsync`). Stato's signal (sysevents.rs) is followed only once `checked` reads allowed. The password passes once,
 //! into Windows' credential, and is never logged nor put in an error: every answer is a fixed word ("denied", "settings", "none",
@@ -11,21 +11,33 @@
 //! command answers "settings" (the bar never runs there anyway).
 
 use std::cmp::Reverse;
+use std::ffi::c_void;
+use std::mem::transmute;
+use std::ptr::{null, null_mut};
+use std::slice::from_raw_parts;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::WebviewWindow;
-use windows::core::HSTRING;
-use windows::Devices::WiFi::{WiFiAccessStatus, WiFiAdapter, WiFiConnectionResult, WiFiConnectionStatus, WiFiReconnectionKind};
+use windows::core::{s, GUID, HSTRING};
+use windows::Devices::WiFi::{WiFiAccessStatus, WiFiAdapter, WiFiAvailableNetwork, WiFiConnectionResult, WiFiConnectionStatus, WiFiReconnectionKind};
 use windows::Networking::Connectivity::{ConnectionProfileFilter, NetworkAuthenticationType, NetworkInformation};
 use windows::Security::Authorization::AppCapabilityAccess::{AppCapability, AppCapabilityAccessStatus};
 use windows::Security::Credentials::PasswordCredential;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HANDLE, HWND};
+use windows::Win32::NetworkManagement::WiFi::{
+    DOT11_AUTH_ALGORITHM, DOT11_AUTH_ALGO_80211_OPEN, DOT11_AUTH_ALGO_80211_SHARED_KEY, DOT11_AUTH_ALGO_OWE, DOT11_AUTH_ALGO_RSNA_PSK, DOT11_AUTH_ALGO_WPA3_SAE,
+    DOT11_AUTH_ALGO_WPA_NONE, DOT11_AUTH_ALGO_WPA_PSK, WLAN_AVAILABLE_NETWORK, WLAN_AVAILABLE_NETWORK_CONNECTED, WLAN_AVAILABLE_NETWORK_HAS_PROFILE,
+    WLAN_AVAILABLE_NETWORK_LIST, WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST,
+};
+use windows::Win32::System::LibraryLoader::GetProcAddress;
 use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
 use windows_future::IAsyncOperation;
 
 use super::bar;
+use crate::sysevents::Wlan;
 
 /// What a network asks to join: nothing, a password, or more than the page offers (Windows' settings).
 #[derive(Serialize, Debug, PartialEq, Clone, Copy)]
@@ -56,11 +68,11 @@ pub struct WifiList {
     networks: Vec<WifiNetwork>,
 }
 
-/// A network as the adapter's report gives it.
+/// A network as the adapter's report or Windows' own list gives it.
 struct Seen {
     ssid: String,
     bars: u8,
-    auth: NetworkAuthenticationType,
+    kind: Kind,
     direct: bool,
 }
 
@@ -70,6 +82,15 @@ fn kind_of(auth: NetworkAuthenticationType) -> Kind {
     match auth {
         A::None | A::Open80211 | A::Owe => Kind::Open,
         A::WpaPsk | A::RsnaPsk | A::Wpa3Sae | A::SharedKey80211 | A::WpaNone => Kind::Personal,
+        _ => Kind::Enterprise,
+    }
+}
+
+/// `kind_of` for Windows' own list.
+fn listed_kind(auth: DOT11_AUTH_ALGORITHM) -> Kind {
+    match auth {
+        DOT11_AUTH_ALGO_80211_OPEN | DOT11_AUTH_ALGO_OWE => Kind::Open,
+        DOT11_AUTH_ALGO_80211_SHARED_KEY | DOT11_AUTH_ALGO_WPA_PSK | DOT11_AUTH_ALGO_WPA_NONE | DOT11_AUTH_ALGO_RSNA_PSK | DOT11_AUTH_ALGO_WPA3_SAE => Kind::Personal,
         _ => Kind::Enterprise,
     }
 }
@@ -84,13 +105,56 @@ fn rows(seen: Vec<Seen>, connected: Option<&str>, saved: &[String]) -> Vec<WifiN
             Some(n) if n.bars >= bars => {}
             Some(n) => {
                 n.bars = bars;
-                n.kind = kind_of(s.auth);
+                n.kind = s.kind;
             }
-            None => out.push(WifiNetwork { connected: connected == Some(s.ssid.as_str()), saved: saved.contains(&s.ssid), kind: kind_of(s.auth), bars, ssid: s.ssid }),
+            None => out.push(WifiNetwork { connected: connected == Some(s.ssid.as_str()), saved: saved.contains(&s.ssid), kind: s.kind, bars, ssid: s.ssid }),
         }
     }
     out.sort_by_key(|n| (!n.connected, Reverse(n.bars), n.ssid.to_lowercase()));
     out
+}
+
+/// Windows' own list as rows. A network with a profile is in it twice, so what one entry says of a name counts for the name.
+fn listed(found: &[WLAN_AVAILABLE_NETWORK]) -> Vec<WifiNetwork> {
+    let name = |n: &WLAN_AVAILABLE_NETWORK| String::from_utf8_lossy(&n.dot11Ssid.ucSSID[..n.dot11Ssid.uSSIDLength.min(32) as usize]).into_owned();
+    let flagged = |flag: u32| found.iter().filter(move |n| n.dwFlags & flag != 0).map(name);
+    let saved: Vec<String> = flagged(WLAN_AVAILABLE_NETWORK_HAS_PROFILE).collect();
+    let seen = found
+        .iter()
+        // A quarter of the quality per bar, as in the adapter's report; Wi-Fi Direct is told by the name its standard gives it.
+        .map(|n| Seen { bars: n.wlanSignalQuality.div_ceil(25) as u8, kind: listed_kind(n.dot11DefaultAuthAlgorithm), direct: name(n).starts_with("DIRECT-"), ssid: name(n) })
+        .collect();
+    rows(seen, flagged(WLAN_AVAILABLE_NETWORK_CONNECTED).next().as_deref(), &saved)
+}
+
+/// The networks in Windows' own list, read in some 30 ms whatever the adapter does: it fills within a second of a scan's start, while
+/// the adapter's report waits some 4 s for the scan's end. None without a WLAN service.
+fn nearby() -> Option<Vec<WifiNetwork>> {
+    type Adapters = unsafe extern "system" fn(HANDLE, *const c_void, *mut *mut WLAN_INTERFACE_INFO_LIST) -> u32;
+    type Networks = unsafe extern "system" fn(HANDLE, *const GUID, u32, *const c_void, *mut *mut WLAN_AVAILABLE_NETWORK_LIST) -> u32;
+    type Free = unsafe extern "system" fn(*const c_void);
+    let wlan = Wlan::open()?;
+    unsafe {
+        let adapters: Adapters = transmute(GetProcAddress(wlan.lib, s!("WlanEnumInterfaces"))?);
+        let networks: Networks = transmute(GetProcAddress(wlan.lib, s!("WlanGetAvailableNetworkList"))?);
+        let free: Free = transmute(GetProcAddress(wlan.lib, s!("WlanFreeMemory"))?);
+        let mut all = null_mut();
+        if adapters(wlan.handle, null(), &mut all) != 0 {
+            return None;
+        }
+        let ids: Vec<GUID> = from_raw_parts((&raw const (*all).InterfaceInfo).cast::<WLAN_INTERFACE_INFO>(), (*all).dwNumberOfItems as usize).iter().map(|a| a.InterfaceGuid).collect();
+        free(all.cast());
+        let mut found = Vec::new();
+        for id in &ids {
+            let mut list = null_mut();
+            // Refused by an adapter that is off.
+            if networks(wlan.handle, id, 0, null(), &mut list) == 0 {
+                found.extend_from_slice(from_raw_parts((&raw const (*list).Network).cast::<WLAN_AVAILABLE_NETWORK>(), (*list).dwNumberOfItems as usize));
+                free(list.cast());
+            }
+        }
+        Some(listed(&found))
+    }
 }
 
 /// Windows' prompt answered "allowed" in this run. An unpackaged app may read "not declared" from `CheckAccess` even then, so
@@ -153,14 +217,22 @@ pub(crate) fn checked() -> &'static str {
     AppCapability::Create(&HSTRING::from("wiFiControl")).and_then(|c| c.CheckAccess()).map(|s| access_word(s, GRANTED.load(Ordering::Relaxed))).unwrap_or("denied")
 }
 
-/// The adapter the page last scanned with. Windows fills `NetworkReport` from the last scan on that same object, so connecting
-/// and rereading go through it: a new object's report may be empty.
+/// The adapter of the page's last finished scan, for connecting: its report holds what that scan found, a new object's only what
+/// Windows' own list has at that moment.
 static ADAPTER: Mutex<Option<WiFiAdapter>> = Mutex::new(None);
 
-/// The value kept in `slot`, or a new one from `find` when `fresh` or none is kept (a failure keeps nothing).
-fn kept<T: Clone>(slot: &Mutex<Option<T>>, fresh: bool, find: impl FnOnce() -> Result<T, &'static str>) -> Result<T, &'static str> {
+/// Held while a scan runs: Windows holds one for 20 s and then fails it when an adapter is looked up meanwhile.
+static SCANNING: Mutex<()> = Mutex::new(());
+
+/// Waits for the scan under way, if any, and keeps the next from starting.
+fn after_scan() -> MutexGuard<'static, ()> {
+    SCANNING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The value kept in `slot`, or a new one from `find` when none is kept (a failure keeps nothing).
+fn kept<T: Clone>(slot: &Mutex<Option<T>>, find: impl FnOnce() -> Result<T, &'static str>) -> Result<T, &'static str> {
     let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-    if let (false, Some(a)) = (fresh, slot.as_ref()) {
+    if let Some(a) = slot.as_ref() {
         return Ok(a.clone());
     }
     let found = find();
@@ -168,16 +240,58 @@ fn kept<T: Clone>(slot: &Mutex<Option<T>>, fresh: bool, find: impl FnOnce() -> R
     found
 }
 
-/// The first Wi-Fi adapter, looked up again when `fresh` (each scan, so an adapter plugged or pulled is seen); "none" without one.
-fn adapter(fresh: bool) -> Result<WiFiAdapter, &'static str> {
-    kept(&ADAPTER, fresh, || {
-        let all = WiFiAdapter::FindAllAdaptersAsync().and_then(|op| op.join()).map_err(|_| "failed")?;
-        all.into_iter().next().ok_or("none")
-    })
+/// A new value from `find`, kept in `slot` only once `scan` has run on it, the lock not held meanwhile: a connect during the scan
+/// still gets the previous object with its full report. With none before it the new one is kept from the start, so nothing looks for
+/// another during the scan (SCANNING). A failed find keeps nothing; a scan that fails to start keeps what it found.
+fn rescanned<T: Clone>(slot: &Mutex<Option<T>>, find: impl FnOnce() -> Result<T, &'static str>, scan: impl FnOnce(&T) -> Result<(), &'static str>) -> Result<T, &'static str> {
+    let found = {
+        let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let found = find();
+        if slot.is_none() {
+            *slot = found.as_ref().ok().cloned();
+        }
+        found
+    };
+    let scanned = found.as_ref().map_or(Ok(()), scan);
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = found.as_ref().ok().cloned();
+    scanned.and(found)
 }
 
-/// The page's rows, after a fresh scan when `scan` (the page's first read and its refresh button). Without consent, only the
-/// state: nothing else is called.
+/// The first Wi-Fi adapter, "none" without one. Each scan looks it up again, so an adapter plugged or pulled is seen.
+fn find_adapter() -> Result<WiFiAdapter, &'static str> {
+    let all = WiFiAdapter::FindAllAdaptersAsync().and_then(|op| op.join()).map_err(|_| "failed")?;
+    all.into_iter().next().ok_or("none")
+}
+
+/// The adapter of the last scan, for connecting and disconnecting.
+fn adapter() -> Result<WiFiAdapter, &'static str> {
+    kept(&ADAPTER, find_adapter)
+}
+
+/// The networks in the adapter's report; one whose read fails is left out.
+fn seen(adapter: &WiFiAdapter) -> Result<Vec<Seen>, &'static str> {
+    let report = adapter.NetworkReport().and_then(|r| r.AvailableNetworks()).map_err(|_| "failed")?;
+    Ok(report
+        .into_iter()
+        .filter_map(|n| {
+            Some(Seen {
+                ssid: n.Ssid().ok()?.to_string_lossy(),
+                bars: n.SignalBars().ok()?,
+                kind: kind_of(n.SecuritySettings().and_then(|s| s.NetworkAuthenticationType()).ok()?),
+                direct: n.IsWiFiDirect().ok()?,
+            })
+        })
+        .collect())
+}
+
+/// The strongest network of that name in the adapter's report.
+fn reported(adapter: &WiFiAdapter, ssid: &str) -> Result<Option<WiFiAvailableNetwork>, &'static str> {
+    let report = adapter.NetworkReport().and_then(|r| r.AvailableNetworks()).map_err(|_| "failed")?;
+    Ok(report.into_iter().filter(|n| n.Ssid().is_ok_and(|s| s.to_string_lossy() == ssid)).max_by_key(|n| n.SignalBars().unwrap_or(0)))
+}
+
+/// The page's rows: after a fresh scan when `scan` (its open, the consent and its refresh button), else as Windows' own list has them
+/// now. Without consent, only the state: nothing else is called.
 #[tauri::command]
 pub async fn taskbar_wifi_scan(window: WebviewWindow, scan: bool) -> Result<WifiList, String> {
     guard(&window)?;
@@ -186,41 +300,36 @@ pub async fn taskbar_wifi_scan(window: WebviewWindow, scan: bool) -> Result<Wifi
         if state != "allowed" {
             return Ok(WifiList { state, networks: vec![] });
         }
-        let adapter = match adapter(scan) {
+        if !scan {
+            return nearby().map(|networks| WifiList { state, networks }).ok_or("failed");
+        }
+        // WinRT runs an operation from its creation: the saved profiles are read during the scan and joined after it.
+        let saved = ConnectionProfileFilter::new().and_then(|f| {
+            f.SetIsWlanConnectionProfile(true)?;
+            NetworkInformation::FindConnectionProfilesAsync(&f)
+        });
+        let found = match SCANNING.try_lock() {
+            // Another bar's scan is under way: its report serves this one too.
+            Err(TryLockError::WouldBlock) => {
+                drop(after_scan());
+                adapter()
+            }
+            // A failed scan still leaves the last report.
+            _held => rescanned(&ADAPTER, find_adapter, |a| a.ScanAsync().map_err(|_| "failed").map(|op| { let _ = op.join(); })),
+        };
+        let adapter = match found {
             Err("none") => return Ok(WifiList { state: "none", networks: vec![] }),
             other => other?,
         };
-        if scan {
-            // A failed scan still leaves the last report.
-            let _ = adapter.ScanAsync().map_err(|_| "failed")?.join();
-        }
-        let report = adapter.NetworkReport().and_then(|r| r.AvailableNetworks()).map_err(|_| "failed")?;
-        // A network whose read fails is left out.
-        let seen = report
-            .into_iter()
-            .filter_map(|n| {
-                Some(Seen {
-                    ssid: n.Ssid().ok()?.to_string_lossy(),
-                    bars: n.SignalBars().ok()?,
-                    auth: n.SecuritySettings().and_then(|s| s.NetworkAuthenticationType()).ok()?,
-                    direct: n.IsWiFiDirect().ok()?,
-                })
-            })
-            .collect();
-        let connected = adapter
-            .NetworkAdapter()
-            .and_then(|a| a.GetConnectedProfileAsync())
-            .and_then(|op| op.join())
-            .and_then(|p| p.WlanConnectionProfileDetails())
-            .and_then(|d| d.GetConnectedSsid())
+        // Asked after the scan, so a network joined or left during it shows; it runs alongside the report's read.
+        let connected = adapter.NetworkAdapter().and_then(|n| n.GetConnectedProfileAsync()).ok();
+        let seen = seen(&adapter)?;
+        let connected = connected
+            .and_then(|op| op.join().and_then(|p| p.WlanConnectionProfileDetails()).and_then(|d| d.GetConnectedSsid()).ok())
             .map(|s| s.to_string_lossy())
-            .ok()
             .filter(|s| !s.is_empty());
-        let saved: Vec<String> = ConnectionProfileFilter::new()
-            .and_then(|f| {
-                f.SetIsWlanConnectionProfile(true)?;
-                NetworkInformation::FindConnectionProfilesAsync(&f)?.join()
-            })
+        let saved: Vec<String> = saved
+            .and_then(|op| op.join())
             .map(|list| list.into_iter().filter_map(|p| p.ProfileName().ok()).map(|n| n.to_string_lossy()).collect())
             .unwrap_or_default();
         Ok(WifiList { state, networks: rows(seen, connected.as_deref(), &saved) })
@@ -249,8 +358,8 @@ pub fn taskbar_wifi_focus(window: WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-/// Joins `ssid` as the last report saw it (no scan), with Windows' saved profile when `password` is None, else with that
-/// password, which Windows saves with automatic reconnection as it does itself.
+/// Joins `ssid` as the last report saw it, or as Windows' own list has it now (no scan of its own), with Windows' saved profile
+/// when `password` is None, else with that password, which Windows saves with automatic reconnection as it does itself.
 #[tauri::command]
 pub async fn taskbar_wifi_connect(window: WebviewWindow, ssid: String, password: Option<String>) -> Result<(), String> {
     guard(&window)?;
@@ -258,16 +367,23 @@ pub async fn taskbar_wifi_connect(window: WebviewWindow, ssid: String, password:
         if checked() != "allowed" {
             return Err("denied");
         }
-        let adapter = adapter(false)?;
-        let report = adapter.NetworkReport().and_then(|r| r.AvailableNetworks()).map_err(|_| "failed")?;
-        let net = report
-            .into_iter()
-            .filter(|n| n.Ssid().is_ok_and(|s| s.to_string_lossy() == ssid))
-            .max_by_key(|n| n.SignalBars().unwrap_or(0))
-            .ok_or("unavailable")?;
+        CANCELLED.store(false, Ordering::SeqCst);
+        let mut adapter = adapter()?;
+        let mut net = reported(&adapter, &ssid)?;
+        if net.is_none() {
+            // A row only Windows' own list has yet: with no scan under way a new adapter's report is that list.
+            let _idle = after_scan();
+            adapter = find_adapter()?;
+            net = reported(&adapter, &ssid)?;
+        }
+        let net = net.ok_or("unavailable")?;
         let auth = net.SecuritySettings().and_then(|s| s.NetworkAuthenticationType()).map_err(|_| "failed")?;
         if kind_of(auth) == Kind::Enterprise {
             return Err("settings");
+        }
+        // Cancelled while it waited for the scan.
+        if CANCELLED.load(Ordering::SeqCst) {
+            return Err("cancelled");
         }
         let auto = WiFiReconnectionKind::Automatic;
         let op = match password {
@@ -281,7 +397,6 @@ pub async fn taskbar_wifi_connect(window: WebviewWindow, ssid: String, password:
             None => adapter.ConnectAsync(&net, auto),
         }
         .map_err(|_| "failed")?;
-        CANCELLED.store(false, Ordering::SeqCst);
         *CONNECTING.lock().unwrap() = Some(op.clone());
         let status = op.join().and_then(|r| r.ConnectionStatus()).map_err(drop);
         CONNECTING.lock().unwrap().take();
@@ -295,10 +410,11 @@ pub async fn taskbar_wifi_connect(window: WebviewWindow, ssid: String, password:
 pub async fn taskbar_wifi_cancel(window: WebviewWindow) -> Result<(), String> {
     guard(&window)?;
     run(|| {
-        let Some(op) = CONNECTING.lock().unwrap().clone() else { return Ok(()) };
         CANCELLED.store(true, Ordering::SeqCst);
+        // None yet while the connect waits for a scan: it reads the word after that.
+        let Some(op) = CONNECTING.lock().unwrap().clone() else { return Ok(()) };
         let _ = op.Cancel();
-        adapter(false)?.Disconnect().map_err(|_| "failed")
+        adapter()?.Disconnect().map_err(|_| "failed")
     })
     .await
 }
@@ -311,7 +427,13 @@ pub async fn taskbar_wifi_disconnect(window: WebviewWindow) -> Result<(), String
         if checked() != "allowed" {
             return Err("denied");
         }
-        adapter(false)?.Disconnect().map_err(|_| "failed")
+        adapter()?.Disconnect().map_err(|_| "failed")?;
+        // Windows answers before it has left, and the page reads its list next.
+        let asked = Instant::now();
+        while asked.elapsed() < Duration::from_secs(1) && nearby().is_some_and(|l| l.iter().any(|n| n.connected)) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
     })
     .await
 }
@@ -319,9 +441,10 @@ pub async fn taskbar_wifi_disconnect(window: WebviewWindow) -> Result<(), String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::NetworkManagement::WiFi::{DOT11_AUTH_ALGO_RSNA, DOT11_AUTH_ALGO_WPA, DOT11_AUTH_ALGO_WPA3_ENT};
 
     fn seen(ssid: &str, bars: u8, auth: NetworkAuthenticationType) -> Seen {
-        Seen { ssid: ssid.into(), bars, auth, direct: false }
+        Seen { ssid: ssid.into(), bars, kind: kind_of(auth), direct: false }
     }
 
     #[test]
@@ -387,14 +510,71 @@ mod tests {
     #[test]
     fn the_scanned_adapter_is_kept_for_connect_and_found_again_at_each_scan() {
         let slot = Mutex::new(None);
-        assert_eq!(kept(&slot, false, || Ok(1)), Ok(1));
-        // Connect and reread reuse the object the scan filled.
-        assert_eq!(kept(&slot, false, || Ok(2)), Ok(1));
-        assert_eq!(kept(&slot, true, || Ok(3)), Ok(3));
-        assert_eq!(kept(&slot, false, || Ok(4)), Ok(3));
-        // An adapter gone at a scan is forgotten.
-        assert_eq!(kept(&slot, true, || Err("none")), Err::<i32, _>("none"));
-        assert_eq!(kept(&slot, false, || Ok(5)), Ok(5));
+        assert_eq!(kept(&slot, || Ok(1)), Ok(1));
+        // Connect and disconnect reuse the object the scan filled.
+        assert_eq!(kept(&slot, || Ok(2)), Ok(1));
+        // A scan looks again, and until it ends a connect still gets the previous object, the lock free.
+        let during = |_: &i32| {
+            assert_eq!(*slot.try_lock().expect("lock free during the scan"), Some(1));
+            Ok(())
+        };
+        assert_eq!(rescanned(&slot, || Ok(3), during), Ok(3));
+        assert_eq!(kept(&slot, || Ok(4)), Ok(3));
+        // A scan that fails to start says so and keeps what it found.
+        assert_eq!(rescanned(&slot, || Ok(5), |_| Err("failed")), Err("failed"));
+        assert_eq!(kept(&slot, || Ok(6)), Ok(5));
+        // An adapter gone at a scan is forgotten, and nothing scans.
+        assert_eq!(rescanned(&slot, || Err("none"), |_| unreachable!()), Err::<i32, _>("none"));
+        assert_eq!(kept(&slot, || Ok(7)), Ok(7));
+    }
+
+    #[test]
+    fn nothing_looks_for_an_adapter_during_the_first_scan() {
+        // Windows fails the scan 20 s later when something does.
+        let slot = Mutex::new(None);
+        let during = |_: &i32| {
+            assert_eq!(kept(&slot, || panic!("a lookup during the scan")), Ok(1));
+            Ok(())
+        };
+        assert_eq!(rescanned(&slot, || Ok(1), during), Ok(1));
+        assert_eq!(kept(&slot, || Ok(2)), Ok(1));
+    }
+
+    /// An entry of Windows' own list.
+    fn entry(ssid: &str, quality: u32, auth: DOT11_AUTH_ALGORITHM, flags: u32) -> WLAN_AVAILABLE_NETWORK {
+        let mut n = WLAN_AVAILABLE_NETWORK { wlanSignalQuality: quality, dot11DefaultAuthAlgorithm: auth, dwFlags: flags, ..Default::default() };
+        n.dot11Ssid.uSSIDLength = ssid.len() as u32;
+        n.dot11Ssid.ucSSID[..ssid.len()].copy_from_slice(ssid.as_bytes());
+        n
+    }
+
+    #[test]
+    fn windows_own_list_reads_as_the_adapters_report_does() {
+        // A network with a profile is in it twice: what either entry says counts for its row.
+        let list = listed(&[
+            entry("Home", 42, DOT11_AUTH_ALGO_RSNA_PSK, WLAN_AVAILABLE_NETWORK_HAS_PROFILE | WLAN_AVAILABLE_NETWORK_CONNECTED),
+            entry("Home", 45, DOT11_AUTH_ALGO_RSNA_PSK, 0),
+            entry("Caf\u{e9}", 84, DOT11_AUTH_ALGO_80211_OPEN, 0),
+            entry("Office", 69, DOT11_AUTH_ALGO_RSNA, WLAN_AVAILABLE_NETWORK_HAS_PROFILE),
+            entry("", 90, DOT11_AUTH_ALGO_RSNA_PSK, 0),
+            entry("DIRECT-tv", 90, DOT11_AUTH_ALGO_RSNA_PSK, 0),
+        ]);
+        let row = |ssid: &str, bars, kind, saved, connected| WifiNetwork { ssid: ssid.into(), bars, kind, saved, connected };
+        assert_eq!(list, [row("Home", 2, Kind::Personal, true, true), row("Caf\u{e9}", 4, Kind::Open, false, false), row("Office", 3, Kind::Enterprise, true, false)]);
+        // The bars Windows' report gave for these qualities, measured on one PC.
+        for (quality, bars) in [(0, 0), (6, 1), (24, 1), (42, 2), (48, 2), (69, 3), (82, 4), (100, 4)] {
+            assert_eq!(listed(&[entry("Home", quality, DOT11_AUTH_ALGO_WPA3_SAE, 0)])[0].bars, bars, "{quality}");
+        }
+        for (auth, kind) in [
+            (DOT11_AUTH_ALGO_OWE, Kind::Open),
+            (DOT11_AUTH_ALGO_WPA3_SAE, Kind::Personal),
+            (DOT11_AUTH_ALGO_WPA_PSK, Kind::Personal),
+            (DOT11_AUTH_ALGO_80211_SHARED_KEY, Kind::Personal),
+            (DOT11_AUTH_ALGO_WPA3_ENT, Kind::Enterprise),
+            (DOT11_AUTH_ALGO_WPA, Kind::Enterprise),
+        ] {
+            assert_eq!(listed(&[entry("Home", 50, auth, 0)])[0].kind, kind);
+        }
     }
 
     #[test]
@@ -447,22 +627,38 @@ mod tests {
 
 #[cfg(test)]
 mod live {
-    //! Reads only: `cargo test --lib taskbar::wifi::live -- --ignored --nocapture`. How many networks a new adapter object reports
-    //! before any scan, and how long a scan takes, as the page's first read and its scan.
+    //! One scan, as the page's first open: `cargo test --lib taskbar::wifi::live -- --ignored --nocapture`. How many networks Windows' own
+    //! list has as the scan goes on, how long each read takes, when the scan ends, and whether both lists then say the same. No names.
     use super::*;
-    use std::time::Instant;
 
     #[test]
     #[ignore]
-    fn times_the_cached_report_and_a_scan() {
-        eprintln!("consent {}", checked());
-        let t = Instant::now();
-        let a = adapter(true).expect("adapter");
-        let before = a.NetworkReport().and_then(|r| r.AvailableNetworks()).map(|l| l.Size().unwrap_or(0));
-        eprintln!("adapter {:?}, cached report {:?}", t.elapsed(), before);
-        let t = Instant::now();
-        let _ = a.ScanAsync().and_then(|op| op.join());
-        let after = a.NetworkReport().and_then(|r| r.AvailableNetworks()).map(|l| l.Size().unwrap_or(0));
-        eprintln!("scan {:?}, report {:?}", t.elapsed(), after);
+    fn windows_own_list_fills_while_the_first_scan_runs() {
+        assert_eq!(checked(), "allowed");
+        let size = |a: &WiFiAdapter| a.NetworkReport().and_then(|r| r.AvailableNetworks()).and_then(|l| l.Size()).unwrap_or(0);
+        let start = Instant::now();
+        let scan = std::thread::spawn(move || {
+            let _held = after_scan();
+            let a = rescanned(&ADAPTER, find_adapter, |a| {
+                eprintln!("{:>5} ms  scan starts", start.elapsed().as_millis());
+                let status = a.ScanAsync().map(|op| op.join().is_ok());
+                eprintln!("{:>5} ms  scan ends, ok {status:?}", start.elapsed().as_millis());
+                Ok(())
+            });
+            size(&a.unwrap())
+        });
+        while !scan.is_finished() {
+            let read = Instant::now();
+            let rows = nearby().expect("a WLAN service");
+            eprintln!("{:>5} ms  {} networks, {} in use, read in {} ms", start.elapsed().as_millis(), rows.len(), rows.iter().filter(|n| n.connected).count(), read.elapsed().as_millis());
+            assert!(adapter().is_ok());
+            std::thread::sleep(Duration::from_millis(600));
+        }
+        let new = size(&find_adapter().unwrap());
+        eprintln!("the scan's report {} entries, a new adapter's {new}", scan.join().unwrap());
+        let (report, list) = (rows(seen(&adapter().unwrap()).unwrap(), None, &[]), nearby().unwrap());
+        let same = |f: fn(&WifiNetwork, &WifiNetwork) -> bool| report.iter().filter(|r| list.iter().any(|n| n.ssid == r.ssid && f(n, r))).count();
+        eprintln!("names in the report {}, in the list {}, in both {}; same kind {}, same bars {}", report.len(), list.len(), same(|_, _| true), same(|a, b| a.kind == b.kind), same(|a, b| a.bars == b.bars));
+        assert!(start.elapsed() < Duration::from_secs(12), "something disturbed the scan");
     }
 }

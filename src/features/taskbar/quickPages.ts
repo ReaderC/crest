@@ -1,6 +1,8 @@
 // The rules of the quick panel's Wi-Fi and Bluetooth pages: what each page shows and what a click on a row does. Pure, so they
 // can be tested without the app around them.
 
+import { sameAnswer } from "./quickMemory.ts";
+
 /** What a network asks to join: nothing, a password typed in the row, or Windows' settings (src-tauri taskbar/wifi.rs `Kind`). */
 export type WifiKind = "open" | "personal" | "enterprise";
 
@@ -30,6 +32,23 @@ export function wifiView(on: boolean, list: WifiList | null, failed: string | nu
   if (list === null) return failed ? "failed" : "loading";
   if (list.state !== "allowed") return list.state;
   return list.networks.length ? "list" : "empty";
+}
+
+/**
+ * The list on screen with what Windows' own list says by now, as a scan goes on or after a connect: the rows update in place, new ones
+ * come after them and none leaves, so nothing moves under the pointer until the scan's own list lands; only the network in use goes
+ * first. The same object when nothing changed, null while there is no network to list yet.
+ */
+export function merged(shown: WifiList | null, read: WifiList): WifiList | null {
+  if (read.state !== "allowed") return read;
+  const had = shown?.networks ?? [];
+  const now = new Map(read.networks.map((n) => [n.ssid, n]));
+  const networks = had.map((n) => now.get(n.ssid) ?? { ...n, connected: false });
+  networks.push(...read.networks.filter((n) => !had.some((h) => h.ssid === n.ssid)));
+  if (!networks.length) return null;
+  networks.sort((a, b) => Number(b.connected) - Number(a.connected));
+  const next: WifiList = { state: "allowed", networks };
+  return sameAnswer(shown, next) ? shown : next;
 }
 
 /** What a click on a network's row does: a company network goes to Settings, a new secured one asks its password in the row. */

@@ -53,7 +53,7 @@ use windows::Win32::NetworkManagement::WiFi::{
     wlan_notification_msm_signal_quality_change, L2_NOTIFICATION_DATA, WLAN_API_VERSION_2_0, WLAN_NOTIFICATION_CALLBACK, WLAN_NOTIFICATION_SOURCES,
     WLAN_NOTIFICATION_SOURCE_MSM,
 };
-use windows::Win32::Foundation::{DEVPROPKEY, HANDLE, HWND, LPARAM, LRESULT, PROPERTYKEY, WPARAM};
+use windows::Win32::Foundation::{DEVPROPKEY, HANDLE, HMODULE, HWND, LPARAM, LRESULT, PROPERTYKEY, WPARAM};
 use windows::Win32::System::Com::StructuredStorage::{PropVariantToStringAlloc, PropVariantToUInt32};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
 use windows::Win32::System::Registry::{
@@ -362,7 +362,7 @@ fn run(app: AppHandle) {
         let mut volume_alert = sources & SRC_VOLUME != 0;
         let mut bar_on = false;
         let mut radios: Vec<(Radio, i64)> = Vec::new();
-        let mut signal: Option<Signal> = None;
+        let mut signal: Option<Wlan> = None;
         let mut volume_on = volume_alert;
         let mut volume = devices.as_ref().filter(|_| volume_on).and_then(|d| watch_level(d, eRender, &volume_client));
         let mut last_volume = volume.as_ref().map(|v| v.1);
@@ -830,14 +830,34 @@ type WlanOpen = unsafe extern "system" fn(u32, *const c_void, *mut u32, *mut HAN
 type WlanRegister = unsafe extern "system" fn(HANDLE, WLAN_NOTIFICATION_SOURCES, BOOL, WLAN_NOTIFICATION_CALLBACK, *const c_void, *const c_void, *mut u32) -> u32;
 type WlanClose = unsafe extern "system" fn(HANDLE, *const c_void) -> u32;
 
-/// The signal watch: its WLAN client handle, whose closing ends the notification, with wlanapi's close.
-struct Signal {
-    handle: HANDLE,
+/// A client of Windows' WLAN service, for the signal watch and the Wi-Fi page's list (wifi.rs `nearby`). Dropped, it closes its handle,
+/// which ends its notification.
+pub(crate) struct Wlan {
+    pub(crate) lib: HMODULE,
+    pub(crate) handle: HANDLE,
     close: WlanClose,
 }
 
-impl Drop for Signal {
-    /// On the loop's thread, never in the callback, where closing would wait on itself.
+impl Wlan {
+    /// None without the location consent (wifi.rs `checked`, which never prompts), the DLL or a running WLAN service. wlanapi.dll is
+    /// looked up at run time, as hw.rs looks up nvml.dll, so a Windows without it still starts Crest.
+    pub(crate) fn open() -> Option<Self> {
+        if crate::taskbar::wifi::checked() != "allowed" {
+            return None;
+        }
+        unsafe {
+            // Stays loaded: the close and the notification's caller live in it.
+            let lib = LoadLibraryExW(w!("wlanapi.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+            let open: WlanOpen = std::mem::transmute(GetProcAddress(lib, s!("WlanOpenHandle"))?);
+            let close: WlanClose = std::mem::transmute(GetProcAddress(lib, s!("WlanCloseHandle"))?);
+            let (mut version, mut handle) = (0u32, HANDLE::default());
+            (open(WLAN_API_VERSION_2_0, std::ptr::null(), &mut version, &mut handle) == 0).then_some(Self { lib, handle, close })
+        }
+    }
+}
+
+impl Drop for Wlan {
+    /// The signal watch's on the loop's thread, never in the callback, where closing would wait on itself.
     fn drop(&mut self) {
         unsafe { (self.close)(self.handle, std::ptr::null()) };
     }
@@ -845,26 +865,13 @@ impl Drop for Signal {
 
 /// The Wi-Fi in use's signal for Stato, from wlanapi's signal quality notification (MSM source). Windows lets an app register for
 /// that source only with its location consent (the `wiFiControl` capability) and may bring up its one-time prompt for one without
-/// it, which only the Wi-Fi page's click may: so nothing is looked up until that consent reads allowed (wifi.rs `checked`, which
-/// never prompts). wlanapi.dll is looked up at run time, as hw.rs looks up nvml.dll, so a Windows without it still starts Crest.
-/// None without the consent, the DLL or a running WLAN service.
-fn watch_signal(h: isize) -> Option<Signal> {
-    if crate::taskbar::wifi::checked() != "allowed" {
-        return None;
-    }
+/// it, which only the Wi-Fi page's click may: so nothing registers until that consent reads allowed (`Wlan::open`).
+fn watch_signal(h: isize) -> Option<Wlan> {
+    let client = Wlan::open()?;
     unsafe {
-        // Stays loaded: the close and the notification's caller live in it.
-        let lib = LoadLibraryExW(w!("wlanapi.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
-        let open: WlanOpen = std::mem::transmute(GetProcAddress(lib, s!("WlanOpenHandle"))?);
-        let register: WlanRegister = std::mem::transmute(GetProcAddress(lib, s!("WlanRegisterNotification"))?);
-        let close: WlanClose = std::mem::transmute(GetProcAddress(lib, s!("WlanCloseHandle"))?);
-        let (mut version, mut handle) = (0u32, HANDLE::default());
-        if open(WLAN_API_VERSION_2_0, std::ptr::null(), &mut version, &mut handle) != 0 {
-            return None;
-        }
-        let signal = Signal { handle, close };
-        // Duplicates ignored: one change, one message. A refusal drops `signal`, which closes the handle.
-        (register(handle, WLAN_NOTIFICATION_SOURCE_MSM, true.into(), Some(on_wlan), h as *const c_void, std::ptr::null(), std::ptr::null_mut()) == 0).then_some(signal)
+        let register: WlanRegister = std::mem::transmute(GetProcAddress(client.lib, s!("WlanRegisterNotification"))?);
+        // Duplicates ignored: one change, one message. A refusal drops `client`, which closes the handle.
+        (register(client.handle, WLAN_NOTIFICATION_SOURCE_MSM, true.into(), Some(on_wlan), h as *const c_void, std::ptr::null(), std::ptr::null_mut()) == 0).then_some(client)
     }
 }
 
@@ -1347,12 +1354,15 @@ mod tests {
 
     #[test]
     fn the_signal_is_registered_only_once_the_location_consent_reads_allowed() {
-        // The module's code above its tests, read as text: watch_signal reads the consent before it looks up the registration, and the
-        // loop is its only caller (Windows may prompt for the MSM source; only the Wi-Fi page's click may bring that prompt up).
+        // The module's code above its tests, read as text: a client opens only after the consent, watch_signal registers only on one, and
+        // the loop is its only caller (Windows may prompt for the MSM source; only the Wi-Fi page's click may bring that prompt up).
         let src = include_str!("sysevents.rs");
         let code = &src[..src.find("#[cfg(test)]").unwrap()];
-        let body = &code[code.find("fn watch_signal").unwrap()..];
-        assert!(body.find("checked() != \"allowed\"").unwrap() < body.find("s!(\"WlanRegisterNotification\")").unwrap());
+        let open = &code[code.find("impl Wlan {").unwrap()..];
+        assert!(open.find("checked() != \"allowed\"").unwrap() < open.find("w!(\"wlanapi.dll\")").unwrap());
+        assert_eq!(code.matches("w!(\"wlanapi.dll\")").count(), 1);
+        let watch = &code[code.find("fn watch_signal").unwrap()..];
+        assert!(watch.find("Wlan::open()?").unwrap() < watch.find("s!(\"WlanRegisterNotification\")").unwrap());
         assert_eq!(code.matches("watch_signal(").count(), 2); // its definition and the loop's one call
     }
 
