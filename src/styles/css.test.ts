@@ -1,4 +1,4 @@
-// global.css read as text: the rules that keep presses still under reduced motion, the Material font and the platforms whole.
+// global.css read as text: the rules that keep presses still under reduced motion, the Material font, Inter's faces and the platforms whole.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -174,4 +174,25 @@ test("a label on Crest's red takes the notch's ink, which every theme keeps read
     }
   }
   assert.deepEqual(white, []);
+});
+
+test("Inter's faces are fontsource's, blocked instead of swapped, and every page preloads the latin one", () => {
+  // The fallback face would paint the first frame of a new window and then reflow; fontsource's opsz.css uses swap.
+  const pkg = join(import.meta.dirname, "../../node_modules/@fontsource-variable/inter");
+  const faces = (text: string) =>
+    rules(text)
+      .filter((r) => r.selector === "@font-face" && /Inter Variable/.test(r.body))
+      .map((r) => ({
+        file: /files\/([\w-]+\.woff2)/.exec(r.body)![1],
+        range: /unicode-range:([^;]*)/.exec(r.body)![1].replace(/\s+/g, ""),
+        weight: /font-weight:([^;]*)/.exec(r.body)![1].trim(),
+        display: /font-display:\s*(\w+)/.exec(r.body)![1],
+      }));
+  const ours = faces(css);
+  const fontsource = readFileSync(join(pkg, "opsz.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.deepEqual(ours, faces(fontsource).map((f) => ({ ...f, display: "block" })));
+  const preload = '<link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2" />';
+  assert.ok(ours.some((f) => f.file === "inter-latin-opsz-normal.woff2"));
+  for (const page of ["index.html", "settings.html", "taskbar.html", "timer.html", "mirror.html"])
+    assert.ok(readFileSync(join(import.meta.dirname, "../..", page), "utf8").includes(preload), page);
 });
