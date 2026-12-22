@@ -6,7 +6,7 @@ import { TOOL_BUTTONS } from "./model.ts";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("every tool button has its tab's name, icon and hue, as tabs.ts writes them", () => {
-  // Both read as text: toolInfo.ts imports React's icons, and tabs.ts every tool's code.
+  // Both read as text: what they import, the icons and the stores, does not load outside the app.
   const tab = /id: "(\w+)",(?:\s*hue: "(\w+)",)?\s*label: "([^"]+)",\s*icon: (\w+)/g;
   const tabs = new Map([...read("../../notch/tabs.ts").matchAll(tab)].map((m) => [m[1], { label: m[3], icon: m[4], hue: m[2] }]));
   const source = read("./toolInfo.ts");

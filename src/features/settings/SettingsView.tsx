@@ -285,15 +285,18 @@ function openPage(page: PageId) {
 
 // A section asked for opens its page as it comes, so a view built after it shows that page from its first frame (the settings
 // window gets its first section while it loads). The view scrolls to the section.
-nav.subscribe(() => {
+const followSection = () => {
   const page = pageOfSection(nav.get().section ?? "");
   if (!page) return;
   linkedPage = page;
   openPage(page);
-});
+};
+nav.subscribe(followSection);
 
 /** The page a deep link opened last, until a click opens one: a page opened at its section does not cascade (6.11). */
 let linkedPage: PageId | null = null;
+// In the browser's panel this view loads only as it opens (tabs.ts): the section that opened it was asked for before.
+followSection();
 
 type Hit = SearchEntry & { page: PageId; groupId: string };
 

@@ -47,6 +47,8 @@ import { startShowcase } from "./dev/showcase";
 import { startDemo } from "./dev/demo";
 import { language, startLanguage, t } from "./i18n";
 import { setTrayTexts } from "./platform/native";
+import { findOnScreenTab, preloadViews, whatsNewTab } from "./notch/tabs";
+import { nav } from "./notch/nav";
 
 if (showcase) startShowcase();
 if (demo) startDemo();
@@ -155,11 +157,25 @@ function App() {
   );
 }
 
+// The tools' views load apart (tabs.ts): after the first frame, the one the notch opens on first, then every enabled one, and a tool
+// as soon as it is switched on, so no open waits for its code; What's new and Find on screen, which have no switch, last. The tools
+// switched off and the settings never load here natively.
+let lastPreload = "";
+const preloadTools = () => {
+  const { tools, behavior } = settings.get();
+  const ids = [behavior.openOn, nav.get().tabId, ...tools.filter((x) => x.enabled).map((x) => x.id), whatsNewTab.id, ...(noWinApis ? [] : [findOnScreenTab.id])];
+  if (ids.join() === lastPreload) return;
+  lastPreload = ids.join();
+  preloadViews(ids);
+};
+
 // The first frame waits for the dictionary, so it is never English for a moment.
-void languageReady.then(() =>
+void languageReady.then(() => {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <App />
     </StrictMode>,
-  ),
-);
+  );
+  preloadTools();
+  settings.subscribe(preloadTools);
+});

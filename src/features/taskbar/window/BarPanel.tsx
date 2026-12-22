@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, usePresence, type Transition } from "motion/react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { content, springs } from "../../../design/motion";
@@ -30,6 +30,7 @@ import { RECYCLE_WARNING_ID, RecyclePanel } from "./RecyclePanel";
 import { DisksPanel, diskScan, panelDisks } from "./DisksPanel";
 import { SearchPanel } from "./SearchPanel";
 import { levelRows } from "../disks";
+import { lazyView } from "../../../lib/lazyView";
 
 /** The panel's corners at 100 %, CSS px: the notch's open panel where it floats, without ears. */
 const RADIUS = 30;
@@ -43,8 +44,11 @@ export interface PanelSurface {
   rim?: CSSProperties;
 }
 
-/** Loaded the first time Stato opens it. */
-const QuickPanel = lazy(() => import("./QuickPanel"));
+/**
+ * Loaded the first time Stato opens it, or ahead once the bar has drawn (main.tsx). Not React.lazy: its Suspense held the loaded panel
+ * back until 300 ms after the empty one showed, on the first open.
+ */
+export const QuickPanel = lazyView(() => import("./QuickPanel").then((m) => m.default));
 
 /**
  * The panel above the bar (panel.ts) in the notch's shape and springs: it grows up out of the item it opened from, centred on it and
@@ -78,7 +82,7 @@ const measure = (bar: RefObject<HTMLElement | null>, edge: BarEdge) => {
 
 /**
  * The panel's size at 100 % for what it shows, before it is fitted to the room above the bar; null keeps the size the panel has.
- * A tool takes the size the notch gives it, less the notch's tool bar, once the tools' code has loaded. Every hook runs for every
+ * A tool takes the size the notch gives it, less the notch's tool bar, once the tool registry has loaded. Every hook runs for every
  * content, as a switch between the tray and a tool renders the same panel.
  */
 function usePanelSize(shows: PanelContent, apps: number, widgets: number[], folder: number): { w: number; h: number } | null {
@@ -331,9 +335,7 @@ function Panel({
                     // Too short for both halves (fitClock): the Calendar alone, as the Next event widget opens it.
                     clock.alone ? <ToolPanel tool="calendar" /> : <ClockPanel />
                   ) : (
-                    <Suspense fallback={null}>
-                      <QuickPanel />
-                    </Suspense>
+                    <QuickPanel />
                   )}
                 </motion.div>
               )}

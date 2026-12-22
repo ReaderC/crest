@@ -1,6 +1,6 @@
 // Each tool a button on Crest's bar can open (model.ts TOOL_BUTTONS): its name (a key for t()), icon and hue as the notch's tool
-// list (tabs.ts) has them. The bar's page cannot read that list, which pulls in every tool's code (ToolPanel.tsx loads it only once a
-// tool opens in the panel); toolInfo.test.ts holds the two together. The settings use it too.
+// list (tabs.ts) has them. The bar draws its buttons without that list, which its page loads only once the bar is up (ToolPanel.tsx
+// loadTabs); toolInfo.test.ts holds the two together. The settings use it too.
 
 import {
   ArrowsLeftRight,

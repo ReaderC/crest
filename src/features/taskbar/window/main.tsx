@@ -14,6 +14,9 @@ import { startPanelReport } from "../panel";
 import { followBar, startBarWindows } from "../store";
 import { startDecor } from "../tray";
 import { TaskbarWindow, primary } from "./TaskbarWindow";
+import { barOpens } from "../barTools";
+import { QuickPanel } from "./BarPanel";
+import { loadTabs } from "./ToolPanel";
 
 /*
  * Entry of the bar's window (taskbar.html, src-tauri/src/taskbar/bar.rs). Loads the settings and the open windows, follows whether
@@ -77,10 +80,36 @@ function App() {
   );
 }
 
-void startLanguage(settings).then(() =>
+/*
+ * The panel's code waits until the bar has drawn, then loads ahead of the first click: the quick panel, the tools' registry, which sizes
+ * the panel for any tool (the search opens one on every bar), and in idle time the views this bar's items open (barOpens). Two seconds
+ * in, or sooner as the pointer or a key reaches the bar; again when the items change.
+ */
+let opensKey: string | null = null;
+const preloadOpens = () => {
+  const s = settings.get();
+  const opens = barOpens(s.taskbar, s.tools, primary);
+  const key = JSON.stringify(opens);
+  if (key === opensKey) return;
+  opensKey = key;
+  if (opens.quick) void QuickPanel.preload();
+  void loadTabs().then((tabs) => tabs.preloadViews(opens.tools));
+};
+let ahead = false;
+const startAhead = () => {
+  if (ahead) return;
+  ahead = true;
+  preloadOpens();
+  settings.subscribe(preloadOpens);
+};
+
+void startLanguage(settings).then(() => {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <App />
     </StrictMode>,
-  ),
-);
+  );
+  setTimeout(startAhead, 2000);
+  addEventListener("pointerover", startAhead, { once: true });
+  addEventListener("keydown", startAhead, { once: true });
+});

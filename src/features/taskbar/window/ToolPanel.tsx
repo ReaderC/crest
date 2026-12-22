@@ -18,16 +18,24 @@ type NotchTab = import("../../../notch/tabs").NotchTab;
 
 /** The notch's tool registry once it has loaded, kept for the page's life. */
 const registry = createStore<Tabs | null>(null);
-let loading: Promise<void> | null = null;
+let loading: Promise<Tabs> | null = null;
 
 /**
- * The notch's tool registry (src/notch/tabs.ts), imported the first time `load` is true. It pulls in the code of every tool, which
- * the bar's page leaves alone until a tool opens in its panel.
+ * The notch's tool registry (src/notch/tabs.ts), imported once: when a tool first opens in the panel, or ahead of that once the bar
+ * has drawn (main.tsx). The bar's page starts without it; each tool's view is a chunk of its own on top (tabs.ts preloadViews).
  */
+export function loadTabs(): Promise<Tabs> {
+  return (loading ??= import("../../../notch/tabs").then((tabs) => {
+    registry.set(tabs);
+    return tabs;
+  }));
+}
+
+/** The registry, loaded the first time `load` is true (loadTabs); null until it has. */
 export function useTabs(load: boolean): Tabs | null {
   const tabs = registry.use();
   useEffect(() => {
-    if (load) loading ??= import("../../../notch/tabs").then(registry.set);
+    if (load) void loadTabs();
   }, [load]);
   return tabs;
 }

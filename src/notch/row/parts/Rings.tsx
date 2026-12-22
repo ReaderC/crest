@@ -1,6 +1,6 @@
 import { brandColor, brandName } from "../../../ui/brands";
 import type { UsageId, UsageProvider } from "../../../platform/services";
-import { windowLabel } from "../../../features/usage/UsageView";
+import { windowLabel } from "../../../features/usage/windowLabel";
 import { ringWindows } from "./ringWindows";
 
 export const RING = 12, RING_GAP = 8;

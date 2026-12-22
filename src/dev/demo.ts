@@ -156,6 +156,10 @@ export function startDemo() {
     }
   }
 
+  // Every view at once: here each is a fetch over the network, and one per idle moment, as the app preloads them (main.tsx), would leave
+  // the later tools' panels empty for seconds. What the address or the host page asks for waits for them.
+  const views = Promise.allSettled([...tabs, ...pageTabs].map((tab) => tab.View.preload?.()));
+
   // The sample plugin is installed (src/platform/services.ts); its tool is on once the list has been read.
   const offPlugins = plugins.subscribe(() => {
     if (!plugins.get().length) return;
@@ -175,7 +179,7 @@ export function startDemo() {
 
   if (bare) pauseOffscreen();
 
-  window.addEventListener("message", onMessage);
+  window.addEventListener("message", (e) => void views.then(() => onMessage(e)));
   watchFrame();
   fitNarrowScreens();
   window.visualViewport?.addEventListener("resize", fitNarrowScreens);
@@ -189,7 +193,7 @@ export function startDemo() {
   language.subscribe(state);
   plugins.subscribe(() => post({ event: "ready", tools: toolList() }));
   setTimeout(() => (post({ event: "ready", tools: toolList() }), state(true)), 0);
-  if (params.has("open") || params.has("tool")) demoOpen(params.get("tool"));
+  if (params.has("open") || params.has("tool")) void views.then(() => demoOpen(params.get("tool")));
 }
 
 /** Scrolled out of the host page's view, the music (and the equalizer on it) stops; it goes on when the stage is back. */
