@@ -109,7 +109,13 @@ export function Equalizer({ playing, height = 12, tint = "bg-accent", look = "ba
     // What each bar shows; -1 before the first frame, which writes every bar.
     const drawn = Array<number>(count).fill(-1);
     const every = FRAME_MS[look];
-    const nap = napMs(every);
+    // For the nap (pacing.ts): the last few gaps between two frames in a row (the least is the display's frame interval), how
+    // late the last few naps woke, and the time of a frame that asked straight for the next one.
+    const gaps = Array<number>(4).fill(Infinity);
+    const lates = Array<number>(8).fill(Infinity);
+    let gapsSeen = 0;
+    let napsSeen = 0;
+    let asked = 0;
     let frame = 0;
     let napping = 0;
     let stale = 0;
@@ -117,8 +123,11 @@ export function Equalizer({ playing, height = 12, tint = "bg-accent", look = "ba
     let quiet = 0;
 
     const tick = (now: number) => {
+      if (asked) gaps[gapsSeen++ % gaps.length] = now - asked;
+      asked = 0;
       // Whole frames only (pacing.ts): the vsyncs in between pass without work.
       if (!due(now, last, every)) {
+        asked = now;
         frame = requestAnimationFrame(tick);
         return;
       }
@@ -155,16 +164,20 @@ export function Equalizer({ playing, height = 12, tint = "bg-accent", look = "ba
       if (changed) wave.current?.setAttribute("d", wavePath(value, WAVE_WIDTH, height, WAVE_STROKE / 2 + 0.25));
 
       if (!rests(value, target, moving, sounding)) {
+        const nap = napMs(every, Math.min(...gaps), Math.max(...lates));
         if (nap <= 0) {
+          asked = now;
           frame = requestAnimationFrame(tick);
           return;
         }
         // Counted from the frame's time, so a tick that ran late in it still wakes before the next frame that can draw.
+        const wakeAt = now + nap;
         frame = 0;
         napping = window.setTimeout(() => {
           napping = 0;
+          lates[napsSeen++ % lates.length] = performance.now() - wakeAt;
           frame = requestAnimationFrame(tick);
-        }, nap - (performance.now() - now));
+        }, wakeAt - performance.now());
         return;
       }
       frame = 0;

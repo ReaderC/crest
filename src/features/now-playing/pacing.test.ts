@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EPSILON, FRAME_MS, due, moved, napMs, rests } from "./pacing.ts";
+import { EPSILON, FRAME_MS, LATE_MS, due, moved, napMs, rests } from "./pacing.ts";
 
 /**
  * The frames that draw over two seconds on a display at `hz`, as gaps in frames between them. The timestamps are off by up to
@@ -40,6 +40,46 @@ test("the four bars nap between drawn frames and wake before the next one that c
   assert.ok(napMs(FRAME_MS.bars) + tick < FRAME_MS.bars);
   // Spectrum and Wave draw every frame or every other at 144 Hz: no room for a nap, they keep requestAnimationFrame.
   for (const look of ["spectrum", "wave"] as const) assert.ok(napMs(FRAME_MS[look]) <= 0, look);
+});
+
+/** On a display at `hz`, after the bars drew at 0: when the next frame that draws comes, and how many vsyncs before it a nap of `nap` ms wakes the page for nothing. */
+function napOn(hz: number, nap: number) {
+  const period = 1000 / hz;
+  let k = 1;
+  while (!due(k * period, 0, FRAME_MS.bars)) k++;
+  return { draws: k * period, empty: k - 1 - Math.floor(nap / period) };
+}
+
+test("on punctual timers the bars nap past the vsyncs that cannot draw and still wake before the one that does", () => {
+  for (const hz of [60, 120, 144, 165, 240]) {
+    const nap = napMs(FRAME_MS.bars, 1000 / hz, 0.5);
+    const { draws, empty } = napOn(hz, nap);
+    assert.ok(nap + LATE_MS <= draws, `${hz} Hz: a nap of ${nap.toFixed(1)} ms may miss the frame at ${draws.toFixed(1)}`);
+    // 165 Hz keeps one: its last vsync that cannot draw (30.3 ms) is too close to the frame interval of the bars.
+    assert.equal(empty, hz === 165 ? 1 : 0, `${hz} Hz`);
+    assert.ok(empty < napOn(hz, napMs(FRAME_MS.bars)).empty, `${hz} Hz: no better than the short nap`);
+  }
+});
+
+test("a late timer, as on Windows' 15.6 ms tick on battery, or a frame interval not yet known keeps the short nap", () => {
+  for (const hz of [60, 120, 165, 240]) {
+    assert.equal(napMs(FRAME_MS.bars, 1000 / hz, LATE_MS), napMs(FRAME_MS.bars));
+    assert.equal(napMs(FRAME_MS.bars, 1000 / hz, 1000 / 64), napMs(FRAME_MS.bars));
+    assert.equal(napMs(FRAME_MS.bars, 1000 / hz), napMs(FRAME_MS.bars));
+  }
+  assert.equal(napMs(FRAME_MS.bars, Infinity, 0), napMs(FRAME_MS.bars));
+  assert.equal(napMs(FRAME_MS.bars, 0, 0), napMs(FRAME_MS.bars));
+  // Spectrum and Wave keep requestAnimationFrame either way.
+  for (const look of ["spectrum", "wave"] as const) assert.ok(napMs(FRAME_MS[look], 1000 / 144, 0) <= 0, look);
+});
+
+test("a frame interval measured on another refresh rate never makes the nap miss the frame that draws", () => {
+  const rates = [50, 59.94, 60, 75, 90, 100, 120, 144, 165, 240, 360];
+  for (const measured of rates)
+    for (const hz of rates) {
+      const nap = napMs(FRAME_MS.bars, 1000 / measured, 0);
+      assert.ok(nap + LATE_MS <= napOn(hz, nap).draws, `measured at ${measured} Hz, shown at ${hz} Hz`);
+    }
 });
 
 test("a bar is written only once it moved by a visible amount", () => {

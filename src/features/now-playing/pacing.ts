@@ -14,13 +14,26 @@ export const FRAME_MS = { bars: 32, spectrum: 13, wave: 13 } as const;
 /** Whether the frame at `now` draws, the last one having drawn at `last`. */
 export const due = (now: number, last: number, every: number) => now - last >= every;
 
+/** A nap that woke less than this late (ms) counts as on time, and the most it may wake before the frame that draws. */
+export const LATE_MS = 2;
+
 /**
  * How long the loop sleeps on a timer after a drawn frame (ms, from that frame's time) before asking for frames again, so the
- * vsyncs in between do not wake the page for nothing (at 144 Hz, 2 of the 4 between two frames of the bars). 18 ms short of
- * `every`: room for a timer that waits for Windows' 15.6 ms tick, as on battery, and for the frame request. At or below 0 there
- * is no room, and the loop keeps requestAnimationFrame.
+ * vsyncs in between do not wake the page for nothing.
+ * - By default 18 ms short of `every`: room for a timer that waits for Windows' 15.6 ms tick, as on battery, and for the frame
+ *   request. It still wakes before vsyncs that cannot draw (at 60 Hz the one in between, at 120 Hz two of the three).
+ * - Once the display's frame interval `frame` is known and the last naps all woke under LATE_MS late (`late`, the most of them),
+ *   until LATE_MS after the last vsync that cannot draw. Never past LATE_MS short of `every`, so the frame that draws, at
+ *   `every` or later, is met even if the display changed rate since `frame` was measured. Chromium (WebView2) still runs that
+ *   last vsync's frame: one asked for after a vsync starts at once with that vsync's time. Measured at 120 Hz: 2 main frames
+ *   per drawn one instead of 4.
+ * At or below 0 there is no room, and the loop keeps requestAnimationFrame.
  */
-export const napMs = (every: number) => every - 18;
+export function napMs(every: number, frame = Infinity, late = Infinity): number {
+  const short = every - 18;
+  if (short <= 0 || !(frame > 0 && frame < every) || !(late < LATE_MS)) return short;
+  return Math.min((Math.ceil(every / frame) - 1) * frame + LATE_MS, every - LATE_MS);
+}
 
 /** A move smaller than this does not show (0.02 px on a 12 px bar): it is not written, and the loop may sleep there. */
 export const EPSILON = 0.002;
