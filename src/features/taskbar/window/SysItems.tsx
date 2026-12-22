@@ -5,9 +5,10 @@ import { fade, pulse, springs } from "../../../design/motion";
 import { t } from "../../../i18n";
 import { systemDark } from "../../../notch/glass/media";
 import { systemControls, taskbar, type Hotspot } from "../../../platform/services";
+import { settings } from "../../../settings/store";
 import { privacy } from "../../privacy/store";
 import { inputLang, startInput } from "../input";
-import { methodShort, privacyParts, widgetWidth } from "../widgets";
+import { methodShort, privacyParts, widgetScale, widgetWidth } from "../widgets";
 import { recycleName, type SysId } from "../model";
 import { barShown, recycleBin } from "../store";
 import { HOTSPOT_EVERY, HOVER_GAP, deskIconsName, deskIconsNote, ejectName, hotspotName, hotspotNote, hotspotOpens } from "../toggles";
@@ -44,8 +45,8 @@ const PRIVACY = {
   location: { icon: MapPin, name: "Standort wird verwendet", page: "location" },
 } as const;
 
-/** As the clock's lines (BarClock), two of them in the bar's height. */
-const LINE = "block whitespace-nowrap text-center text-footnote leading-tight font-medium text-label";
+/** Two compact lines in the bar's height: caption type keeps stacked all-caps codes balanced beside the clock. */
+const LINE = "block whitespace-nowrap text-center text-caption leading-[13px] font-medium text-label";
 
 /**
  * One of Windows' buttons. Search, Task view, Windows widgets, the On-Screen Keyboard, the notification centre and Recently opened
@@ -169,7 +170,9 @@ export function SearchBoxFace({ k }: { k: number }) {
 function InputButton({ item, dragged }: { item: Omit<ItemProps, "onClick" | "children">; dragged: (e: { detail: number }) => boolean }) {
   useEffect(() => startInput(), []);
   const lang = inputLang.use();
+  const { taskbar: bar } = settings.use();
   if (!lang) return null;
+  const k = widgetScale(bar.height, bar.iconSize, bar.widgetSize);
   const name = lang.method ? t("Eingabesprache: {lang}, {method}", { lang: lang.lang, method: lang.method }) : t("Eingabesprache: {lang}", { lang: lang.lang });
   return (
     <Item
@@ -183,7 +186,7 @@ function InputButton({ item, dragged }: { item: Omit<ItemProps, "onClick" | "chi
         void taskbar.shell("input").catch(() => {});
       }}
     >
-      <span aria-hidden className="block">
+      <span aria-hidden className="block" style={{ zoom: k }}>
         <span className={LINE}>{lang.lang}</span>
         <span className={LINE}>{lang.method ? methodShort(lang.method) : lang.region}</span>
       </span>
