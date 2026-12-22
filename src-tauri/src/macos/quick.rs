@@ -50,14 +50,15 @@ fn osascript(script: &str) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn quick_get() -> Result<Quick, String> {
-    tauri::async_runtime::spawn_blocking(|| Quick {
-        wifi: wifi_on(),
-        bluetooth: None,
-        // Unset in light mode: `defaults` then fails.
-        dark: output("/usr/bin/defaults", &["read", "-g", "AppleInterfaceStyle"]).is_some_and(|s| s.trim() == "Dark"),
-        night_light: None,
-        mic_muted: crate::mic::muted(),
-        hibernate: false,
+    // Each read waits on a tool of its own: side by side, the answer comes at the slowest one's time instead of their sum.
+    tauri::async_runtime::spawn_blocking(|| {
+        std::thread::scope(|s| {
+            let wifi = s.spawn(wifi_on);
+            // Unset in light mode: `defaults` then fails.
+            let dark = s.spawn(|| output("/usr/bin/defaults", &["read", "-g", "AppleInterfaceStyle"]).is_some_and(|v| v.trim() == "Dark"));
+            let mic_muted = crate::mic::muted();
+            Quick { wifi: wifi.join().unwrap_or_default(), bluetooth: None, dark: dark.join().unwrap_or_default(), night_light: None, mic_muted, hibernate: false }
+        })
     })
     .await
     .map_err(|e| e.to_string())

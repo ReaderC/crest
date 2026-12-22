@@ -41,20 +41,27 @@ export function useOutputs(on = true): { outputs: AudioOutput[]; choice: boolean
 
 // Counted across mounts: the bar's quick panel remounts on each open, and the row it keeps must go after three short opens too.
 const brightMisses = { current: 0 };
+// The last level shown, across mounts, so the row draws at it in the view's first frame; undefined before the first answer.
+let lastBright: number | null | undefined;
 
 /**
  * The calling window's monitor brightness: the row shows only where Crest can set it, read every few seconds (keys, other apps).
- * `read`: the first answer is in, a level or the third miss in a row; until then `bright` is null either way. `on` false (Overview's
- * Brightness part switched off) reads nothing and gives null.
+ * `read`: the first answer is in, a level or the third miss in a row (or the last view's); until then `bright` is null either way. `on`
+ * false (Overview's Brightness part switched off) reads nothing and gives null; `poll` false only stops the reads, keeping the level
+ * (the quick panel under one of its pages).
  */
-export function useBrightness(on = true): { bright: number | null; read: boolean; setBright: (n: number) => void; busy: { current: boolean }; hold: { current: number } } {
-  const [bright, setBright] = useState<number | null>(null);
-  const [read, setRead] = useState(false);
+export function useBrightness(on = true, poll = true): { bright: number | null; read: boolean; setBright: (n: number) => void; busy: { current: boolean }; hold: { current: number } } {
+  const [bright, setBright] = useState<number | null>(lastBright ?? null);
+  const [read, setRead] = useState(lastBright !== undefined);
   const brightBusy = useRef(false);
   // Until when a reading would undo the slider: writes still going out, or just landed.
   const brightHold = useRef(0);
+  const show = (v: number | null) => {
+    lastBright = v;
+    setBright(v);
+  };
   useEffect(() => {
-    if (!on) return;
+    if (!on || !poll) return;
     const quiet = () => brightBusy.current || Date.now() < brightHold.current;
     let period = 3000;
     let id = 0;
@@ -67,7 +74,7 @@ export function useBrightness(on = true): { bright: number | null; read: boolean
         // DDC/CI misses a read now and then: the row goes only after three in a row.
         brightMisses.current = v === null ? brightMisses.current + 1 : 0;
         if (v !== null || brightMisses.current >= 3) {
-          setBright(v);
+          show(v);
           setRead(true);
         }
         // With nothing to set, look again only now and then (another monitor may take the notch).
@@ -84,8 +91,8 @@ export function useBrightness(on = true): { bright: number | null; read: boolean
       alive = false;
       window.clearInterval(id);
     };
-  }, [on]);
-  return { bright: on ? bright : null, read, setBright, busy: brightBusy, hold: brightHold };
+  }, [on, poll]);
+  return { bright: on ? bright : null, read, setBright: show, busy: brightBusy, hold: brightHold };
 }
 
 const OUTPUT_ICONS = { headphones: Headphones, "speaker-hifi": SpeakerHifi, speaker: SpeakerSimpleHigh };

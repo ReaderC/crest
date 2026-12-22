@@ -29,6 +29,7 @@ import { barMargin, slideBy, toEdge } from "../position";
 import { BarEdgeContext, barEdgeNow } from "./barEdge";
 import { StartMark } from "./StartMark";
 import { closePanel, closesPanel, fileDrag, itemDrag, openPanel, panel, pinDrag, quickPage, togglePanel } from "../panel";
+import { openRows } from "../quickMemory";
 import { dragThreshold, folderCols, opensInBar, sysPanel } from "../panelModel";
 import { folderKey, normalizeFolders, pinBefore } from "../folderModel";
 import { barShown, barWindows, groupIcons, setTaskbar } from "../store";
@@ -581,7 +582,7 @@ export function TaskbarWindow() {
       // Not on the click that closes it, or the closing panel would turn into the drives, or to its Bluetooth page, as it fades. The
       // quick panel moved over from Stato's button turns to that page too (Stato's click turns it back).
       if (own === "disks" && panel.get()?.content.kind !== "disks") dropStaleScan();
-      if (own === "quick" && !closesPanel({ kind: own }, spanOf(button))) quickPage.set({ page: "bluetooth", rows: 1, extra: 0 });
+      if (own === "quick" && !closesPanel({ kind: own }, spanOf(button))) quickPage.set({ page: "bluetooth", rows: openRows("bluetooth"), extra: 0 });
       return togglePanel({ kind: own }, spanOf(button));
     }
     const tool = widgetTool(id);

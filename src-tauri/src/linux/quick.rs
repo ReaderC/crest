@@ -57,9 +57,16 @@ fn dark() -> bool {
 
 #[tauri::command]
 pub async fn quick_get() -> Quick {
-    tauri::async_runtime::spawn_blocking(|| Quick { wifi: wifi(), bluetooth: bluetooth().map(|r| r.on), dark: dark(), night_light: None, mic_muted: crate::mic::muted() })
-        .await
-        .unwrap_or(Quick { wifi: None, bluetooth: None, dark: false, night_light: None, mic_muted: None })
+    // Each read waits on a tool of its own: side by side, the answer comes at the slowest one's time instead of their sum.
+    tauri::async_runtime::spawn_blocking(|| {
+        std::thread::scope(|s| {
+            let (w, b, d) = (s.spawn(wifi), s.spawn(|| bluetooth().map(|r| r.on)), s.spawn(dark));
+            let mic_muted = crate::mic::muted();
+            Quick { wifi: w.join().unwrap_or_default(), bluetooth: b.join().unwrap_or_default(), dark: d.join().unwrap_or_default(), night_light: None, mic_muted }
+        })
+    })
+    .await
+    .unwrap_or(Quick { wifi: None, bluetooth: None, dark: false, night_light: None, mic_muted: None })
 }
 
 /// Turns the Wi-Fi or Bluetooth radio on or off. Errors the page knows: "denied" (a hardware switch), "none" (no such radio).

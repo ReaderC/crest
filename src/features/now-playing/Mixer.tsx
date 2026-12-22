@@ -7,6 +7,7 @@ import { isMac } from "../../platform/native";
 import { mixer, systemControls, type AppVolume, type VolumeState } from "../../platform/services";
 import { t } from "../../i18n";
 import { sliderKey } from "../../ui/sliderKey";
+import { sameAnswer } from "../taskbar/quickMemory";
 
 /*
  * Volume per app (issue #4), like the Windows volume mixer:
@@ -53,6 +54,8 @@ export const sendSystemVolume = throttle((_, patch) => systemControls.setVolume(
 export interface MixerData {
   apps: AppVolume[];
   system: VolumeState | null;
+  /** The first list is in (or the last open's): until then the list says nothing rather than that no app plays sound. */
+  ready: boolean;
   /** The playing app's row, if Windows lists it. */
   source: AppVolume | null;
   setApp: (id: string, patch: { level?: number; muted?: boolean }) => void;
@@ -61,19 +64,37 @@ export interface MixerData {
   hold: (on: boolean) => void;
 }
 
-/** `polling`: refresh every few seconds (the list is open); otherwise it is read once, and again when `player` changes, for the playing app's name. Nothing on a Mac, which has no mixer. */
+// The last answers, across mounts: a list that opens again draws its rows (and the quick panel's mixer page its size) in its first frame.
+let lastApps: AppVolume[] | null = null;
+let lastSystem: VolumeState | null = null;
+
+/** `polling`: refresh every few seconds (the list is open), starting from the last answers; otherwise it is read once, and again when `player` changes, for the playing app's name. Nothing on a Mac, which has no mixer. */
 export function useMixer(polling: boolean, player?: string): MixerData {
-  const [apps, setApps] = useState<AppVolume[]>([]);
-  const [system, setSystem] = useState<VolumeState | null>(null);
+  const [apps, setApps] = useState<AppVolume[]>(() => (polling && lastApps) || []);
+  const [system, setSystem] = useState<VolumeState | null>(() => (polling ? lastSystem : null));
+  const [ready, setReady] = useState(() => polling && lastApps !== null);
   const held = useRef(0);
 
   useEffect(() => {
     if (isMac) return;
     let alive = true;
+    // A poll that finds nothing new renders nothing: each row would measure its layout again.
     const load = () => {
       if (held.current > 0) return;
-      void mixer.list().then((list) => alive && held.current === 0 && setApps(list)).catch(() => {});
-      void systemControls.volume().then((v) => alive && held.current === 0 && setSystem(v)).catch(() => {});
+      void mixer.list().then(
+        (list) => {
+          if (!alive || held.current > 0) return;
+          lastApps = list;
+          setApps((was) => (sameAnswer(was, list) ? was : list));
+          setReady(true);
+        },
+        () => alive && setReady(true),
+      );
+      void systemControls.volume().then((v) => {
+        if (!alive || held.current > 0) return;
+        lastSystem = v;
+        setSystem((was) => (sameAnswer(was, v) ? was : v));
+      }, () => {});
     };
     load();
     const id = polling ? setInterval(load, POLL_MS) : undefined;
@@ -89,6 +110,7 @@ export function useMixer(polling: boolean, player?: string): MixerData {
   return {
     apps,
     system,
+    ready,
     source: apps.find((a) => a.media) ?? null,
     setApp(id, patch) {
       setApps((list) => list.map((a) => (a.id === id ? { ...a, ...unmute(patch) } : a)));
@@ -285,7 +307,7 @@ export function MixerList({ data }: { data: MixerData }) {
             </motion.div>
           ))}
         </AnimatePresence>
-        {data.apps.length === 0 && <div className="py-2 text-center text-caption text-label-3">{t("Gerade spielt keine App Ton ab")}</div>}
+        {data.ready && data.apps.length === 0 && <div className="py-2 text-center text-caption text-label-3">{t("Gerade spielt keine App Ton ab")}</div>}
       </div>
     </motion.div>
   );

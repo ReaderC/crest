@@ -10,6 +10,7 @@
 //!   title has the track); packaged apps without a window are activated by their app
 //!   ID, desktop apps without one (closed to the tray) are started again.
 
+use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
@@ -17,7 +18,7 @@ use base64::Engine;
 use serde::Serialize;
 use tauri::State;
 use windows::core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, TRUE};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, TRUE};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetDIBits, GetObjectW, SelectObject, BITMAP, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP,
@@ -28,8 +29,9 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW, FILE_FLAGS_AND_ATTRIBUTES};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows::Win32::System::Threading::{
-    GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcessId, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_MENU};
 use windows::Win32::UI::Shell::{
@@ -57,9 +59,10 @@ pub struct AppVolume {
     media: bool,
 }
 
-/// Icon and display name per exe path; reading them is the slow part.
+/// Icon and display name per exe path, reading them is the slow part; and whether each session's process is Crest's own, by its pid
+/// and creation time, as the last list found it.
 #[derive(Default)]
-pub struct MixerState(Mutex<HashMap<String, (String, Option<String>)>>);
+pub struct MixerState(Mutex<HashMap<String, (String, Option<String>)>>, Mutex<HashMap<(u32, u64), bool>>);
 
 struct Entry {
     exe_path: String,
@@ -74,24 +77,48 @@ fn tree_of(own: u32, parents: &[(u32, u32)]) -> HashSet<u32> {
     tree
 }
 
-/// Crest and its child processes: WebView2 plays Crest's own sounds (alarm, focus sound) from one of them.
-fn own_tree() -> HashSet<u32> {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-    let mut sys = System::new();
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-    let parents: Vec<(u32, u32)> = sys.processes().values().filter_map(|p| Some((p.pid().as_u32(), p.parent()?.as_u32()))).collect();
-    tree_of(unsafe { GetCurrentProcessId() }, &parents)
+/// (process, parent) for every process, from one Toolhelp snapshot: no process is opened. None when Windows gives no snapshot.
+fn parent_pairs() -> Option<Vec<(u32, u32)>> {
+    let mut out = Vec::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut entry = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snap, &mut entry).is_ok();
+        while more {
+            out.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            more = Process32NextW(snap, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    (!out.is_empty()).then_some(out)
 }
 
-/// `hide_own`: leave out Crest's own sessions (the list); setting a level never needs them.
-fn sessions(hide_own: bool) -> windows::core::Result<Vec<Entry>> {
+/// Whether each session process, by (pid, creation time), is Crest's or one of its children (WebView2 plays Crest's own sounds, alarm
+/// and focus sound, from one of them): as `known` has it, else from the tree below `own`, listed by `parents` only when a process is
+/// new. The verdicts to keep for the next list; a new process has none while `parents` fails, so the next list asks again.
+fn own_verdicts(sessions: &[(u32, u64)], known: &HashMap<(u32, u64), bool>, own: u32, parents: impl FnOnce() -> Option<Vec<(u32, u32)>>) -> HashMap<(u32, u64), bool> {
+    let tree = LazyCell::new(|| parents().map(|pairs| tree_of(own, &pairs)));
+    sessions
+        .iter()
+        .filter_map(|&key| {
+            let mine = match known.get(&key) {
+                Some(&mine) => mine,
+                None => key.0 == own || tree.as_ref()?.contains(&key.0),
+            };
+            Some((key, mine))
+        })
+        .collect()
+}
+
+/// `own`: the verdicts of the last list, replaced by this one's, and Crest's own sessions left out (the list); None for every session
+/// (setting a level never needs them told apart).
+fn sessions(own: Option<&mut HashMap<(u32, u64), bool>>) -> windows::core::Result<Vec<Entry>> {
     unsafe {
         // Own thread per call (spawn_blocking) → MTA; "already initialized" is fine.
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let manager: IAudioSessionManager2 = devices.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)?;
         let list = manager.GetSessionEnumerator()?;
-        let own = if hide_own { own_tree() } else { HashSet::new() };
         let mut out = Vec::new();
         for i in 0..list.GetCount()? {
             let Ok(control) = list.GetSession(i) else { continue };
@@ -104,25 +131,47 @@ fn sessions(hide_own: bool) -> windows::core::Result<Vec<Entry>> {
                 continue;
             }
             let Ok(pid) = control.GetProcessId() else { continue };
-            if pid == 0 || own.contains(&pid) {
+            if pid == 0 {
                 continue;
             }
-            let Some(exe_path) = process_path(pid) else { continue };
+            let Some((exe_path, created)) = process_info(pid) else { continue };
             let Ok(volume) = control.cast::<ISimpleAudioVolume>() else { continue };
-            out.push(Entry { exe_path, volume });
+            out.push(((pid, created), Entry { exe_path, volume }));
         }
-        Ok(out)
+        if let Some(known) = own {
+            let keys: Vec<(u32, u64)> = out.iter().map(|(key, _)| *key).collect();
+            *known = own_verdicts(&keys, known, GetCurrentProcessId(), parent_pairs);
+            out.retain(|(key, _)| known.get(key) != Some(&true));
+        }
+        Ok(out.into_iter().map(|(_, e)| e).collect())
     }
+}
+
+unsafe fn image_path(handle: HANDLE) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).ok()?;
+    Some(String::from_utf16_lossy(&buf[..len as usize]))
 }
 
 pub(crate) fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let path = image_path(handle);
         let _ = CloseHandle(handle);
-        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
+        path
+    }
+}
+
+/// `process_path` and the process's creation time, from one handle: a pid Windows gives out again comes with another time.
+fn process_info(pid: u32) -> Option<(String, u64)> {
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let path = image_path(handle);
+        let (mut created, mut exited, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let _ = GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user);
+        let _ = CloseHandle(handle);
+        Some((path?, (created.dwHighDateTime as u64) << 32 | created.dwLowDateTime as u64))
     }
 }
 
@@ -152,10 +201,11 @@ pub(crate) fn matches(app_id: &str, exe: &str) -> bool {
 pub async fn mixer_list(media: State<'_, MediaState>, cache: State<'_, MixerState>) -> Result<Vec<AppVolume>, String> {
     let playing = media.shown().map(|(id, _)| id).unwrap_or_default();
     let known: HashMap<String, (String, Option<String>)> = cache.0.lock().unwrap().clone();
-    let (rows, fresh) = tauri::async_runtime::spawn_blocking(move || -> windows::core::Result<_> {
+    let mut own = cache.1.lock().unwrap().clone();
+    let (rows, fresh, own) = tauri::async_runtime::spawn_blocking(move || -> windows::core::Result<_> {
         let mut rows: Vec<AppVolume> = Vec::new();
         let mut fresh = HashMap::new();
-        for e in sessions(true)? {
+        for e in sessions(Some(&mut own))? {
             let id = file_name(&e.exe_path);
             let (level, muted) = unsafe { (e.volume.GetMasterVolume().unwrap_or(1.0), e.volume.GetMute().is_ok_and(|m| m.as_bool())) };
             // Several sessions of one program: one row, the loudest unmuted level wins.
@@ -176,12 +226,13 @@ pub async fn mixer_list(media: State<'_, MediaState>, cache: State<'_, MixerStat
             });
             rows.push(AppVolume { media: !playing.is_empty() && matches(&playing, &id), id, name, icon, level, muted });
         }
-        Ok((rows, fresh))
+        Ok((rows, fresh, own))
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.message())?;
     cache.0.lock().unwrap().extend(fresh);
+    *cache.1.lock().unwrap() = own;
     Ok(rows)
 }
 
@@ -189,7 +240,7 @@ pub async fn mixer_list(media: State<'_, MediaState>, cache: State<'_, MixerStat
 #[tauri::command]
 pub async fn mixer_set(id: String, level: Option<f32>, muted: Option<bool>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || -> windows::core::Result<()> {
-        for e in sessions(false)?.into_iter().filter(|e| file_name(&e.exe_path) == id) {
+        for e in sessions(None)?.into_iter().filter(|e| file_name(&e.exe_path) == id) {
             unsafe {
                 if let Some(l) = level {
                     e.volume.SetMasterVolume(l.clamp(0.0, 1.0), std::ptr::null())?;
@@ -218,7 +269,7 @@ fn stepped(level: f32, step: f32) -> f32 {
 /// from the first one's level, unmuted when it goes up. The new level, None when the program has no session. Blocking.
 pub(crate) fn step_app(exe_path: &str, step: f32) -> windows::core::Result<Option<f32>> {
     let id = file_name(exe_path);
-    let all: Vec<Entry> = sessions(false)?.into_iter().filter(|e| file_name(&e.exe_path) == id).collect();
+    let all: Vec<Entry> = sessions(None)?.into_iter().filter(|e| file_name(&e.exe_path) == id).collect();
     let Some(first) = all.first() else { return Ok(None) };
     let level = stepped(unsafe { first.volume.GetMasterVolume() }?, step);
     for e in &all {
@@ -506,6 +557,33 @@ mod tests {
         // Listed child first, as a process list can be.
         let tree = tree_of(10, &[(30, 20), (20, 10), (40, 99), (11, 1)]);
         assert_eq!(tree, HashSet::from([10, 20, 30]));
+    }
+
+    #[test]
+    fn a_session_process_is_told_apart_once_per_pid_and_creation_time() {
+        let walks = std::cell::Cell::new(0);
+        let parents = || {
+            walks.set(walks.get() + 1);
+            Some(vec![(20, 10), (30, 99)])
+        };
+        let first = own_verdicts(&[(20, 1), (30, 1)], &HashMap::new(), 10, parents);
+        assert_eq!(first, HashMap::from([((20, 1), true), ((30, 1), false)]));
+        assert_eq!(walks.get(), 1);
+        // The same processes on the next poll: no walk.
+        assert_eq!(own_verdicts(&[(30, 1), (20, 1)], &first, 10, parents), first);
+        assert_eq!(walks.get(), 1);
+        // Pid 20 given out again to another program: a new creation time, walked again; a session gone is dropped.
+        assert_eq!(own_verdicts(&[(20, 2)], &first, 10, || Some(vec![(20, 77)])), HashMap::from([((20, 2), false)]));
+        // Windows refuses the snapshot: only Crest itself and what is known are told, and the next poll asks again for the rest.
+        let refused = own_verdicts(&[(20, 1), (40, 1), (10, 1)], &first, 10, || None);
+        assert_eq!(refused, HashMap::from([((20, 1), true), ((10, 1), true)]));
+        assert_eq!(own_verdicts(&[(40, 1)], &refused, 10, || Some(vec![(40, 20), (20, 10)])), HashMap::from([((40, 1), true)]));
+    }
+
+    #[test]
+    fn the_snapshot_lists_this_process_under_its_parent() {
+        let me = unsafe { GetCurrentProcessId() };
+        assert!(parent_pairs().unwrap().iter().any(|&(pid, parent)| pid == me && parent != 0));
     }
 
     #[test]

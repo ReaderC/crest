@@ -11,6 +11,7 @@ import { BluetoothGlyph, NetGlyph } from "../../ui/glyphs";
 import { noWinApis } from "../../platform/native";
 import { visibleOverviewPowerButtons, type OverviewPowerButton } from "./powerActions";
 import { powerButtonInfo } from "./powerButtonInfo";
+import { drawn, inOrder, runSwitch, sameAnswer, type SwitchTarget } from "../taskbar/quickMemory";
 
 /*
  * Overview's quick controls: Wi-Fi, Bluetooth, the dark theme, microphone mute and Night light, then the configured power
@@ -30,39 +31,48 @@ function failure(e: unknown): string {
   return t("Das hat nicht geklappt");
 }
 
+/** The last read, across mounts: a view that shows again (the bar's quick panel mounts on each open) draws the switches in its first frame. */
+let lastQuick: QuickState | null = null;
+
 /**
- * The controls' state, read while Overview shows (a key or the quick settings may change them); null until read or where none exist.
- * `on` false (Overview's Quick controls part switched off) reads nothing and gives null.
+ * The controls' state, read while Overview shows (a key or the quick settings may change them); the last read until read again, null
+ * before the first or where none exist. `on` false (Overview's Quick controls part switched off) reads nothing and gives null. The third
+ * is whether this view has read it itself yet.
  */
-export function useQuick(on = true): [QuickState | null, () => Promise<void>] {
-  const [state, setState] = useState<QuickState | null>(null);
-  const request = useRef(0);
-  const load = useRef(async () => {
-    const id = ++request.current;
-    const next = await systemControls.quick();
-    if (id === request.current) setState(next);
-  });
+export function useQuick(on = true): [QuickState | null, () => Promise<void>, boolean] {
+  const [state, setState] = useState<QuickState | null>(lastQuick);
+  const [fresh, setFresh] = useState(false);
+  const [reads] = useState(() =>
+    inOrder(systemControls.quick, (next) => {
+      lastQuick = next;
+      setState((was) => (sameAnswer(was, next) ? was : next));
+      setFresh(true);
+    }),
+  );
   useEffect(() => {
     if (!on) return;
-    load.current();
-    const id = setInterval(load.current, 4000);
+    void reads.load();
+    const id = setInterval(reads.load, 4000);
     // The microphone shortcut changes the mute from outside the page.
-    const off = systemControls.onMic(load.current);
+    const off = systemControls.onMic(reads.load);
     return () => {
-      request.current++;
+      reads.drop();
       clearInterval(id);
       off();
     };
   }, [on]);
-  return [on ? state : null, load.current];
+  return [on ? state : null, reads.load, fresh];
 }
 
-/** A switch's command under way and what went wrong with the last one, shared by the switches of one view. */
-export type SwitchJob = { busy: boolean; note: string | null; run: (job: Promise<void>) => void; fail: (e: unknown) => void };
+/**
+ * A switch's command under way, the state it asks for (`target`, drawn from the click until the real state is read again: drawn()),
+ * and what went wrong with the last one, shared by the switches of one view.
+ */
+export type SwitchJob = { busy: boolean; target: SwitchTarget | null; note: string | null; run: (job: Promise<void>, target?: SwitchTarget) => void; fail: (e: unknown) => void };
 
 export function useSwitchJob(reload: () => Promise<void>): SwitchJob {
   // A switch is off limits while its command runs (a radio can take a second or two), so a second click cannot repeat it.
-  const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState<{ busy: boolean; target: SwitchTarget | null }>({ busy: false, target: null });
   const [note, setNote] = useState<string | null>(null);
   const noteTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(noteTimer.current), []);
@@ -71,11 +81,8 @@ export function useSwitchJob(reload: () => Promise<void>): SwitchJob {
     window.clearTimeout(noteTimer.current);
     noteTimer.current = window.setTimeout(() => setNote(null), NOTE_MS);
   };
-  const run = (job: Promise<void>) => {
-    setBusy(true);
-    void job.catch(fail).then(reload).catch(fail).finally(() => setBusy(false));
-  };
-  return { busy, note, run, fail };
+  const run = (job: Promise<void>, target: SwitchTarget | null = null) => void runSwitch(job, target, reload, fail, (busy, target) => setRunning({ busy, target }));
+  return { ...running, note, run, fail };
 }
 
 export function QuickControls({ state, reload, powerButtons }: { state: QuickState; reload: () => Promise<void>; powerButtons: OverviewPowerButton[] }) {
@@ -107,9 +114,9 @@ export function RadioSwitch({ kind, on, job }: { kind: "wifi" | "bluetooth"; on:
       glyph={<RadioGlyph kind={kind} size={16} />}
       hue={wifi ? "blue" : "indigo"}
       label={wifi ? t("WLAN") : t("Bluetooth")}
-      on={on}
+      on={drawn(job.target, kind, on)}
       busy={job.busy}
-      onToggle={() => job.run(systemControls.setRadio(kind, !on))}
+      onToggle={() => job.run(systemControls.setRadio(kind, !on), { kind, on: !on })}
     />
   );
 }

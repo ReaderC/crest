@@ -147,6 +147,8 @@ windows = { version = "0.62", features = [
   "Win32_System_Diagnostics_Etw",
   # Drives: no "no disk in the drive" dialog for an empty card reader (system/hw.rs).
   "Win32_System_Diagnostics_Debug",
+  # The mixer tells Crest's own sessions apart by each process's parent, from one snapshot (mixer.rs).
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Registry",
   # The bar's Windows keys: Explorer restarted as installers do (taskbar/keys.rs).
   "Win32_System_RestartManager",

@@ -3,6 +3,7 @@ import { settingsWindow } from "../../platform/native";
 import { taskbar } from "../../platform/services";
 import type { BarItem } from "./model";
 import { closes, opensInBar, reportedTool, type OpenPanel, type PanelAnchor, type PanelContent, type QuickPage } from "./panelModel";
+import { lastRows } from "./quickMemory";
 
 /*
  * The panel above the bar, in the bar's window: what it shows and the item it opens over. The bar's items open it only through the
@@ -44,9 +45,14 @@ export const quickLayout = createStore<{ radios: boolean; brightness: boolean; l
 /** The page open in the quick panel and the rows it asks room for (QUICK_PAGE_SIZE), null on the main page; the panel reopens on the main page. */
 export const quickPage = createStore<{ page: QuickPage; rows: number; extra: number } | null>(null);
 
-/** A page's rows, set only while that page is the open one: a page still playing its exit animation must not bring itself back. */
+/**
+ * A page's rows, set only while that page is the open one: a page still playing its exit animation must not bring itself back. Kept
+ * for the page's next open (openRows).
+ */
 export function sizeQuickPage(page: QuickPage, rows: number, extra: number): void {
-  if (quickPage.get()?.page === page) quickPage.set({ page, rows, extra });
+  if (quickPage.get()?.page !== page) return;
+  lastRows[page] = rows;
+  quickPage.set({ page, rows, extra });
 }
 
 /** While Windows' own prompt has the focus, the panel stays open when its window loses it. */

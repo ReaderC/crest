@@ -9,10 +9,11 @@ import { RadioDisc, RadioGlyph, useQuick, useSwitchJob, type SwitchJob } from ".
 import { BrightnessTile, OutputList, VolumeTile, useBrightness, useOutputs } from "../../overview/QuickTiles";
 import { MIXER_MAX_ROWS, MIXER_ROW } from "../../now-playing/Mixer";
 import { quickLayout, quickPage } from "../panel";
-import { PAGE_MAX_ROWS, pageAfter, quickChips, type QuickChip, type QuickPage } from "../panelModel";
+import { pageAfter, quickChips, type QuickChip, type QuickPage } from "../panelModel";
+import { drawn, openRows, pageRadios } from "../quickMemory";
 import { barStatus } from "../status";
 import { wifiTile } from "../statusModel";
-import { BluetoothPage } from "./BluetoothPage";
+import { BluetoothPage, prefetchBt } from "./BluetoothPage";
 import { MixerPage } from "./MixerPage";
 import { away } from "./QuickPage";
 import { WifiPage, prescanWifi } from "./WifiPage";
@@ -26,15 +27,16 @@ let hadMic = true;
  * (Energy saver, Airplane mode, Ethernet while a cable carries the internet, the microphone's mute, Cast, Night light, Do not
  * disturb, Accessibility), and a footer with what went wrong and Windows' Settings. Airplane mode, night light, Do not disturb and the
  * microphone switch at a click, as in Windows; one Crest cannot read or switch opens its page in Settings instead. Built
- * from Overview's pieces, whose reads run only while the panel is open, and keep running under a page.
+ * from Overview's pieces, whose reads run only while the panel is open, and keep running under a page (the brightness's apart).
  */
 export default function QuickPanel() {
-  const [quick, reload] = useQuick();
+  const [quick, reload, fresh] = useQuick();
   const job = useSwitchJob(reload);
   const { network, power } = barStatus.use();
   const { outputs, listOpen, device, toggle, pick } = useOutputs();
-  const { bright, read, setBright, busy, hold } = useBrightness();
   const page = quickPage.use();
+  // Not read under a page, which hides the row; the level stays for the way back.
+  const { bright, read, setBright, busy, hold } = useBrightness(true, page === null);
   const wired = network?.kind === "wired";
   // Until the radios are read the row keeps what the last open found (the default the first time), so the panel does not jump.
   const radios = quick === null ? quickLayout.get().radios : quick.wifi !== null || quick.bluetooth !== null;
@@ -51,8 +53,8 @@ export default function QuickPanel() {
   const readToggles = () => taskbar.toggles().then(setToggles, () => {});
   useEffect(() => void readToggles(), []);
   // A switch that fails opens its page in Settings, as the chip did before it could switch.
-  const flip = (call: Promise<unknown>, page: "airplane" | "night" | "dnd", after: () => Promise<void>) =>
-    job.run(call.then(after, () => away(() => taskbar.settings(page))));
+  const flip = (call: Promise<unknown>, page: "airplane" | "night" | "dnd", on: boolean, after: () => Promise<void>) =>
+    job.run(call.then(after, () => away(() => taskbar.settings(page))), { kind: page, on });
   // The microphone's chip as the last open found it until the first read, as the radios.
   if (quick) hadMic = quick.micMuted !== null;
   const chips = quickChips({ wired, mic: hadMic });
@@ -66,13 +68,14 @@ export default function QuickPanel() {
     },
     [],
   );
+  const known = pageRadios(quick, fresh);
   // A page whose radio is gone (adapter removed) goes back to the main page.
   useEffect(() => {
-    if (page && pageAfter(page.page, quick) === null) quickPage.set(null);
-  }, [page?.page, quick?.wifi, quick?.bluetooth]);
+    if (page && pageAfter(page.page, known) === null) quickPage.set(null);
+  }, [page?.page, known?.wifi, known?.bluetooth]);
 
-  // The Wi-Fi page opens at its one size, whatever it finds, so the panel never shrinks and grows again as networks come in.
-  const open = (p: QuickPage) => quickPage.set({ page: p, rows: p === "wifi" ? PAGE_MAX_ROWS : 1, extra: 0 });
+  // The panel heads once for the page's size: Wi-Fi's one size whatever it finds, the others' last one.
+  const open = (p: QuickPage) => quickPage.set({ page: p, rows: openRows(p), extra: 0 });
   const wifi = wifiTile(quick?.wifi === true, network);
 
   return (
@@ -87,7 +90,7 @@ export default function QuickPanel() {
         {page?.page === "wifi" ? (
           <WifiPage on={quick?.wifi === true} job={job} />
         ) : page?.page === "bluetooth" ? (
-          <BluetoothPage on={quick === null ? null : quick.bluetooth === true} job={job} />
+          <BluetoothPage on={known === null ? null : known.bluetooth === true} job={job} />
         ) : page?.page === "mixer" ? (
           <MixerPage />
         ) : (
@@ -98,7 +101,7 @@ export default function QuickPanel() {
                   <SplitTile kind="wifi" on={quick.wifi} job={job} name={t("WLAN")} line={wifi.ssid ?? t(wifi.key)} onOpen={() => open("wifi")} onNear={quick.wifi ? prescanWifi : undefined} />
                 )}
                 {quick?.bluetooth != null && (
-                  <SplitTile kind="bluetooth" on={quick.bluetooth} job={job} name={t("Bluetooth")} line={quick.bluetooth ? t("An") : t("Aus")} onOpen={() => open("bluetooth")} />
+                  <SplitTile kind="bluetooth" on={quick.bluetooth} job={job} name={t("Bluetooth")} line={drawn(job.target, "bluetooth", quick.bluetooth) ? t("An") : t("Aus")} onOpen={() => open("bluetooth")} onNear={prefetchBt} />
                 )}
               </div>
             )}
@@ -121,7 +124,7 @@ export default function QuickPanel() {
                 const chip: Record<QuickChip, () => ReactNode> = {
                   saver: () => <Chip icon={<SaverGlyph size={16} />} name={t("Energiesparmodus")} state={power ? (power.saver ? t("An") : t("Aus")) : null} onClick={() => away(() => taskbar.settings("saver"))} />,
                   airplane: () => (
-                    <Toggle on={toggles.airplane} busy={job.busy} icon={<AirplaneGlyph size={16} />} name={t("Flugzeugmodus")} page="airplane" onFlip={(on) => flip(taskbar.airplaneSet(on), "airplane", readToggles)} />
+                    <Toggle on={toggles.airplane} job={job} icon={<AirplaneGlyph size={16} />} name={t("Flugzeugmodus")} page="airplane" onFlip={(on) => flip(taskbar.airplaneSet(on), "airplane", on, readToggles)} />
                   ),
                   // Shown only while the cable carries the internet, so it needs no "Connected".
                   ethernet: () => <Chip icon={<NetGlyph glyph="wired" size={16} />} name={t("Ethernet")} state={null} onClick={() => away(() => taskbar.settings("ethernet"))} />,
@@ -137,10 +140,10 @@ export default function QuickPanel() {
                   ),
                   cast: () => <Chip icon={<Monitor size={16} weight="regular" />} name={t("Übertragen")} state={null} onClick={() => away(() => taskbar.shell("cast"))} />,
                   night: () => (
-                    <Toggle on={toggles.night} busy={job.busy} icon={<Moon size={16} weight="regular" />} name={t("Nachtmodus")} page="night" onFlip={(on) => flip(taskbar.nightSet(on), "night", readToggles)} />
+                    <Toggle on={toggles.night} job={job} icon={<Moon size={16} weight="regular" />} name={t("Nachtmodus")} page="night" onFlip={(on) => flip(taskbar.nightSet(on), "night", on, readToggles)} />
                   ),
                   dnd: () => (
-                    <Toggle on={dnd} busy={job.busy} icon={<BellSimpleSlash size={16} weight="regular" />} name={t("Nicht stören")} page="dnd" onFlip={(on) => flip(taskbar.dndSet(on), "dnd", readDnd)} />
+                    <Toggle on={dnd} job={job} icon={<BellSimpleSlash size={16} weight="regular" />} name={t("Nicht stören")} page="dnd" onFlip={(on) => flip(taskbar.dndSet(on), "dnd", on, readDnd)} />
                   ),
                   access: () => <Chip icon={<User size={16} weight="regular" />} name={t("Barrierefreiheit")} state={null} onClick={() => away(() => taskbar.settings("access"))} />,
                 };
@@ -167,21 +170,22 @@ export default function QuickPanel() {
 }
 
 /**
- * A radio's tile split as in Windows: the left part, its disc, name and line, switches the radio; the chevron, past a thin line,
- * opens the radio's page.
+ * A radio's tile split as in Windows: the left part, its disc, name and line, switches the radio (its colour at the click); the
+ * chevron, past a thin line, opens the radio's page.
  */
 function SplitTile({ kind, on, job, name, line, onOpen, onNear }: { kind: "wifi" | "bluetooth"; on: boolean; job: SwitchJob; name: string; line: string; onOpen: () => void; onNear?: () => void }) {
   const show = kind === "wifi" ? t("WLAN-Netzwerke anzeigen") : t("Bluetooth-Geräte anzeigen");
+  const lit = drawn(job.target, kind, on);
   return (
     <div className="flex min-w-0 flex-1 basis-0 items-center overflow-hidden rounded-[12px] bg-fill-1 material:rounded-full">
       <button
-        aria-pressed={on}
+        aria-pressed={lit}
         aria-label={name}
         disabled={job.busy}
-        onClick={() => job.run(systemControls.setRadio(kind, !on))}
+        onClick={() => job.run(systemControls.setRadio(kind, !on), { kind, on: !on })}
         className="pressable flex h-full min-w-0 flex-1 items-center gap-2 ps-2.5 hover:bg-fill-2 disabled:opacity-60"
       >
-        <RadioDisc kind={kind} on={on}>
+        <RadioDisc kind={kind} on={lit}>
           <RadioGlyph kind={kind} size={16} />
         </RadioDisc>
         <span className="flex min-w-0 flex-1 flex-col text-start">
@@ -203,10 +207,11 @@ function SplitTile({ kind, on, job, name, line, onOpen, onNear }: { kind: "wifi"
   );
 }
 
-/** A chip that switches something of Windows: on or off as read, its page in Settings while that is unknown (null). */
-function Toggle({ on, busy, icon, name, page, onFlip }: { on: boolean | null; busy: boolean; icon: ReactNode; name: string; page: "airplane" | "night" | "dnd"; onFlip: (on: boolean) => void }) {
+/** A chip that switches something of Windows: on or off as read (as asked from the click), its page in Settings while that is unknown (null). */
+function Toggle({ on, job, icon, name, page, onFlip }: { on: boolean | null; job: SwitchJob; icon: ReactNode; name: string; page: "airplane" | "night" | "dnd"; onFlip: (on: boolean) => void }) {
   if (on === null) return <Chip icon={icon} name={name} state={null} onClick={() => away(() => taskbar.settings(page))} />;
-  return <Chip icon={icon} name={name} state={on ? t("An") : t("Aus")} pressed={on} disabled={busy} onClick={() => onFlip(!on)} />;
+  const lit = drawn(job.target, page, on);
+  return <Chip icon={icon} name={name} state={lit ? t("An") : t("Aus")} pressed={lit} disabled={job.busy} onClick={() => onFlip(!on)} />;
 }
 
 /** One of the buttons under the sliders: an icon, a name and its state where it has one; a click opens its page in Settings, or with `pressed` switches it. */

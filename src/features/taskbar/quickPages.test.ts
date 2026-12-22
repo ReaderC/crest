@@ -42,7 +42,8 @@ test("a failed connection says why, and a rejected key opens the password", () =
 test("the Wi-Fi page opens at its one size and never asks for another as networks come in", () => {
   const panel = readFileSync(new URL("./window/QuickPanel.tsx", import.meta.url), "utf8");
   const page = readFileSync(new URL("./window/WifiPage.tsx", import.meta.url), "utf8");
-  assert.match(panel, /rows: p === "wifi" \? PAGE_MAX_ROWS : 1/);
+  // openRows("wifi") is PAGE_MAX_ROWS whatever the last open found (quickMemory.test.ts).
+  assert.match(panel, /rows: openRows\(p\)/);
   assert.doesNotMatch(page, /sizeQuickPage/);
 });
 
