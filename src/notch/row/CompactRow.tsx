@@ -80,7 +80,8 @@ function useRememberedLyric(np: { title?: string; artist?: string } | null, live
 export function CompactRow({ room, scale, covered, onWidth }: { room: number; scale: number; covered: boolean; onWidth: (content: number) => void }) {
   useRowVisible();
   fontEpoch.use();
-  const s = settings.use(), closed = s.closed;
+  // One subscription per part of the settings the row reads, so a change elsewhere (a slider in Settings) leaves it alone.
+  const closed = settings.use((s) => s.closed), music = settings.use((s) => s.music), h12 = settings.use((s) => s.units.clock === "12");
   const np = useNowPlaying();
   const playing = useHeld(!!np?.isPlaying, RELEASE_CAPTURE_MS);
   const running = timer.use().endsAt !== null;
@@ -101,7 +102,6 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const bt = useBtPart(closed.parts.bluetooth && !isMac);
   const [hovered, setHovered] = useState(false);
   // The title stays while paused, like the cover, unless hidden under Settings > Display > Music (#210); it only scrolls while playing.
-  const music = s.music;
   const shown = pausedMusicVisibility(playing, music.hideWhenPaused);
   // With its switch on, the lyrics button in Music shows and hides them here too (#209).
   const lyricsOn = lyricsButtonAllows(music);
@@ -148,7 +148,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
       const caption = downloadsCaption(dl);
       fixed(id, downloadsWidth(caption), () => <DownloadsPart list={dl} caption={caption} />);
     }
-    else if (id === "clock") fixed(id, clockWidth(closed.clockSeconds, s.units.clock === "12", closed.clockDate), () => <Clock seconds={closed.clockSeconds} h12={s.units.clock === "12"} date={closed.clockDate} paused={covered} />);
+    else if (id === "clock") fixed(id, clockWidth(closed.clockSeconds, h12, closed.clockDate), () => <Clock seconds={closed.clockSeconds} h12={h12} date={closed.clockDate} paused={covered} />);
     else if (id === "title" && caption) {
       const text = measureText(caption);
       const subText = titleLyric?.sub ? measureText(titleLyric.sub, CAPTION_FONT) : 0;

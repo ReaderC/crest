@@ -2,6 +2,7 @@ import { describe, useForecast, type Forecast } from "../../../features/weather/
 import { isStale } from "../../../features/weather/stale";
 import { useHue } from "../../../features/themes/hues";
 import { formatTemp } from "../../../lib/format";
+import { settings } from "../../../settings/store";
 import { WIDEST } from "../../../features/system/format";
 import { measureTabular } from "../measure";
 
@@ -20,6 +21,7 @@ export const weatherWidth = () => ICON + GAP + measureTabular(WIDEST.temp.replac
 export function WeatherPart({ now }: { now: Forecast["current"] }) {
   const { icon: I, text, hue } = describe(now.code, now.day);
   const color = useHue(hue);
+  settings.use((s) => s.units.temp); // formatTemp reads the unit through settings.get(), so draw again when it changes
   return (
     <span className="flex items-center whitespace-nowrap text-footnote font-medium text-label" style={{ gap: GAP }} title={text}>
       <I size={ICON} weight="fill" className="shrink-0" style={color ? { color } : undefined} />

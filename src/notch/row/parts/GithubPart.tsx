@@ -9,7 +9,7 @@ import { Star } from "../../../ui/iconset";
 
 /** Today's count and shade once the calendar has loaded (the GitHub store polls while the part is on screen). */
 export function useGithubToday(): { count: number; level: number } | null {
-  const { data } = github.use();
+  const data = github.use((g) => g.data);
   const [today, setToday] = useState(() => localDate(new Date()));
   // The poll is hourly and the row stays up: moves on at local midnight, not an hour later.
   useEffect(() => {

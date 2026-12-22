@@ -13,7 +13,7 @@ export const timerWidth = (duration: number) => ICON + GAP + measureTabular(form
 export function TimerPart({ paused, sample }: { paused: boolean; sample?: { remaining: number; duration: number; mode: TimerMode } }) {
   const s = timer.use();
   const st = sample ?? s;
-  const color = settings.use().timer.color;
+  const color = settings.use((s) => s.timer.color);
   // Ticks when the countdown's own second changes, not the wall clock's; not at all under a notice.
   const now = useSecondTick(!sample && s.endsAt !== null && !paused, (s.endsAt ?? 0) % 1000);
   return (

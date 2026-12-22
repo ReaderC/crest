@@ -9,7 +9,7 @@ const DOT = 6, GAP = 6, MAX = 170;
 /** The next event within the horizon from the settings, null otherwise (the calendar store keeps it current). */
 export function useNextEvent(): { event: CalendarEvent; color: string; text: string } | null {
   const event = calendarNext.use();
-  const { data } = calendar.use();
+  const data = calendar.use((c) => c.data);
   if (!event) return null;
   const color = data?.calendars.find((c) => c.id === event.calendar)?.color || "var(--color-link)";
   return { event, color, text: `${formatTime(event.start)} ${event.title || t("(Ohne Titel)")}` };

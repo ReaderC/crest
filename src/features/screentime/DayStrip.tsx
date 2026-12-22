@@ -116,7 +116,7 @@ export function DayStrip(p: StripProps) {
  * daylight from the bar's own window, the events and Screen Time from the feed. `sun` stands in for the place's (the previews).
  */
 export function TimelineFace({ v, own, events, hours, sun }: { v: StripVersion; own: DayOwn; events: StripProps["events"]; hours: number[] | null; sun?: Span[] }) {
-  const tint = lookTint(settings.use().timer.color);
+  const tint = lookTint(settings.use((s) => s.timer.color));
   const [from, to] = stripWindow(v, own.now);
   return (
     <span className="flex shrink-0 text-label">

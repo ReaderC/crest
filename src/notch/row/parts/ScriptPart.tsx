@@ -38,7 +38,9 @@ function Item({ part: p }: { part: ScriptPart }) {
       )}
     </>
   );
-  const target = p.open && settings.get().tools.some((x) => x.id === p.open && x.enabled) ? p.open : null;
+  // Its own subscription: the row above no longer draws again on every settings change.
+  const toolOn = settings.use((s) => s.tools.some((x) => x.id === p.open && x.enabled));
+  const target = p.open && toolOn ? p.open : null;
   if (!target) return <span className="flex items-center" style={{ gap: GAP, width: itemWidth(p) }} title={p.source}>{body}</span>;
   return (
     <button className="pointer-events-auto flex items-center" style={{ gap: GAP, width: itemWidth(p) }} title={p.source} onClick={() => openOn(target)}>

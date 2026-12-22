@@ -53,7 +53,7 @@ export function shareStores(t: Transport, stores: Record<string, Shared>, option
     live = true;
     if (holds()) sendAll();
   });
-  // A store tells its listeners of every set, so only a change to true sends everything again.
+  // A store tells its listeners of every change, so only a change to true sends everything again.
   const offWhen = when?.subscribe(() => {
     const was = held;
     held = holds();

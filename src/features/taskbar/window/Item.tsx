@@ -182,7 +182,7 @@ const ATTENTION = { ...pulse, repeat: 5 };
  */
 export const Mark = memo(function Mark({ kind, at, side = "bottom" }: { kind: Indicator; at: number; side?: BarEdge }) {
   const appDesign = design.use();
-  const style = settings.use().taskbar.marks;
+  const style = settings.use((s) => s.taskbar.marks);
   const shape = markShape(style);
   const { dot, bar } = marks(kind, appDesign);
   return (

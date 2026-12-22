@@ -11,7 +11,7 @@ export const dotsWidth = (n: number) => (n > 0 ? n * DOT + (n - 1) * DOT_GAP : 0
 
 /** The dots on now: red = screen recorded or streamed, green = mic or camera in use (call, Discord). Empty while the setting is off. */
 export function usePrivacyDots(): ("red" | "green")[] {
-  const enabled = settings.use().privacyDots;
+  const enabled = settings.use((s) => s.privacyDots);
   const p = privacy.use();
   const heard = useDiscord((s) => !!s.call && !s.call.mute);
   const talk = p.mic || p.camera || heard;

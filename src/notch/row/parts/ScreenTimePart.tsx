@@ -78,7 +78,7 @@ export function ScreenFace({ s, v, hour }: { s: ScreenSummary; v: ScreenVersion;
 
 /** Today's Screen Time in the row, its width and how it draws, while `on` and while it records; null otherwise. */
 export function useScreenTimePart(on: boolean): Part {
-  const recording = settings.use().screenTime.on;
+  const recording = settings.use((s) => s.screenTime.on);
   const today = screenToday.use();
   if (!on || !recording) return null;
   // Before the first read and on a day without any yet: 0m, since the dimmed glass would say it is off.
@@ -91,13 +91,14 @@ export function useDayPart(on: boolean): Part {
   const now = useMinuteTick(on);
   const log = focusLog.use();
   const running = runningSpan(timer.use(), now);
-  const s = settings.use();
-  const { data } = calendar.use();
+  const place = settings.use((s) => s.weather);
+  const recording = settings.use((s) => s.screenTime.on);
+  const data = calendar.use((c) => c.data);
   const today = screenToday.use();
   if (!on) return null;
   const day = startOfDay(now);
-  const own = { now, rounds: roundsOf(log), running, place: s.weather };
+  const own = { now, rounds: roundsOf(log), running, place };
   const events = dayEvents(data, day, addDays(day, 1));
-  const hours = s.screenTime.on && today ? hourTotals(today) : null;
+  const hours = recording && today ? hourTotals(today) : null;
   return { width: TIMELINE_W, draw: () => <TimelineFace v="fullday" own={own} events={events} hours={hours} /> };
 }

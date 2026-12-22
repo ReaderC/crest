@@ -21,9 +21,9 @@ export function startGamingWatch() {
 
 /** Is the closed notch showing FPS and load right now? */
 export function useGamingLive(): boolean {
-  const s = settings.use();
-  const target = s.display.monitorMode === "all" ? "fullscreen" : s.gaming.monitor;
-  return gamingLive(s.gaming.mode, fullscreen.use(), target, fullscreenAny.use());
+  const mode = settings.use((s) => s.gaming.mode);
+  const target = settings.use((s) => (s.display.monitorMode === "all" ? "fullscreen" : s.gaming.monitor));
+  return gamingLive(mode, fullscreen.use(), target, fullscreenAny.use());
 }
 
 export const fps = createStore<{ value: number | null; error: string | null }>({ value: null, error: null });

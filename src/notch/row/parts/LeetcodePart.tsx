@@ -7,7 +7,7 @@ import { t } from "../../../i18n";
 
 /** Today's count and shade once the calendar has loaded (the LeetCode store polls while the part is on screen). */
 export function useLeetcodeToday(): { count: number; level: number } | null {
-  const { data } = leetcode.use();
+  const data = leetcode.use((l) => l.data);
   const [today, setToday] = useState(() => utcDate(new Date()));
   // The poll is hourly and the row stays up: moves on at UTC midnight (matching LeetCode's day rollover).
   useEffect(() => {

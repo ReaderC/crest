@@ -259,7 +259,7 @@ export function detectPlace(force = false): Promise<boolean> {
 
 /** In the notch: the forecast read here, and the place looked up while none is set. */
 function useLoadedForecast(everyMs = 0, on = true): Forecast | null | "error" {
-  const place = settings.use().weather;
+  const place = settings.use((s) => s.weather);
   const key = place ? `${place.lat},${place.lon}` : "";
   // Tagged with its place, so a reading of the previous place is never shown under the new one.
   const [got, setGot] = useState<{ key: string; v: Forecast | "error" } | null>(() => {

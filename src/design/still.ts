@@ -7,5 +7,5 @@ import { stillWanted } from "./stillRule";
  * Windows' animations off for speed and still want the equalizer and the scrolling texts (#118).
  */
 export function useStill(): boolean {
-  return stillWanted(!!useReducedMotion(), settings.use().display.keepMotion);
+  return stillWanted(!!useReducedMotion(), settings.use((s) => s.display.keepMotion));
 }

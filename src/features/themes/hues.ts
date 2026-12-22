@@ -10,7 +10,7 @@ export type { Hue };
 
 export const hueVar = (hue: Hue) => `var(--hue-${hue})`;
 
-export const useIconColors = () => settings.use().themes.iconColors;
+export const useIconColors = () => settings.use((s) => s.themes.iconColors);
 
 /** The icon's colour while coloured icons are on, else undefined (the icon keeps its text colour). */
 export function useHue(hue: Hue | undefined): string | undefined {

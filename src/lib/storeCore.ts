@@ -9,7 +9,12 @@ export interface Store<T> {
   get(): T;
   set(next: T | ((prev: T) => T)): void;
   subscribe(listener: () => void): () => void;
+  /**
+   * The state, or with `select` one part of it: the component then draws again only when that part changes. `select` returns a
+   * primitive or a part of the state as it is, never an object or array it builds, or React would see a new value on every read.
+   */
   use(): T;
+  use<S>(select: (state: T) => S): S;
 }
 
 /** Keeps a saved value that cannot be used under `<key>.bad`, so a reset does not erase the only copy. */
@@ -19,6 +24,25 @@ export function setAside(storage: Pick<Storage, "setItem">, key: string, raw: st
   } catch {
     // Quota full or no storage: nothing more to do.
   }
+}
+
+const plain = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype;
+
+/**
+ * `next` with every part deep-equal to the same part of `prev` swapped for prev's, so a component that selects an unchanged part of a
+ * value another window wrote keeps it by reference. Plain objects and arrays only; `next`, fresh from JSON.parse, is changed in place.
+ */
+export function share<T>(prev: T, next: T): T {
+  if (Object.is(prev, next)) return prev;
+  if (!(Array.isArray(prev) && Array.isArray(next)) && !(plain(prev) && plain(next))) return next;
+  const p = prev as Record<string, unknown>, n = next as Record<string, unknown>;
+  const keys = Object.keys(n);
+  let same = keys.length === Object.keys(p).length;
+  for (const k of keys) {
+    if (!Object.prototype.hasOwnProperty.call(p, k)) same = false;
+    else if ((n[k] = share(p[k], n[k])) !== p[k]) same = false;
+  }
+  return same ? prev : next;
 }
 
 /** Where a persisted store keeps its value, and the window whose `storage` events tell it of another window's write. */
@@ -36,12 +60,17 @@ export function makeStore<T>(initial: T, persist: Persist | null): Store<T> {
   let state = initial;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((l) => l());
+  /** The JSON of the state as last written or read: a write or an event that changes nothing stops before storage and listeners. */
+  let lastRaw: string | null = null;
   if (persist) {
     const { key, storage, target } = persist;
     let raw: string | null = null;
     try {
       raw = storage.getItem(key);
-      if (raw) state = JSON.parse(raw) as T;
+      if (raw) {
+        state = JSON.parse(raw) as T;
+        lastRaw = raw;
+      }
     } catch {
       // Broken entry → continue with the default.
       setAside(storage, key, raw);
@@ -52,8 +81,12 @@ export function makeStore<T>(initial: T, persist: Persist | null): Store<T> {
       if (e.key !== key) return;
       try {
         const now = storage.getItem(key);
-        if (now === null) return;
-        state = JSON.parse(now) as T;
+        if (now === null || now === lastRaw) return;
+        // Parts the other window left alone keep their reference, so a component selecting one of them is not drawn again.
+        const next = share(state, JSON.parse(now) as T);
+        lastRaw = now;
+        if (next === state) return;
+        state = next;
         notify();
       } catch {
         // A broken value from the other window: keep the current state.
@@ -62,22 +95,28 @@ export function makeStore<T>(initial: T, persist: Persist | null): Store<T> {
   }
   const store: Store<T> = {
     get: () => state,
-    set(next) {
-      state = typeof next === "function" ? (next as (prev: T) => T)(state) : next;
+    set(update) {
+      const next = typeof update === "function" ? (update as (prev: T) => T)(state) : update;
+      if (next === state) return;
       if (persist) {
         try {
-          persist.storage.setItem(persist.key, JSON.stringify(state));
+          const raw = JSON.stringify(next);
+          // The same content in a new object (a slider step that rounds to the value it has): nothing to save or draw.
+          if (raw === lastRaw) return;
+          lastRaw = raw;
+          persist.storage.setItem(persist.key, raw);
         } catch {
           // Quota full: the state lives on in memory, so typing and the app keep working; it is just not saved.
         }
       }
+      state = next;
       notify();
     },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    use: () => useSyncExternalStore(store.subscribe, store.get),
+    use: ((select?: (state: T) => unknown) => useSyncExternalStore<unknown>(store.subscribe, select ? () => select(store.get()) : store.get)) as Store<T>["use"],
   };
   return store;
 }

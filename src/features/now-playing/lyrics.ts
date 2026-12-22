@@ -186,7 +186,7 @@ function loadLyrics(key: string, np: NowPlaying, order: LyricSourceId[], done: (
 
 /** Lyrics of the shown song while `enabled`; nothing is fetched otherwise. */
 export function useLyrics(np: NowPlaying | null, enabled: boolean): LyricsState | null {
-  const order = enabledSources(settings.use().music.lyricSources);
+  const order = enabledSources(settings.use((s) => s.music.lyricSources));
   const wanted = !!np && enabled && np.title.trim() !== "";
   const key = wanted ? lookupKey(np, order) : null;
   const [state, setState] = useState<{ key: string; value: LyricsState } | null>(null);
@@ -267,7 +267,7 @@ export function useClosedLyric(
   enabled: boolean,
   show: { roman: boolean; translation: boolean; both?: boolean } = { roman: false, translation: false },
 ): ClosedLyricPair | null {
-  const offline = settings.use().music.offlineTranslation === true;
+  const offline = settings.use((s) => s.music.offlineTranslation === true);
   const translated = useOfflineTranslation(np, linesOf(useLyrics(np, enabled)), enabled && show.translation && offline);
   const lines = useRomanized(translated, enabled && show.roman);
   const i = useLyricIndex(lines, np);
@@ -295,7 +295,7 @@ const translating = new Map<string, Promise<string | null>>();
  */
 export function useOfflineTranslation(np: NowPlaying | null, lines: LyricLine[] | null, on: boolean): LyricLine[] | null {
   const status = offlineStatus.use();
-  const target = targetOf(settings.use().music.offlineTarget, lang());
+  const target = targetOf(settings.use((s) => s.music.offlineTarget), lang());
   const [made, setMade] = useState<{ from: LyricLine[]; lines: LyricLine[] } | null>(null);
   useEffect(() => {
     if (!on || !np || !lines || !status.engine) return;

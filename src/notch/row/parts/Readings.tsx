@@ -61,7 +61,7 @@ export function useReadings(closed: ClosedSettings, gaming: boolean, noTime = fa
   const f = fps.use();
   const st = system.use();
   // While the bar shows the battery (its widget, or else Stato) it shows there alone, out of the notch and the Hardware widget (model.ts).
-  const widget = barShowsBattery(settings.use().taskbar);
+  const widget = settings.use((s) => barShowsBattery(s.taskbar));
   const stats = st.stats;
   if (stats?.gpu != null) gpuSeen = true;
   if (!gaming && (!closed.parts.readings || !stats)) return [];
@@ -121,10 +121,11 @@ function spoken(r: Reading): string | undefined {
 /** A dial open at the bottom with its letter, then the number; FPS as a word, the others with a small glyph. */
 export function ReadingView({ reading }: { reading: Reading }) {
   const { id, value, level, source, charging, detail, reserveTime } = reading;
-  const { system: sys, themes: { iconColors } } = settings.use();
+  const scheme = settings.use((s) => s.system.colors);
+  const iconColors = settings.use((s) => s.themes.iconColors);
   const still = useStill();
   const themedNotch = !!activeTheme.use().closedNotch;
-  const color = id === "fps" ? "var(--color-label)" : id === "battery" && charging ? "var(--color-green)" : schemeColor(sys.colors, level);
+  const color = id === "fps" ? "var(--color-label)" : id === "battery" && charging ? "var(--color-green)" : schemeColor(scheme, level);
   // Fixed colours, not the theme's hues: the closed notch stays black on light themes too.
   const iconColor = iconColors && !themedNotch ? ICON_COLORS[id] : undefined;
   const G = GLYPHS[id];
