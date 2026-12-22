@@ -105,3 +105,8 @@ export function backendText(msg: string, t: (id: string, vars?: Record<string, s
   }
   return t(msg);
 }
+
+/** Each of `keys` with its text in each of `dicts`, the key (German) first and no name twice; nothing else of the dictionaries. */
+export function namesIn(keys: readonly string[], dicts: readonly Dict[]): Map<string, string[]> {
+  return new Map(keys.map((key) => [key, [...new Set([key, ...dicts.map((d) => d[key]).filter((s): s is string => !!s)])]]));
+}

@@ -7,8 +7,51 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { LIGHT, PATHS } from "./material-paths.ts";
 import { KEEP_PHOSPHOR, MATERIAL_NAMES, REGULAR } from "./materialNames.ts";
+import { dropThinAndLight } from "./phosphorWeights.ts";
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8");
+
+/** The weights a Phosphor defs module's Map holds, sorted, once the module runs with a stand-in for React. */
+function weightsOf(code: string): string {
+  const body = code.replace(/^import \* as (\w+) from "react";/m, "const $1 = react;").replace(/^export\s*\{\s*(\w+) as default\s*\};?/m, "return $1;");
+  const map: Map<string, unknown> = new Function("react", body)({ createElement: () => null });
+  return [...map.keys()].sort().join(",");
+}
+
+test("the build's Phosphor transform (vite.config.ts) leaves every icon its bold, duotone, fill and regular drawings, and only those", () => {
+  const defs = join(import.meta.dirname, "../../node_modules/@phosphor-icons/react/dist/defs");
+  const files = readdirSync(defs).filter((f) => f.endsWith(".es.js"));
+  assert.ok(files.length > 1000);
+  const wrong = files.map((f) => `${f}: ${weightsOf(dropThinAndLight(readFileSync(join(defs, f), "utf8")))}`).filter((s) => !s.endsWith(": bold,duotone,fill,regular"));
+  assert.deepEqual(wrong, []);
+  // A "]" or an escaped quote inside a string does not end the entry.
+  const sample = `import * as e from "react";
+const a = new Map([
+  ["bold", e.createElement("path", { d: "M0]" })],
+  ["light", e.createElement("path", { d: "]]", t: 'a\\'"]' })],
+  ["regular", e.createElement("path", { d: "[" })],
+  ["thin", e.createElement("path", { d: \`]\` })]
+]);
+export { a as default };`;
+  assert.equal(weightsOf(dropThinAndLight(sample)), "bold,regular");
+});
+
+// The build leaves every Phosphor icon's thin and light drawings out (vite.config.ts), so an icon given either would draw nothing,
+// though only in the built app. iconset.tsx and icons.tsx build their own weight maps, which do have them.
+test("no Phosphor icon is drawn in the thin or light weight", () => {
+  const src = join(import.meta.dirname, "..");
+  const own = ["ui/iconset.tsx", "ui/icons.tsx"];
+  const files = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .map((f) => f.replaceAll("\\", "/"))
+    .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts") && !own.includes(f));
+  assert.ok(files.length > 100);
+  const found = files.flatMap((f) =>
+    [...readFileSync(join(src, f), "utf8").matchAll(/\bweight\s*[=:]\s*(\{[^}]*\}|"[^"\n]*"|'[^'\n]*')/g)]
+      .filter((m) => /["'`](thin|light)["'`]/.test(m[1]))
+      .map((m) => `${f}: ${m[0]}`),
+  );
+  assert.deepEqual(found, []);
+});
 
 test("every name src imports from Phosphor or from iconset is mapped to Material, kept on purpose, or a type", () => {
   const src = join(import.meta.dirname, "..");

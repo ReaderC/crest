@@ -1,6 +1,6 @@
 import { en } from "./en";
 import { createStore, type Store } from "../lib/store";
-import { backendText, localeFor, resolveLanguage, translate, type Dict, type Language, type LanguageSetting } from "./core";
+import { backendText, localeFor, namesIn, resolveLanguage, translate, type Dict, type Language, type LanguageSetting } from "./core";
 
 export { LANGUAGES, LANGUAGE_NAMES, type Language, type LanguageSetting } from "./core";
 
@@ -37,14 +37,39 @@ export function english(shown: string): string {
   return en[reverse.ids.get(shown) ?? shown] ?? "";
 }
 
+let names: { keys: string; map: Promise<Map<string, string[]>> } | null = null;
+
 /**
  * Each of `keys` in every one of Crest's languages, German (the key) and English included, for the bar's search, so a name typed in
- * any of them is found whatever the interface's language. Loads the dictionaries not loaded yet and keeps only these keys, so the rest
- * can go; a dictionary that fails to load is left out.
+ * any of them is found whatever the interface's language. A worker reads the dictionaries and answers only these keys, so they never
+ * load on this thread; it starts in the thread's first idle moment (at most 300 ms later), and the answer is kept for the same keys.
+ * A worker that fails leaves German and English.
  */
-export async function namesInEveryLanguage(keys: readonly string[]): Promise<Map<string, string[]>> {
-  const dicts = [en, ...(await Promise.all(Object.values(loaders).map((load) => load().catch((): Dict => ({})))))];
-  return new Map(keys.map((key) => [key, [...new Set([key, ...dicts.map((d) => d[key]).filter((s): s is string => !!s)])]]));
+export function namesInEveryLanguage(keys: readonly string[]): Promise<Map<string, string[]>> {
+  const id = keys.join("\n");
+  if (names?.keys === id) return names.map;
+  const map = new Promise<Map<string, string[]>>((resolve) => {
+    const start = () => {
+      let worker: Worker | undefined;
+      const done = (answer?: Map<string, string[]>) => {
+        worker?.terminate();
+        if (!answer && names?.map === map) names = null; // The next panel tries again.
+        resolve(answer ?? namesIn(keys, [en]));
+      };
+      try {
+        worker = new Worker(new URL("./namesWorker.ts", import.meta.url), { type: "module" });
+        worker.onmessage = (e: MessageEvent<Map<string, string[]>>) => done(e.data);
+        worker.onerror = worker.onmessageerror = () => done();
+        worker.postMessage(keys);
+      } catch {
+        done();
+      }
+    };
+    if (typeof requestIdleCallback === "function") requestIdleCallback(start, { timeout: 300 });
+    else setTimeout(start, 300);
+  });
+  names = { keys: id, map };
+  return map;
 }
 
 /** Locale for Intl (numbers, dates, weekdays). */
