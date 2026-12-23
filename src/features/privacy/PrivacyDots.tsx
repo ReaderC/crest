@@ -43,7 +43,7 @@ export function Dots({ dots }: { dots: ("red" | "green")[] }) {
   );
 }
 
-/** The open notch: the dots a bit right of the imagined camera in the middle, clear of the header's title and buttons. Closed, the row shows them at its end.
+/** Closed-notch overlay for the dots when dimmed for focus mode or when a notice covers the row's own dots (open, Header draws `Dots` at the right corner).
  *  `centered`: in the middle of the shape (the dimmed column on a side edge is too narrow for the offset).
  *  `beside`: their centre, in px right of the shape's middle, where a notice card covers the row's own dots. */
 export function PrivacyDots({ centered = false, beside }: { centered?: boolean; beside?: number }) {
