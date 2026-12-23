@@ -6,6 +6,9 @@ test("models go through English unless one side is English", () => {
   assert.deepEqual(pairsFor("ja", "it"), [["ja", "en"], ["en", "it"]]);
   assert.deepEqual(pairsFor("ja", "en"), [["ja", "en"]]);
   assert.deepEqual(pairsFor("en", "it"), [["en", "it"]]);
+  assert.deepEqual(pairsFor("fa", "en"), [["fa", "en"]]);
+  assert.deepEqual(pairsFor("en", "fa"), [["en", "fa"]]);
+  assert.deepEqual(pairsFor("fa", "de"), [["fa", "en"], ["en", "de"]]);
   assert.deepEqual(pairsFor("it", "it"), []);
   assert.equal(modelCode("pt-BR"), "pt");
   assert.equal(modelCode("zh-CN"), "zh");
@@ -20,6 +23,12 @@ test("a song's language from its script or its common words", () => {
   assert.equal(detectLanguage(["너를 사랑해", "오늘 밤에 baby"]), "ko");
   assert.equal(detectLanguage(["我们的爱情", "在夜里慢慢消失"]), "zh");
   assert.equal(detectLanguage(["Я тебя люблю", "и ты меня"]), "ru");
+  assert.equal(detectLanguage(["سلام، حالت چطوره؟", "این یک متن فارسی است"]), "fa");
+  assert.equal(detectLanguage(["من در تهران هستم"]), "fa");
+  // Arabic must not be misdetected as Persian.
+  assert.equal(detectLanguage(["مرحبا كيف حالك اليوم؟"]), null);
+  assert.equal(detectLanguage(["السلام عليكم ورحمة الله وبركاته"]), null);
+  assert.equal(detectLanguage(["سلام"]), null);
   assert.equal(detectLanguage(["I keep on fallin' in and out", "Of love with you", "I never loved someone the way that I love you", "you make me feel"]), "en");
   assert.equal(detectLanguage(["Yo no sé qué me pasa", "cuando estoy contigo", "te quiero con todo mi amor", "y no puedo vivir sin ti"]), "es");
   assert.equal(detectLanguage(["Je ne sais pas pourquoi", "tu es dans mon cœur", "et c'est pour toi que je chante", "les jours passent"]), "fr");

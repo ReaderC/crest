@@ -20,6 +20,9 @@ test("a short sentence is recognised, an unclear one asks for the language", () 
   assert.equal(sourceOf("auto", "Non ho tempo per te"), "it");
   assert.equal(sourceOf("auto", "今日は天気がいいですね"), "ja");
   assert.equal(sourceOf("auto", "Привет, как дела?"), "ru");
+  assert.equal(sourceOf("auto", "سلام، حالت چطوره؟"), "fa");
+  assert.equal(sourceOf("auto", "مرحبا كيف حالك اليوم؟"), null);
+  assert.equal(sourceOf("fa", "سلام"), "fa");
   assert.equal(sourceOf("auto", "Ciao"), null);
   assert.equal(sourceOf("auto", "12345 !!"), null);
   // A language picked by hand stands, whatever the text.
@@ -31,6 +34,11 @@ test("the local models come first, even with the provider on", () => {
   assert.deepEqual(plan("Hallo Welt", "de", "en", have("de-en"), true), { kind: "local", pairs: [["de", "en"]] });
   // Two languages other than English go through it, with both models.
   assert.deepEqual(plan("Ciao", "it", "de", have("it-en", "en-de"), false), { kind: "local", pairs: [["it", "en"], ["en", "de"]] });
+  // Persian to and from English uses the direct Mozilla pairs.
+  assert.deepEqual(plan("سلام دنیا", "fa", "en", have("fa-en"), false), { kind: "local", pairs: [["fa", "en"]] });
+  assert.deepEqual(plan("Hello world", "en", "fa", have("en-fa"), false), { kind: "local", pairs: [["en", "fa"]] });
+  assert.deepEqual(plan("سلام دنیا", "fa", "en", none, false), { kind: "download", pairs: [["fa", "en"]], missing: 1 });
+  assert.deepEqual(plan("Hello world", "en", "fa", none, false, true), { kind: "deepl", from: "en" });
 });
 
 test("a missing model is offered for download, or the provider translates once it is turned on", () => {

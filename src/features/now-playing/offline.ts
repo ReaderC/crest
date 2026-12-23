@@ -3,10 +3,10 @@
 import type { LyricLine } from "./lrc.ts";
 
 /** Languages offered for download in Settings: the ones lyrics come in most (English itself goes straight to the target). */
-export const OFFLINE_SOURCES = ["en", "ja", "ko", "zh", "es", "fr", "pt", "de", "it", "ru"] as const;
+export const OFFLINE_SOURCES = ["en", "ja", "ko", "zh", "es", "fr", "pt", "de", "it", "ru", "fa"] as const;
 
 /** Languages songs can be translated into: each has a model from English. */
-export const OFFLINE_TARGETS = ["en", "it", "es", "fr", "de", "pt", "ru", "ja", "ko", "zh"] as const;
+export const OFFLINE_TARGETS = ["en", "it", "es", "fr", "de", "pt", "ru", "ja", "ko", "zh", "fa"] as const;
 
 /** Crest's interface language as a model code: "pt-BR" is "pt", "zh-CN" is "zh". */
 export function modelCode(lang: string): string {
@@ -38,9 +38,12 @@ const COMMON: Record<string, string[]> = {
   it: ["il", "la", "di", "che", "e", "non", "io", "tu", "un", "una", "per", "mi", "ti", "sono", "con", "come", "del", "della", "è"],
 };
 
+/** Common Persian words used as a fallback when a short Persian phrase has no Persian-specific letters. */
+const PERSIAN_WORDS = new Set(["است", "در", "به", "از", "با", "این", "من", "تو", "ما", "شما", "او", "را", "هم", "نه", "بله", "سلام", "دوست", "عشق", "شب", "دل", "هست", "بود", "شد", "خود"]);
+
 /**
- * The language of a song from its lines, or null when unclear. Scripts decide for Japanese (any kana), Korean, Chinese
- * and Russian; songs in Latin letters go to the language whose common words are most of the text. A song mostly in
+ * The language of a song from its lines, or null when unclear. Scripts decide for Japanese (any kana), Korean, Chinese,
+ * Russian and Persian; songs in Latin letters go to the language whose common words are most of the text. A song mostly in
  * English with a few words of another counts as English, so it is not translated. `minWords` is how many common words a
  * Latin text needs; the Translate tool asks for fewer, since a sentence there is shorter than a song.
  */
@@ -49,12 +52,24 @@ export function detectLanguage(texts: string[], minWords = 5): string | null {
   const count = (re: RegExp) => all.match(re)?.length ?? 0;
   const kana = count(/[぀-ヿ]/g), hangul = count(/[가-힯]/g), han = count(/[一-鿿]/g);
   const cyrillic = count(/[Ѐ-ӿ]/g), latin = count(/[a-zA-ZÀ-ɏ]/g);
-  const letters = kana + hangul + han + cyrillic + latin;
+  const arabic = count(/[\u0621-\u064A\u067E\u0686\u0698\u06A9\u06AF\u06CC\u06BE\u06C0-\u06C3\u06D2]/g);
+  const letters = kana + hangul + han + cyrillic + arabic + latin;
   if (letters === 0) return null;
   if (hangul / letters > 0.2) return "ko";
   if (kana / letters > 0.05) return "ja";
   if (han / letters > 0.2) return "zh";
   if (cyrillic / letters > 0.4) return "ru";
+  if (arabic / letters > 0.4) {
+    // Persian-specific letters (پ چ ژ گ ک ی) distinguish Persian from Arabic; Arabic-only letters (ة ى ي ك) stay null.
+    const persian = count(/[\u067E\u0686\u0698\u06A9\u06AF\u06CC]/g);
+    const arabicOnly = count(/[\u0629\u0649\u064A\u0643]/g);
+    if (persian > 0 && persian >= arabicOnly) return "fa";
+    if (arabicOnly === 0) {
+      const faWords = all.match(/[\u0621-\u064A\u067E\u0686\u0698\u06A9\u06AF\u06CC]+/g) ?? [];
+      if (faWords.filter((w) => PERSIAN_WORDS.has(w)).length >= 2) return "fa";
+    }
+    return null;
+  }
   const words = all.toLowerCase().match(/[a-zà-ÿ']+/g) ?? [];
   const scores = Object.entries(COMMON).map(([code, list]) => [code, words.filter((w) => list.includes(w)).length] as const);
   scores.sort((a, b) => b[1] - a[1]);

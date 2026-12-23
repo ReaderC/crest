@@ -318,7 +318,8 @@ mod tests {
     #[test]
     fn versions_and_codes() {
         assert!(version_key("2.1") > version_key("2.0") && version_key("2.0") > version_key("2.0a1") && version_key("2.0a1") > version_key("1.0"));
-        assert!(code_ok("ja") && code_ok("zh_hant"));
+        assert!(code_ok("ja") && code_ok("zh_hant") && code_ok("fa"));
+        assert_eq!(catalog_code("fa"), "fa");
         assert!(!code_ok("..") && !code_ok("j/a") && !code_ok("J") && !code_ok(""));
     }
 
@@ -335,5 +336,7 @@ mod tests {
         assert_eq!(deepl_lang("zh_hant", true), "ZH-HANT");
         assert_eq!(deepl_lang("zh", false), "ZH");
         assert_eq!(deepl_lang("ja", true), "JA");
+        assert_eq!(deepl_lang("fa", true), "FA");
+        assert_eq!(deepl_lang("fa", false), "FA");
     }
 }
