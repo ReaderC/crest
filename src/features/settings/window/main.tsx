@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { MotionConfig } from "motion/react";
 import "../../../styles/global.css";
 import { settings } from "../../../settings/store";
@@ -8,9 +8,8 @@ import { startThemes } from "../../themes/store";
 import { startCrashLog } from "../../window/store";
 import { nav, settingsQuery } from "../../../notch/nav";
 import { settingsWindow } from "../../../platform/native";
-import { followStores } from "../../../lib/bridge";
 import { tauriTransport } from "../../../lib/tauriTransport";
-import { sharedStores } from "./shared";
+import { followNotch } from "./reopen";
 import { SettingsWindow } from "./SettingsWindow";
 
 /*
@@ -22,6 +21,8 @@ import { SettingsWindow } from "./SettingsWindow";
 // The colours and the font come from the theme variables.
 startThemes();
 startCrashLog();
+// Under the page, the theme's background: a window shown again draws it until React has (a new one has Rust's copy of it).
+document.documentElement.style.background = "var(--color-notch)";
 
 // A window, not a web page: no browser menu, except in text fields (to paste a key), and no reload or print.
 window.addEventListener("contextmenu", (e) => {
@@ -37,18 +38,15 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "F5" || e.key === "F7" || e.key === "F12" || (e.ctrlKey && ["r", "p", "f", "j", "u", "s"].includes(e.key.toLowerCase()))) e.preventDefault();
 });
 
-// What only the notch knows (update, shortcuts, readings), over the bridge; then the section asked for when the window opened,
-// and the ones asked for while it stays open; text from the bar's search opens the window's own search on it.
-followStores(tauriTransport, sharedStores);
+// The sections asked for while the window stays open (the one it opened on comes below); text from the bar's search opens the
+// window's own search on it.
 // "setup" is the first-run setup (src/features/setup), shown in place of the settings.
 const open = (section: string) => nav.set(section === "setup" ? { tabId: "setup", section: null } : { tabId: "settings", section });
-void settingsWindow.takeSection().then((section) => section && open(section));
 settingsWindow.onSection(open);
 const search = (query: string) => {
   settingsQuery.set(query);
   nav.set({ tabId: "settings", section: null });
 };
-void settingsWindow.takeQuery().then((query) => query && search(query));
 settingsWindow.onQuery(search);
 
 /** Re-renders on a language change, as the notch's root does. */
@@ -61,10 +59,41 @@ function App() {
   );
 }
 
-void startLanguage(settings).then(() =>
-  createRoot(document.getElementById("root")!).render(
+let root: Root | null = null;
+let ready = false;
+let shown = true;
+
+function mount() {
+  if (!ready || !shown || root) return;
+  root = createRoot(document.getElementById("root")!);
+  root.render(
     <StrictMode>
       <App />
     </StrictMode>,
-  ),
-);
+  );
+}
+
+// What only the notch knows (update, shortcuts, readings), over the bridge, and the closes and reopens of this window.
+followNotch(tauriTransport, {
+  close() {
+    shown = false;
+    // Every effect's cleanup runs: the shortcuts a recording paused come back, the vault locks, a theme preview ends.
+    root?.unmount();
+    root = null;
+  },
+  reopen() {
+    shown = true;
+    mount();
+  },
+});
+
+// The section or search the window opened on is in before the first frame, so it does not draw General first; at most 100 ms.
+// Closed before the answer, the window opens again as a new one, not on it.
+const asked = Promise.all([
+  settingsWindow.takeSection().then((section) => section && shown && open(section)),
+  settingsWindow.takeQuery().then((query) => query && shown && search(query)),
+]).catch(() => {});
+void Promise.all([startLanguage(settings), Promise.race([asked, new Promise((r) => setTimeout(r, 100))])]).then(() => {
+  ready = true;
+  mount();
+});

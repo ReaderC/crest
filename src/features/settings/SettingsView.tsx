@@ -276,6 +276,8 @@ const pageOfSection = (section: string): PageId | undefined => sectionPage[secti
  * notch (the component is rebuilt).
  */
 export const savedPage = createStore<{ scope: Scope } & Record<Scope, PageId>>({ scope: "notch", notch: "general", taskbar: "taskbar", pomelo: "pomelo" });
+/** For a settings window that closes: its next page was opened by no link (`linkedPage`). */
+export const forgetLinkedPage = () => void (linkedPage = null);
 
 /** Opens a page, which becomes the last one of its scope. */
 function openPage(page: PageId) {

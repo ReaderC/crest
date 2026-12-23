@@ -1,6 +1,6 @@
 import type { RestoreResult } from "../../../lib/backup";
 import { onActions, shareStores, type BridgeAction, type Shared } from "../../../lib/bridge";
-import { settingsClosedActions } from "../../../lib/bridgeRules";
+import { OPEN_EVENT, settingsClosedActions } from "../../../lib/bridgeRules";
 import { restoreResult } from "../../../lib/restorePending";
 import { createStore } from "../../../lib/store";
 import { tauriTransport } from "../../../lib/tauriTransport";
@@ -24,7 +24,7 @@ import { syncOfflineStatus } from "../../now-playing/offlineEngine";
 import { startAwake, stopAwake } from "../../overview/store";
 import { plugins, refreshPlugins } from "../../plugins/store";
 import { privacy, snoozed, togglePresentation } from "../../privacy/store";
-import { system } from "../../system/store";
+import { gpuList } from "../../system/store";
 import { runInTerminal } from "../../terminal/session";
 import { focusMuted, timerActions } from "../../timer/store";
 import { refreshUsage } from "../../usage/store";
@@ -51,7 +51,7 @@ export const sharedStores: Record<string, Shared> = {
   github,
   leetcode,
   calendar,
-  system,
+  gpuList,
   plugins,
   discordState,
   liveSupport,
@@ -115,13 +115,14 @@ const refreshers: Record<Extract<BridgeAction, { kind: "refresh" }>["what"], (fo
 /**
  * Notch side, in the app only: shares the stores with the settings window and carries out its requests. The sharing waits for
  * the window's hello from the start (the page loads while Rust is still placing the window, so a hello can come before
- * "settings-window://open"), and a closed window ends it, so no change is sent while none is open.
+ * "settings-window://open"), and a closed window ends it, so no change is sent while none is open. A window shown again after a
+ * close (Rust keeps it hidden for a while) says hello again.
  */
 export function startSettingsBridge() {
   if (!isNative || !isNotchWindow) return;
   let stop = shareStores(tauriTransport, sharedStores);
   onActions(tauriTransport, run);
-  tauriTransport.listen("settings-window://open", (open) => {
+  tauriTransport.listen(OPEN_EVENT, (open) => {
     // The window takes the focus: a pinned notch closes as it opens.
     if (open === true) return pinned.set(false);
     if (open !== false) return;

@@ -218,7 +218,7 @@ pub fn clipboard_paste(id: u64, app: AppHandle, window: WebviewWindow, state: St
 }
 
 /// Polls `ready` every 10 ms for up to `limit`: whether it held in time.
-fn wait_for(limit: Duration, mut ready: impl FnMut() -> bool) -> bool {
+pub(crate) fn wait_for(limit: Duration, mut ready: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + limit;
     loop {
         if ready() {

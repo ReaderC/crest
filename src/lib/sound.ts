@@ -141,12 +141,12 @@ const MAX_RING_S = 120;
 const NOTICE_FILE_MAX_S = 5;
 let ctx: AudioContext | null = null;
 let stopCurrent: (() => void) | null = null;
-/** Notice sounds still sounding: the context rests only once they and the alarm are done. */
-let noticesPlaying = 0;
+/** The outputs of the notice sounds still sounding: the context rests only once they and the alarm are done. */
+const noticesPlaying = new Set<GainNode>();
 
 // An idle running context keeps WebView2's output stream open on the device.
 function settle() {
-  if (stopCurrent === null && noticesPlaying === 0) void ctx?.suspend();
+  if (stopCurrent === null && noticesPlaying.size === 0) void ctx?.suspend();
 }
 
 /** A second of white noise for noise notes, made once per context. */
@@ -227,12 +227,17 @@ export function playNotice(sound: NoticeSound | AudioBuffer) {
     notes.forEach((n) => voice(c, out, n, start + n.at));
     length = Math.max(...notes.map((n) => n.at + n.decay));
   }
-  noticesPlaying++;
+  noticesPlaying.add(out);
   window.setTimeout(() => {
     out.disconnect();
-    noticesPlaying--;
+    noticesPlaying.delete(out);
     settle();
   }, (length + 0.3) * 1000);
+}
+
+/** Cuts off the notice sounds still sounding. */
+export function stopNotices() {
+  noticesPlaying.forEach((out) => out.disconnect());
 }
 
 /** A sound file's bytes, decoded once for playNotice; rejects what the page cannot play. */

@@ -4,7 +4,7 @@ import { settings, updateSettings } from "../../settings/store";
 import { Group, Row, Segmented, Select, SubSwitch, Switch } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
 import { COLOR_SCHEMES, schemeColor, type ColorScheme } from "./levels";
-import { system } from "./store";
+import { gpuList } from "./store";
 import { INTERVALS, normalizeRowInterval } from "./interval";
 import { intervalLabel } from "./IntervalSwitch";
 
@@ -19,7 +19,7 @@ const extras: { key: ReadingKey; label: string; hint: string; symbol: RowSymbol 
 /** Hardware tool: colours, the GPU shown, and the opt-in readings of the closed row. */
 export function SystemSettings() {
   const s = settings.use();
-  const gpus = system.use().stats?.gpus ?? [];
+  const gpus = gpuList.use();
   const set = (patch: Partial<typeof s.system>) => updateSettings((cur) => ({ system: { ...cur.system, ...patch } }));
   // These can come and go with the hardware; the part stays non-empty through CPU, RAM, GPU or the network (Display, Content).
   const setReading = (key: ReadingKey, on: boolean) => updateSettings((cur) => ({ closed: { ...cur.closed, readings: { ...cur.closed.readings, [key]: on } } }));

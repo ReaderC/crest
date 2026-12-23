@@ -87,6 +87,13 @@ export const system = createStore<SystemState>({
   fans: NO_FANS,
 });
 
+/**
+ * The adapters for the settings' GPU picker, set only when they change: the settings window gets this over the bridge rather than every
+ * reading. Kept by the notch (startSystemPolling).
+ */
+export const gpuList = createStore<Pick<GpuReading, "key" | "name">[]>([]);
+let gpuListKey = "[]";
+
 /** The history's step: one value per second, whatever the rhythm. */
 const SECOND = 1000;
 const GPU_MS = 2000;
@@ -256,6 +263,13 @@ function apply() {
 }
 
 export function startSystemPolling() {
+  system.subscribe(() => {
+    const list = (system.get().stats?.gpus ?? []).map(({ key, name }) => ({ key, name }));
+    const key = JSON.stringify(list);
+    if (key === gpuListKey) return;
+    gpuListKey = key;
+    gpuList.set(list);
+  });
   apply();
   settings.subscribe(apply);
   shown.subscribe(apply);

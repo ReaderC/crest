@@ -12,8 +12,9 @@ import { NoticeSwitches } from "../notices/NoticesSettings";
 import { TaskbarSwitch, useTaskbarShown } from "../taskbar/TaskbarSettings";
 import { applyPreset, matchPreset, setupSteps, type PresetFields, type PresetId } from "./presets";
 
-/** Kept while the notch closes and opens again mid-setup (the view is rebuilt); cleared when it ends. */
+/** Kept while the notch closes and opens again mid-setup (the view is rebuilt); cleared when it ends or the settings window closes. */
 let session: { step: number; preset: PresetId; original: PresetFields } | null = null;
+export const forgetSetup = () => void (session = null);
 
 const pick = ({ tools, closed, music }: PresetFields): PresetFields => ({ tools, closed, music });
 

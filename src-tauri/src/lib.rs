@@ -1277,6 +1277,17 @@ pub(crate) fn forget_focus(app: &AppHandle) {
     *app.state::<FocusState>().0.lock().unwrap() = 0;
 }
 
+/// `window` hid but keeps its handle: closing the notch, or a paste, must not give it the keyboard.
+#[cfg(windows)]
+pub(crate) fn forget_window(window: &WebviewWindow) {
+    let Ok(hidden) = window.hwnd() else { return };
+    let state = window.state::<FocusState>();
+    let mut previous = state.0.lock().unwrap();
+    if *previous == hidden.0 as isize {
+        *previous = 0;
+    }
+}
+
 /// The pointer came onto the notch or the pet: a click there activates the window, so note the app it takes the keyboard
 /// from; closing the notch gives it back (keyboard_focus) and a paste goes there. By process: `hwnd()` waits for the main
 /// thread, which the poll in hit_test.rs must not do. Crest's own settings window counts as an app here; the notch itself
