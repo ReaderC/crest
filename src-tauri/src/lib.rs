@@ -1149,6 +1149,8 @@ pub fn run() {
             // The bar's own pins, for a launch or the settings window's icons while the bar is off.
             #[cfg(windows)]
             taskbar::ownpins::load(app.handle());
+            #[cfg(windows)]
+            launcher::read_icons_ahead(app.handle());
 
             enable_autostart_once(app.handle());
             startup::refresh(app.handle());

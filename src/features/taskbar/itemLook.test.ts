@@ -90,16 +90,13 @@ test("Stato's state layer rides in the lifted pill, over its fill, so it never s
   assert.match(item, /\{props\.children\}\s*\{inPill && layer\}\s*<\/motion\.span>/);
 });
 
-test("a window's button draws its title from the start edge, cut to its width, and finds its app's own icon by the app's key", () => {
+test("a window's button draws its title from the start edge, cut to its width", () => {
   const item = window("Item.tsx");
   assert.match(item, /\$\{props\.labelled \? "justify-start px-2" : "justify-center"\}/);
   assert.match(item, /\$\{props\.labelled \? " min-w-0" : ""\}/);
   const bar = window("TaskbarWindow.tsx");
   assert.match(bar, /<span dir="auto" className="ms-2 min-w-0 truncate text-footnote">/);
   assert.match(bar, /magnify=\{titled \? undefined : mag\}/);
-  // A window's key ends with its handle, which no icon is stored under (model.ts windowButtons).
-  assert.doesNotMatch(bar, /ownIcons\[(b|cardButton)\.key\]/);
-  assert.equal(bar.match(/ownIcons\[appKey\(/g)?.length, 3);
   assert.match(window("AppsPanel.tsx"), /aria-label=\{b\.title \?\? b\.name\}\s*title=\{b\.title \?\? b\.name\}/);
 });
 

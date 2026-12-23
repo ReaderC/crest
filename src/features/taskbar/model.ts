@@ -1,7 +1,7 @@
 // Settings model of Crest's bar and the rules of its buttons and menus. Pure, so the saved shape can be repaired and the rules
 // tested without the app around them.
 
-import { normalizeFavorites, type Favorite } from "../launcher/apps.ts";
+import { normalizeFavorites, type AppIcons, type Favorite } from "../launcher/apps.ts";
 import { PART_IDS, partTool, type PartId } from "../../notch/row/parts.ts";
 import { TOOL_IDS } from "../../settings/tools.ts";
 import { folderKey, normalizeFolders, type Folder } from "./folderModel.ts";
@@ -721,6 +721,9 @@ export const labelSpan = (size: number) => ({ min: size * 4, max: size * 7 });
 
 /** The entry that starts the app, or null for a program Crest cannot start. */
 export const launchId = (b: BarButton): string | null => b.pin?.id ?? b.pins[0]?.id ?? null;
+
+/** A button's icon: its entry's, and until that is there the one drawn from its exe (an open app gets its entries once the Start list is read). */
+export const buttonIcon = (b: BarButton, entries: AppIcons, own: AppIcons): string | null | undefined => entries[launchId(b) ?? ""] ?? own[appKey(b)];
 
 /**
  * What a click on an app does: start an entry (as administrator with `admin`), start a new instance from listed window `id`

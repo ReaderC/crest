@@ -7,14 +7,14 @@ import { fullscreen } from "../system/gaming";
 import { insertPinned } from "../taskbar/model";
 import { holdOpen } from "../../notch/useNotchState";
 import { t } from "../../i18n";
-import { detectAi, mergeApps, type Favorite, type LauncherApp } from "./apps";
+import { detectAi, fetchIcons, iconsAhead, mergeApps, withRedrawn, type AppIcons, type Favorite, type LauncherApp } from "./apps";
 import { hotkeysPaused, shortcutIds } from "./shortcuts";
 
 /** The merged app list; null until it was read once (on first open of the tool). `readAt`: when it was last read without a failure, 0 before. */
 export const launcherApps = createStore<{ apps: LauncherApp[] | null; loading: boolean; failed: boolean; readAt: number }>({ apps: null, loading: false, failed: false, readAt: 0 });
 
-/** Icons by id (PNG data URL, null = none). Rust caches them too. */
-export const launcherIcons = createStore<Record<string, string | null>>({});
+/** The icons fetched so far. Rust caches them too, across starts. */
+export const launcherIcons = createStore<AppIcons>({});
 
 /** Rust's answer to the last key registration: which slots Windows gave. */
 export const shortcutResult = createStore<{ ids: string[]; ok: boolean[] } | null>(null);
@@ -79,6 +79,21 @@ export function loadApps(refresh = false): Promise<void> {
 const asking = new Set<string>();
 /** The waits before asking again after a failed call: the Start list's own (taskbar/mod.rs `START_LIST`), as a sign-in's first read of it can fail. */
 const RETRY_MS = [5000, 20000, 60000];
+let following = false;
+
+/** Asks Rust for icons (`launcher.icons`). From its first ask on, this window also hears of the icons Rust draws again. */
+function askIcons(ids: string[], atHand: boolean) {
+  if (!following) {
+    following = true;
+    launcher.onIcons((redrawn) => launcherIcons.set((s) => withRedrawn(s, redrawn)));
+  }
+  return launcher.icons(ids, atHand);
+}
+
+const showIcons = (icons: AppIcons) => launcherIcons.set((s) => ({ ...s, ...icons }));
+
+/** The icons a page needs in its first frame, as far as Rust has them at hand (`iconsAhead`); `useIcons` asks for the others. */
+export const askAhead = (ids: string[]) => iconsAhead(ids, askIcons, showIcons);
 
 /** Fetches the icons of these ids that are not known yet, and again after a call that failed (`RETRY_MS`). */
 export function useIcons(ids: string[]) {
@@ -91,11 +106,9 @@ export function useIcons(ids: string[]) {
     if (!missing.length) return;
     for (const id of missing) asking.add(id);
     let timer = 0;
-    void launcher
-      .icons(missing)
+    void fetchIcons(missing, askIcons, showIcons)
       .then(
-        (icons) => {
-          launcherIcons.set((s) => ({ ...s, ...icons }));
+        () => {
           if (retry) setRetry(0);
         },
         // Armed even after this run's cleanup: the run that followed skipped these ids while they were in flight.

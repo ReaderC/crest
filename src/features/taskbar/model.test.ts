@@ -23,6 +23,7 @@ import {
   barArrow,
   barButtons,
   buttonAt,
+  buttonIcon,
   cycleKey,
   keysWanted,
   numberKey,
@@ -333,6 +334,20 @@ test("a window's button sends its app's key", () => {
   const apps = barButtons([pin], [{ key: "app", name: "App", pins: [pin], windows: [{ id: 5, title: "t", minimized: false, flashing: false }] }]);
   assert.equal(appKey(apps[0]), "pin");
   assert.equal(appKey(windowButtons(apps)[0]), "pin");
+});
+
+test("a button shows its entry's icon, and its exe's until that is there, on a window's button too", () => {
+  const w: Win = { id: 5, title: "t", minimized: false, flashing: false }, entry = { id: "entry", name: "App" };
+  const own = { "c:\\app.exe": "exe" };
+  // Before the Start list is read an open app has no entry; then its entry's icon is still on its way.
+  for (const pins of [[], [entry]]) {
+    const apps = barButtons([], [{ key: "c:\\app.exe", name: "App", pins, windows: [w] }]);
+    for (const b of [apps[0], windowButtons(apps)[0]]) {
+      assert.equal(buttonIcon(b, {}, own), "exe");
+      assert.equal(buttonIcon(b, { entry: "start" }, own), pins.length ? "start" : "exe");
+    }
+  }
+  assert.equal(buttonIcon(barButtons([entry], [])[0], {}, own), undefined);
 });
 
 test("an open app is pinnable and spawnable as Rust says, a pinned one never pinnable", () => {

@@ -5,14 +5,14 @@ import { isNative, noWinApis } from "../../platform/native";
 import { display, status, taskbar, type RecycleBin } from "../../platform/services";
 import { islandOff } from "../window/model";
 import { settings, updateSettings } from "../../settings/store";
-import { normalizeFavorites } from "../launcher/apps";
+import { normalizeFavorites, type AppIcons } from "../launcher/apps";
 import { feedStores, panelStores } from "./barStores";
 import { applyWindowsPins, keptPinIds, keysWanted, micWanted, statusWanted, trayOnBar, type TaskbarSettings, type WindowList } from "./model";
 
 /** In the bar's window: the open windows grouped by app, as Rust last sent them. */
 export const barWindows = createStore<WindowList>({ groups: [], active: null });
 /** In the bar's window: icons of the groups without an entry (the launcher has none for them), by group key; null = none. */
-export const groupIcons = createStore<Record<string, string | null>>({});
+export const groupIcons = createStore<AppIcons>({});
 /** In the bar's window: whether this bar shows (followBar); its widgets rest and its glass stops while it does not. */
 export const barShown = createStore(true);
 /** The site's full-screen demo offers a bar of its own, in the notch's page (src/dev/demo.ts); never set in the app. */
@@ -187,6 +187,7 @@ export function startBarWindows() {
     if (!fresh) barWindows.set(list);
   });
   barWindows.subscribe(fetchGroupIcons);
+  taskbar.onIcons(showGroupIcons);
 }
 
 /**
@@ -210,6 +211,8 @@ export function followBar(primary: boolean) {
   followStores(tauriTransport, primary ? { ...feedStores, ...panelStores } : panelStores, hello);
 }
 
+const showGroupIcons = (icons: AppIcons) => groupIcons.set((s) => ({ ...s, ...icons }));
+
 const asked = new Set<string>();
 
 /** Asks Rust once per group key, even while the list changes faster than it answers. */
@@ -221,7 +224,7 @@ function fetchGroupIcons() {
     (icons) => {
       // A key Rust leaves out (a group it no longer lists) is asked again when the group comes back.
       for (const key of keys) if (!(key in icons)) asked.delete(key);
-      groupIcons.set((s) => ({ ...s, ...icons }));
+      showGroupIcons(icons);
     },
     () => {},
   );

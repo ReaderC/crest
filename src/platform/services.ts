@@ -1438,8 +1438,15 @@ const mockLauncherIcon = (name: string) =>
 /** Start menu apps, icons, launching and the Alt+1..6 keys (src-tauri/src/launcher.rs). */
 export const launcher = {
   apps: (refresh = false): Promise<LauncherAppEntry[]> => (isNative ? invoke<LauncherAppEntry[]>("launcher_apps", { refresh }) : Promise.resolve(mockLauncherApps)),
-  icons: (ids: string[]): Promise<Record<string, string | null>> =>
-    isNative ? invoke("launcher_icons", { ids }) : Promise.resolve(Object.fromEntries(ids.map((id) => [id, mockLauncherIcon(id.split("\\").pop() ?? "?")]))),
+  /** With `atHand`, only the icons Rust has already, in memory or kept from an earlier start, at once; it leaves the others out. */
+  icons: (ids: string[], atHand = false): Promise<Record<string, string | null>> =>
+    isNative ? invoke("launcher_icons", { ids, atHand }) : Promise.resolve(Object.fromEntries(ids.map((id) => [id, mockLauncherIcon(id.split("\\").pop() ?? "?")]))),
+  /** The kept icons Rust drew again and found changed, some seconds after it gave them; null for an app gone. */
+  onIcons: (handler: (icons: Record<string, string | null>) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<Record<string, string | null>>("launcher://icons", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
   /** As administrator with `admin`, after Windows asks. With `reuse`, an app already open comes forward instead of a new copy.
    * Errors: not-found (no longer installed), cancelled (the prompt was declined), failed. */
   open: (id: string, admin = false, reuse = false): Promise<void> => (isNative ? invoke("launcher_open", { id, admin, reuse }) : Promise.resolve()),
@@ -1606,6 +1613,12 @@ export const taskbar = {
   appVolume: (id: number, step: number): Promise<number | null> => (isNative ? invoke<number | null>("taskbar_app_volume", { id, step }) : Promise.resolve(null)),
   /** Icons of the groups without an entry, by group key (PNG data URL, null = none). */
   icons: (keys: string[]): Promise<Record<string, string | null>> => (isNative ? invoke("taskbar_icons", { keys }) : Promise.resolve({})),
+  /** Those that Rust had kept from an earlier start, drew again a few seconds after it gave them and found changed; Rust sends them to every bar. */
+  onIcons(handler: (icons: Record<string, string | null>) => void): () => void {
+    if (!isNative) return () => {};
+    const off = getCurrentWebviewWindow().listen<Record<string, string | null>>("taskbar://icons", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
   /** The jump list of the app behind button `key` (a listed group's key or a Start entry's id); "none" for an app Windows keeps none for under an id Crest knows. */
   jumpList: (key: string): Promise<JumpList> => (isNative ? invoke<JumpList>("taskbar_jump_list", { key }) : Promise.reject("none")),
   /** Opens row `id` of the list `token` with its app. */

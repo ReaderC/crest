@@ -8,10 +8,11 @@
 //! act only on listed windows, still of the process they were listed with.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -37,7 +38,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::{input, ownpins, screens};
-use crate::launcher::{self, LauncherState};
+use crate::launcher::{self, Icons, LauncherState};
 use crate::{display, mixer};
 
 /// A window flashes: the redraw code with the high bit (not in the windows crate).
@@ -118,7 +119,7 @@ struct Last {
 
 static LAST: LazyLock<Mutex<Last>> = LazyLock::new(Mutex::default);
 /// Icons of apps without Start entries, per group (`taskbar_icons`).
-static ICONS: Mutex<BTreeMap<String, Option<String>>> = Mutex::new(BTreeMap::new());
+static ICONS: LazyLock<Mutex<Icons>> = LazyLock::new(Mutex::default);
 /// The window in front, never a bar: a click on a bar leaves in front the app the click acts on (`toggle`).
 static FOREGROUND: AtomicIsize = AtomicIsize::new(0);
 /// The last listed window in front, for when Start has held the front since (`release`); 0 once the desktop or a Crest window
@@ -918,10 +919,10 @@ pub(crate) fn release() -> Option<isize> {
     Some(front_of(target).0 as isize)
 }
 
-/// Icons of listed apps without Start entries, from their exe, cached per group. Only listed groups: the page never names a
-/// file the shell would read.
+/// Icons of listed apps without Start entries, from their exe, cached per group and kept across starts (`launcher::file_icon`). Only
+/// listed groups: the page never names a file the shell would read. The kept ones are drawn again a little later (`recheck`).
 #[tauri::command]
-pub async fn taskbar_icons(keys: Vec<String>) -> HashMap<String, Option<String>> {
+pub async fn taskbar_icons(keys: Vec<String>, app: AppHandle) -> Icons {
     let exes: Vec<(String, String)> =
         last().list.groups.iter().filter(|g| g.pins.is_empty() && keys.contains(&g.key)).map(|g| (g.key.clone(), g.icon.clone())).collect();
     let missing: Vec<(String, String)> = {
@@ -929,16 +930,46 @@ pub async fn taskbar_icons(keys: Vec<String>) -> HashMap<String, Option<String>>
         exes.iter().filter(|(key, _)| !icons.contains_key(key)).cloned().collect()
     };
     if !missing.is_empty() {
-        let read = move || missing.into_iter().map(|(key, exe)| (key, if exe.is_empty() { None } else { launcher::icon_png(&exe) })).collect::<Vec<_>>();
-        let fresh = tauri::async_runtime::spawn_blocking(move || launcher::on_sta(read)).await;
-        icons().extend(fresh.ok().flatten().unwrap_or_default());
+        let handle = app.clone();
+        let icon = move |(key, exe): (String, String)| {
+            let (icon, kept) = if exe.is_empty() { (None, false) } else { launcher::file_icon(&handle, &exe) };
+            (key, icon, kept.then_some(exe))
+        };
+        let fresh = tauri::async_runtime::spawn_blocking(move || missing.into_iter().map(icon).collect()).await;
+        let kept = put_in(&mut icons(), fresh.unwrap_or_default());
+        recheck(app, kept);
     }
     let icons = icons();
     exes.into_iter().filter_map(|(key, _)| icons.get(&key).cloned().map(|icon| (key, icon))).collect()
 }
 
-fn icons() -> MutexGuard<'static, BTreeMap<String, Option<String>>> {
+fn icons() -> MutexGuard<'static, Icons> {
     ICONS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Puts in the groups' icons, (key, icon, its file when it is a kept one), and gives the kept ones as (key, file). An icon that another
+/// bar's call put in meanwhile stays, and is that call's to draw again.
+fn put_in(icons: &mut Icons, fresh: Vec<(String, Option<String>, Option<String>)>) -> Vec<(String, String)> {
+    let new: Vec<_> = fresh.into_iter().filter(|(key, ..)| icons.get(key).is_none_or(Option::is_none)).collect();
+    icons.extend(new.iter().map(|(key, icon, _)| (key.clone(), icon.clone())));
+    new.into_iter().filter_map(|(key, _, file)| Some((key, file?))).collect()
+}
+
+/// Draws the kept icons of these groups, (key, file), again, once, a few seconds after the bars showed them, and sends the bars the ones that
+/// changed (`taskbar://icons`): the shell gives an app just updated its old icon for a while, and one whose exe is locked a generic one,
+/// and what it gave then was kept with the file's new size and time.
+fn recheck(app: AppHandle, kept: Vec<(String, String)>) {
+    if kept.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(launcher::RECHECK_AFTER[0]));
+        let drawn = kept.into_iter().map(|(key, file)| (key, launcher::draw_file(&app, &file))).collect();
+        let changed = launcher::replace_changed(&mut icons(), drawn);
+        if !changed.is_empty() {
+            let _ = app.emit("taskbar://icons", changed);
+        }
+    });
 }
 
 /// The window Launcher entry `id` brings forward instead of starting its app again (launcher.rs), among the windows with a button
@@ -1235,6 +1266,21 @@ otepad.exe", root), None);
         assert_eq!(icon_source(Some(&format!("{chrome},-101")), chrome, there), chrome);
         assert_eq!(icon_source(Some(r"C:\gone\Profile.ico,0"), chrome, there), chrome);
         assert_eq!(icon_source(None, chrome, there), chrome);
+    }
+
+    #[test]
+    fn a_kept_icon_is_drawn_again_by_one_bar_and_a_new_drawing_takes_its_place() {
+        let some = |s: &str| Some(s.to_string());
+        let mut icons = Icons::from([("shown".to_string(), some("s")), ("failed".to_string(), None)]);
+        let kept = |key: &str| (key.to_string(), some("old"), Some(format!("{key}.exe")));
+        // "shown" came with another bar's call, which draws it again; "new" was drawn just now.
+        let again = put_in(&mut icons, vec![kept("tool"), kept("shown"), kept("failed"), kept("busy"), ("new".into(), some("n"), None)]);
+        assert_eq!(again, ["tool", "failed", "busy"].map(|key| (key.to_string(), format!("{key}.exe"))));
+        assert_eq!(icons.get("shown"), Some(&some("s")));
+        // The shell gave "tool" a wrong icon when it was kept. One it does not draw now stays.
+        let changed = launcher::replace_changed(&mut icons, vec![("tool".into(), some("right")), ("failed".into(), some("old")), ("busy".into(), None)]);
+        assert_eq!(changed, Icons::from([("tool".to_string(), some("right"))]));
+        assert_eq!(["tool", "failed", "busy", "new"].map(|key| icons[key].clone()), [some("right"), some("old"), some("old"), some("n")]);
     }
 
     #[test]

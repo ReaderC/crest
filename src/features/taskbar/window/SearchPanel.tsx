@@ -12,6 +12,7 @@ import { allZones } from "../../clocks/zones";
 import { convertMoney } from "../../convert/fx";
 import { AppIcon } from "../../launcher/AppIcon";
 import { mergeApps, type LauncherApp } from "../../launcher/apps";
+import { launcherIcons } from "../../launcher/store";
 import { barEngine } from "../../overview/search";
 import { allThemes } from "../../themes/store";
 import { effectiveBase } from "../../trading/base";
@@ -418,7 +419,8 @@ function Row({ hit, index, selected, onPick, onHover }: { hit: Hit; index: numbe
 }
 
 function RowIcon({ icon }: { icon: HitIcon }) {
-  if ("app" in icon) return <AppIcon src={appIcons.get(icon.app)} size={24} />;
+  // The bar's icons first: they have those drawn again since (services.ts `launcher.onIcons`).
+  if ("app" in icon) return <AppIcon src={launcherIcons.get()[icon.app] ?? appIcons.get(icon.app)} size={24} />;
   const picture = "file" in icon ? thumbs.get(thumbKey(icon.file, ROW_THUMB)) : null;
   if (picture) return <img src={picture} alt="" draggable={false} className="h-6 w-6 shrink-0 rounded-[5px] object-cover" />;
   const Glyph: Icon | undefined =

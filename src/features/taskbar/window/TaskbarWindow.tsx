@@ -23,7 +23,7 @@ import { awake, startAwake, stopAwake } from "../../overview/store";
 import { stepWallpaper } from "../../wallpapers/store";
 import { stopwatchActions, timerTab } from "../../timer/store";
 import { PREVIEW_CLOSE, PREVIEW_DELAY, bridge, zones as hitZones, type Rect } from "../autoHide";
-import { COMPACT_PAD, DRAG_REST, buttonBoxes, shiftMenu, WHEEL_STEP, appKey, appState, barArrow, barButtons, buttonAt, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
+import { COMPACT_PAD, DRAG_REST, buttonBoxes, shiftMenu, WHEEL_STEP, appState, barArrow, barButtons, buttonAt, buttonIcon, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
 import { barGap, cornerButtons, groupBoxes, hitBoxes, itemGap, labelRise, tilePlaces, type Box } from "../look";
 import { barMargin, slideBy, toEdge } from "../position";
 import { BarEdgeContext, barEdgeNow } from "./barEdge";
@@ -239,6 +239,7 @@ export function TaskbarWindow() {
   const perWindow = combine === "always" ? buttons : windowButtons(buttons);
   const icons = useIcons(buttons.flatMap((b) => (b.folder ? b.folder.apps.flatMap((a) => launchId(a) ?? []) : (launchId(b) ?? []))));
   const ownIcons = groupIcons.use();
+  const iconOf = (b: BarButton) => buttonIcon(b, icons, ownIcons);
   const size = fitIcon(height, iconSize);
   // The mark sits in the middle of the room under the icon, on whole pixels.
   const markAt = Math.round(((height - size) / 2 - markThick(marks)) / 2);
@@ -284,8 +285,7 @@ export function TaskbarWindow() {
   const hiddenButtons = laid.filter((b) => !shown.has(b.key));
   // The card's app as it is now; its last window closed, or its button gone behind "…", the card goes.
   const cardButton = preview ? shownButtons.find((b) => b.key === preview.key && b.windows.length) : undefined;
-  const cardEntry = cardButton && launchId(cardButton);
-  const cardIcon = cardButton && (cardEntry ? icons[cardEntry] : ownIcons[appKey(cardButton)]);
+  const cardIcon = cardButton && iconOf(cardButton);
   const cardGone = preview !== null && !cardButton;
   const closeCard = useCallback(() => setCard(null), [setCard]);
   useEffect(() => {
@@ -735,7 +735,6 @@ export function TaskbarWindow() {
             </Item>
           );
         }
-        const entry = launchId(b);
         const d = buttonDecor(b.windows, decor, active);
         const badge = appBadge(b, badges);
         const shown = badgeShown(badge, !!(d.overlay && decorPics[d.overlay.img]));
@@ -785,7 +784,7 @@ export function TaskbarWindow() {
             onContextMenu={(e) => toggle({ kind: menuKind(b, e.shiftKey), b }, e.currentTarget)}
           >
             <span className="relative flex">
-              <AppIcon src={entry === null ? ownIcons[appKey(b)] : icons[entry]} size={appIcon} />
+              <AppIcon src={iconOf(b)} size={appIcon} />
               {/* The app's badge, two thirds of the icon at its bottom end corner, as Windows draws it. */}
               {overlay && <img alt="" src={overlay} className="absolute -end-0.5 -bottom-0.5" style={{ width: trayIcon(appIcon), height: trayIcon(appIcon) }} />}
               {/* A Store app's badge in the same corner (badges.rs): its count as the window count's pill, a glyph as a dot. */}
@@ -1010,10 +1009,7 @@ export function TaskbarWindow() {
   );
 
   /** A cell in the panel: an app's icon and mark, a folder's first four apps. */
-  const cellOf = (b: BarButton) => {
-    const entry = launchId(b);
-    return { b, icon: entry === null ? ownIcons[appKey(b)] : icons[entry], mark: indicator(b, active, flashing), ...(b.folder && { minis: b.folder.apps.map((a) => icons[a.key]) }) };
-  };
+  const cellOf = (b: BarButton) => ({ b, icon: iconOf(b), mark: indicator(b, active, flashing), ...(b.folder && { minis: b.folder.apps.map((a) => icons[a.key]) }) });
   // In the middle of the 8 px under the cell's icon, as markAt is under the bar's.
   const cellMark = Math.round((8 - markThick(marks)) / 2);
 

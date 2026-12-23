@@ -130,6 +130,38 @@ export function toggleFavorite(favorites: Favorite[], app: Favorite): Favorite[]
   return favorites.some((f) => f.id === app.id) ? favorites.filter((f) => f.id !== app.id) : [...favorites, { id: app.id, name: app.name }];
 }
 
+/** Icons by id (PNG data URL, null = none). */
+export type AppIcons = Record<string, string | null>;
+
+/** Fetches icons with `ask` (services.ts `launcher.icons`): first all those Rust has at hand, in one answer, then the others in groups
+ * of `size`, each shown as it comes, so the slowest icon holds back only its own group. The bar's own pins are in groups apart: Rust
+ * draws those without the Start list, which a group with a Start entry waits for. Rejects once all have answered if one failed. */
+export async function fetchIcons(ids: string[], ask: (ids: string[], atHand: boolean) => Promise<AppIcons>, show: (icons: AppIcons) => void, size = 6) {
+  const found = await ask(ids, true);
+  const rest = ids.filter((id) => !(id in found));
+  if (rest.length < ids.length) show(found);
+  const inStart = (id: string) => id.startsWith("shell:AppsFolder\\");
+  const groups = [rest.filter((id) => !inStart(id)), rest.filter(inStart)].flatMap((ids) =>
+    Array.from({ length: Math.ceil(ids.length / size) }, (_, i) => ids.slice(i * size, (i + 1) * size)),
+  );
+  const answers = await Promise.allSettled(groups.map((group) => ask(group, false).then(show)));
+  const failed = answers.find((a) => a.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+/** Shows the icons Rust has at hand, for a page that draws once this resolves, so its first frame has them. A slow answer holds it back
+ * `wait` ms at most, and still shows when it comes. */
+export async function iconsAhead(ids: string[], ask: (ids: string[], atHand: boolean) => Promise<AppIcons>, show: (icons: AppIcons) => void, wait = 100) {
+  await Promise.race([ask(ids, true).then(show, () => {}), new Promise((done) => setTimeout(done, wait))]);
+}
+
+/** `icons` with those Rust drew again (`launcher.onIcons`). One gone (null) is left out, so it is asked for again if its app comes back. */
+export function withRedrawn(icons: AppIcons, redrawn: AppIcons): AppIcons {
+  const next = { ...icons, ...redrawn };
+  for (const id in redrawn) if (redrawn[id] === null) delete next[id];
+  return next;
+}
+
 /** The size of the Launcher's icons (`launcher.iconSize`, #87). */
 export type LauncherIconSize = "small" | "medium" | "large";
 

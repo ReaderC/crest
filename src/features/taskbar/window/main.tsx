@@ -7,6 +7,7 @@ import { settings } from "../../../settings/store";
 import { language, startLanguage } from "../../../i18n";
 import { receiveLive, restartLive, startGlassLive } from "../../../notch/glass/live";
 import { isNative, onSharedBuffer, noWinApis } from "../../../platform/native";
+import { askAhead } from "../../launcher/store";
 import { startThemes } from "../../themes/store";
 import { startCrashLog } from "../../window/store";
 import { taskbar } from "../../../platform/services";
@@ -48,6 +49,7 @@ window.addEventListener("keydown", (e) => {
 
 startBarWindows();
 startDecor();
+const pinIcons = askAhead((settings.get().taskbar.pinned ?? []).map((f) => f.id));
 // A reloaded page starts with its panel closed: the notch forgets what the page before it had open.
 void taskbar.panel(null);
 // Nor does it keep the window previews the page before it showed (Preview.tsx).
@@ -103,7 +105,7 @@ const startAhead = () => {
   settings.subscribe(preloadOpens);
 };
 
-void startLanguage(settings).then(() => {
+void Promise.all([startLanguage(settings), pinIcons]).then(() => {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <App />

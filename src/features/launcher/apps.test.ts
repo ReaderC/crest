@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aiKey, detectAi, launcherCell, mergeApps, moveFavorite, normalizeFavorites, normalizeIconSize, searchApps, toggleFavorite, type LauncherApp } from "./apps.ts";
+import { aiKey, detectAi, fetchIcons, iconsAhead, launcherCell, mergeApps, moveFavorite, normalizeFavorites, normalizeIconSize, searchApps, toggleFavorite, withRedrawn, type AppIcons, type LauncherApp } from "./apps.ts";
 
 const start = (name: string, id = `shell:AppsFolder\\${name}`): LauncherApp => ({ id, name, source: "start" });
 const path = (name: string, id: string): LauncherApp => ({ id, name, source: "apppaths" });
@@ -99,4 +99,100 @@ test("the Launcher's cells follow the icon size, and are narrower without the na
   assert.deepEqual(launcherCell("medium", false), { icon: 32, width: 52 });
   assert.equal(normalizeIconSize("large"), "large");
   for (const bad of [undefined, "huge", 3]) assert.equal(normalizeIconSize(bad), "medium");
+});
+
+const icons = (ids: string[]): AppIcons => Object.fromEntries(ids.map((id) => [id, `png ${id}`]));
+
+test("the icons at hand come in one answer, and the others in groups that do not wait for each other", async () => {
+  const ids = Array.from({ length: 16 }, (_, i) => `a${i}`);
+  const asked: [string[], boolean][] = [];
+  const shown: string[][] = [];
+  const ends: (() => void)[] = [];
+  const all = fetchIcons(
+    ids,
+    (group, atHand) => {
+      asked.push([group, atHand]);
+      return atHand ? Promise.resolve(icons(ids.slice(0, 3))) : new Promise((done) => ends.push(() => done(icons(group))));
+    },
+    (got) => shown.push(Object.keys(got)),
+  );
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(asked, [[ids, true], [ids.slice(3, 9), false], [ids.slice(9, 15), false], [ids.slice(15), false]]);
+  assert.deepEqual(shown, [ids.slice(0, 3)]);
+  // The first group is the slowest.
+  ends[2]();
+  ends[1]();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(shown.slice(1), [ids.slice(15), ids.slice(9, 15)]);
+  ends[0]();
+  await all;
+  assert.deepEqual(shown.flat().sort(), [...ids].sort());
+});
+
+test("the bar's own pins do not wait for the Start list with its entries", async () => {
+  const entry = (n: number) => `shell:AppsFolder\\App${n}`;
+  const own = ["C:\\Tools\\tool.exe", "crest-pin:0123456789abcdef"];
+  const ids = [entry(1), own[0], entry(2), own[1], entry(3)];
+  let listRead = () => {};
+  const list = new Promise<void>((done) => (listRead = done));
+  const shown: string[] = [];
+  const ask = async (group: string[], atHand: boolean) => {
+    if (atHand) return {};
+    // As Rust does: one entry in a group and all of it waits.
+    if (group.some((id) => id.startsWith("shell:"))) await list;
+    return icons(group);
+  };
+  const all = fetchIcons(ids, ask, (got) => shown.push(...Object.keys(got)));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(shown, own);
+  listRead();
+  await all;
+  assert.deepEqual(shown.slice(2), [entry(1), entry(2), entry(3)]);
+});
+
+test("with every icon at hand Rust is asked once, and with none nothing is shown for it", async () => {
+  let calls = 0;
+  const shown: AppIcons[] = [];
+  await fetchIcons(["a", "b"], async (ids) => (calls++, icons(ids)), (got) => shown.push(got));
+  assert.equal(calls, 1);
+  assert.deepEqual(shown, [icons(["a", "b"])]);
+  shown.length = 0;
+  await fetchIcons(["a"], async (ids, atHand) => (atHand ? {} : icons(ids)), (got) => shown.push(got));
+  assert.deepEqual(shown, [icons(["a"])]);
+});
+
+test("a group that fails is told once the others are shown", async () => {
+  const shown: string[] = [];
+  const ids = Array.from({ length: 12 }, (_, i) => `a${i}`);
+  const ask = async (group: string[], atHand: boolean) => {
+    if (atHand) return {};
+    if (group.includes("a0")) throw new Error("empty");
+    return icons(group);
+  };
+  await assert.rejects(fetchIcons(ids, ask, (got) => shown.push(...Object.keys(got))), /empty/);
+  assert.deepEqual(shown, ids.slice(6));
+});
+
+test("a page's first draw has the icons at hand, and waits for them only briefly", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const shown: AppIcons[] = [];
+  const show = (got: AppIcons) => void shown.push(got);
+  // The clock stands still, so neither an answer nor a failure waits for it.
+  await iconsAhead(["a"], async (ids, atHand) => (assert.ok(atHand), icons(ids)), show);
+  await iconsAhead(["a"], () => Promise.reject(new Error("no")), show);
+  assert.deepEqual(shown, [icons(["a"])]);
+  // An answer that comes late holds nothing back, and still shows.
+  let answer = (_: AppIcons) => {};
+  const drawn = iconsAhead(["b"], () => new Promise((done) => (answer = done)), show);
+  t.mock.timers.tick(100);
+  await drawn;
+  assert.equal(shown.length, 1);
+  answer(icons(["b"]));
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(shown[1], icons(["b"]));
+});
+
+test("a redrawn icon takes the old one's place, and one gone leaves", () => {
+  const next = withRedrawn({ a: "old", b: "b", c: "c", none: null }, { a: "new", c: null });
+  assert.deepEqual(next, { a: "new", b: "b", none: null });
 });
