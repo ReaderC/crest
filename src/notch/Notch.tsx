@@ -373,7 +373,9 @@ export function Notch() {
   // On a side edge the open panel reaches across the screen as far as the page is wide.
   const sticky = useStickyHitZone(status, side ? size.w : size.h, edge);
   // Hidden with nothing to show, the notch draws nothing (display.rs `sync` waits for that frame before hiding the window).
-  const bare = bareNotch(windowHidden, status, notice !== null);
+  // On a side edge an alert is a line of the column, never `notice`.
+  const noticeOut = notice !== null || (showColumn && column.notice);
+  const bare = bareNotch(windowHidden, status, noticeOut);
   const transition = useTransitionFor(status, shape, exact, bare);
   const topValue = useSpringTop(top, transition, drag.dragging);
   // The pet's nest stands beside the closed shape, its top a little below the shape's (topValue: as padding or margin, the shape's top).
@@ -736,7 +738,7 @@ export function Notch() {
               {/* presenceAffectsLayout off, here and for the panel below: on, every render hands the motion elements inside a new context, which draws them all, memo or not. */}
               <AnimatePresence presenceAffectsLayout={false}>
                 {side
-                  ? showColumn && <CompactColumn key="column" parts={showRow} room={columnRoom(scale, span)} onSize={setColumn} />
+                  ? showColumn && <CompactColumn key="column" parts={showRow && !windowHidden} room={columnRoom(scale, span)} onSize={setColumn} />
                   : showRow && <Row key="row" room={rowRoom(surface, scale, span)} scale={scale} covered={notice !== null} onWidth={setRowWidth} lang={language} dpr={view.dpr} />}
               </AnimatePresence>
               {/* The notch's insets are the larger ones, so a notice fits either surface. */}
@@ -821,7 +823,7 @@ export function Notch() {
       </motion.div>
       {/* The pet's nest, beside the shape and outside its hit zone. */}
       <AnimatePresence>
-        {nestShown && pet.id && <Nest key="nest" pet={{ ...pet, id: pet.id }} edge={edge} top={nestTop} shapeWidth={shape.w} shapeTransition={transition} notice={notice !== null || (showColumn && column.notice)} hovered={status === "peek"} />}
+        {nestShown && pet.id && <Nest key="nest" pet={{ ...pet, id: pet.id }} edge={edge} top={nestTop} shapeWidth={shape.w} shapeTransition={transition} notice={noticeOut} hovered={status === "peek"} />}
       </AnimatePresence>
     </div>
   );

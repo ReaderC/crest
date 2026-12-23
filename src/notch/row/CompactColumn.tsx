@@ -1,5 +1,5 @@
 // Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck/MainWindow.CompactColumn.cs.
-import { useLayoutEffect, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { AlarmIcon, CheckCircle, Coffee, Pause, Play, Stop, X } from "../../ui/iconset";
 import { BATTERY_W } from "../../ui/glyphModel";
@@ -21,6 +21,7 @@ import { AppIcon } from "../../features/notices/NoticePop";
 import { dueTasks } from "../../features/todos/store";
 import { colorVar } from "../../features/todos/colors";
 import { openOn } from "../nav";
+import { alertsRevealNow, reveal as revealNotch } from "../revealer";
 import type { StatusAlert } from "./status";
 import { useNowPlaying } from "../../platform/media";
 import { settings } from "../../settings/store";
@@ -233,7 +234,7 @@ function ColumnStatusBadge({ status, I }: { status: StatusAlert; I: (typeof STAT
  * the cover first and the privacy dots last, under the notice line if there is one. The song title is left out: a scrolling title does
  * not fit across a column, and neither does a lyric line, the next event or the downloads, so the title's lyric mode and the lyrics-only notch keep the column as it is.
  * Lines that do not fit in the longest notch are dropped from the end. `parts` false (the idle line or dimmed focus mode, opened only by
- * an urgent notice) shows the notice line alone and keeps the row's polling off. Reports its length and width, and whether a notice line shows; the shape is that plus
+ * an urgent notice, or a hidden notch out for an alert) shows the notice line alone and keeps the row's polling off. Reports its length and width, and whether a notice line shows; the shape is that plus
  * its insets and pads. Drawn at the content scale like the row (Notch.tsx): `room` is the longest it gets at its designed size.
  */
 export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: number; onSize: (size: { length: number; width: number; notice: boolean }) => void }) {
@@ -309,6 +310,9 @@ export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: n
   const { tops, length } = stack(shown.map((l) => l.h), COLUMN.gap);
   const noticed = !!notice;
   useLayoutEffect(() => onSize({ length, width, notice: noticed }), [length, width, noticed, onSize]);
+  // With the notch off and its alerts wanted, a notice brings it out while it shows, as NoticeLayer does on the top and bottom edges.
+  useEffect(() => revealNotch("column", noticed && alertsRevealNow()), [noticed]);
+  useEffect(() => () => revealNotch("column", false), []);
 
   return (
     <motion.div
