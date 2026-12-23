@@ -957,10 +957,10 @@ const Dock = memo(function Dock({ tabs, activeId, liquid, fades, top, plus, name
   // wide as the bar at 42 px, up to the widest panel, where the monitor holds it (geometry.ts openWidth), whose sizes are this bar's:
   // change both (geometry.test.ts checks these classes).
   const strip = useRef<HTMLDivElement>(null);
-  const more = useScrollEdges(strip);
-  const fade = more.start || more.end ? `linear-gradient(90deg, ${more.start ? "transparent, #000 20px" : "#000"}, ${more.end ? "#000 calc(100% - 20px), transparent" : "#000"})` : undefined;
-  const capsule = useRef<HTMLDivElement>(null);
   const toolIds = tabs.map((tab) => tab.id).join();
+  const more = useScrollEdges(strip, `${activeId} ${toolIds} ${name}`);
+  const fade = more.start || more.end ? `linear-gradient(${document.documentElement.dir === "rtl" ? 270 : 90}deg, ${more.start ? "transparent, #000 20px" : "#000"}, ${more.end ? "#000 calc(100% - 20px), transparent" : "#000"})` : undefined;
+  const capsule = useRef<HTMLDivElement>(null);
   const { pointed, handlers, settle } = useBarDrop(capsule, strip, activeId, toolIds);
   const settleNow = useRef(settle);
   settleNow.current = settle;
@@ -1152,8 +1152,8 @@ function DockDrop({ root, tabs, top }: { root: RefObject<HTMLDivElement | null>;
   );
 }
 
-/** Whether a horizontal strip has more to scroll to at its start and its end (either direction of writing). */
-function useScrollEdges(ref: RefObject<HTMLDivElement | null>) {
+/** Whether a horizontal strip has more to scroll to at its start and its end (either direction of writing); `key` changes with its row. */
+function useScrollEdges(ref: RefObject<HTMLDivElement | null>, key: string) {
   const [edges, setEdges] = useState({ start: false, end: false });
   // Before paint: a crowded bar has its fade on its first frame.
   useLayoutEffect(() => {
@@ -1162,7 +1162,10 @@ function useScrollEdges(ref: RefObject<HTMLDivElement | null>) {
     const read = () => {
       // Right to left, scrollLeft runs from 0 down to negative values.
       const pos = Math.abs(el.scrollLeft);
-      const room = el.scrollWidth - el.clientWidth;
+      // The row as laid out: scrollWidth also counts a button still sliding to its place (useNameSlide) and the name fading out, and
+      // nothing reads again once they are gone.
+      const ends = [el.firstElementChild, el.lastElementChild].flatMap((c) => (c instanceof HTMLElement ? [c.offsetLeft, c.offsetLeft + c.offsetWidth] : [0]));
+      const room = Math.max(...ends) - Math.min(...ends) - el.clientWidth;
       const next = { start: pos > 1, end: room - pos > 1 };
       setEdges((cur) => (cur.start === next.start && cur.end === next.end ? cur : next));
     };
@@ -1174,7 +1177,7 @@ function useScrollEdges(ref: RefObject<HTMLDivElement | null>) {
       el.removeEventListener("scroll", read);
       size.disconnect();
     };
-  }, [ref]);
+  }, [ref, key]);
   return edges;
 }
 
