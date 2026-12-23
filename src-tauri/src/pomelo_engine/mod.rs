@@ -167,7 +167,7 @@ pub fn files_buy(app: AppHandle) -> Result<(), String> {
 }
 
 /// One of pomeloapp.net's pages, by name: `site` (Discover Pomelo) or `recover` (Already bought?). Nothing else opens from here.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn files_page(page: String) -> Result<(), String> {
     crate::open_url(match page.as_str() {
         "site" => SITE_URL,

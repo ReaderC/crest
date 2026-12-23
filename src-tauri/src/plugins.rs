@@ -87,7 +87,7 @@ fn token() -> String {
 }
 
 /// The installed plugins, by name. What an earlier run left half installed is removed.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn plugins_list(app: AppHandle) -> Vec<Manifest> {
     let Ok(dir) = plugins_dir(&app) else { return vec![] };
     let Ok(entries) = fs::read_dir(&dir) else { return vec![] };

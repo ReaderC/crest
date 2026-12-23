@@ -32,7 +32,7 @@ use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use windows::core::w;
-use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
+use windows::Win32::Foundation::{GlobalFree, LocalFree, HANDLE, HLOCAL};
 use windows::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
 };
@@ -308,7 +308,7 @@ pub struct Status {
     items: Vec<ItemInfo>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_status(app: AppHandle, state: State<'_, VaultState>) -> Status {
     let _guard = state.lock.lock().unwrap();
     let unlocked = is_unlocked(&state);
@@ -333,7 +333,7 @@ pub fn vault_status(app: AppHandle, state: State<'_, VaultState>) -> Status {
 }
 
 /// First PIN. Only allowed while none exists.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_setup(pin: String, app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
     let _guard = state.lock.lock().unwrap();
     if !valid_pin(&pin) {
@@ -350,7 +350,7 @@ pub fn vault_setup(pin: String, app: AppHandle, state: State<'_, VaultState>) ->
 }
 
 /// Errors: "wrong:<attempts left>" or "lockout:<seconds>".
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_unlock(pin: String, app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
     let _guard = state.lock.lock().unwrap();
     let mut data = load(&app)?;
@@ -383,15 +383,17 @@ pub fn vault_unlock(pin: String, app: AppHandle, state: State<'_, VaultState>) -
     result
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_lock(state: State<'_, VaultState>) {
+    // Behind a save or unlock still under way, as on the main thread before, so a lock right after an unlock is not undone by it.
+    let _guard = state.lock.lock().unwrap();
     *state.unlocked_until.lock().unwrap() = None;
     *state.pending.lock().unwrap() = None;
     *state.hello_key.lock().unwrap() = None;
 }
 
 /// New (id = None) or edited password. Editing needs the PIN when passwords are protected.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_save_password(
     id: Option<String>,
     name: String,
@@ -432,7 +434,7 @@ pub fn vault_save_password(
 }
 
 /// New 2FA entry. `secret` = typed base32 key or otpauth:// link; None = the scanned QR code.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_add_totp(
     name: String,
     account: String,
@@ -462,7 +464,7 @@ pub fn vault_add_totp(
 }
 
 /// Always needs the PIN, so nobody can wipe entries in passing.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_delete(id: String, app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
     let _guard = state.lock.lock().unwrap();
     require(&state, true)?;
@@ -472,7 +474,7 @@ pub fn vault_delete(id: String, app: AppHandle, state: State<'_, VaultState>) ->
 }
 
 /// Shows a password once (the UI hides it again after a few seconds).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_reveal(id: String, app: AppHandle, state: State<'_, VaultState>) -> Result<String, String> {
     let _guard = state.lock.lock().unwrap();
     let data = load_full(&app, &state)?;
@@ -482,7 +484,7 @@ pub fn vault_reveal(id: String, app: AppHandle, state: State<'_, VaultState>) ->
 }
 
 /// field: "username" | "password" | "code". Copied without entering any clipboard history.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_copy(id: String, field: String, app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
     let _guard = state.lock.lock().unwrap();
     let data = if field == "username" { load(&app)? } else { load_full(&app, &state)? };
@@ -507,7 +509,7 @@ pub fn vault_copy(id: String, field: String, app: AppHandle, state: State<'_, Va
 
 /// The password in the open form, which may not be saved yet (a generated one): copied the same private way, and
 /// emptied after 30 s. It is already in the page, so nothing new leaves the vault and no PIN is asked.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_copy_text(text: String) -> Result<(), String> {
     if text.is_empty() {
         return Err("empty".into());
@@ -525,7 +527,7 @@ pub struct Code {
     period: u64,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_codes(app: AppHandle, state: State<'_, VaultState>) -> Result<Vec<Code>, String> {
     let _guard = state.lock.lock().unwrap();
     // The view polls this: only the user's own actions may slide the idle timer, or an open view never relocks.
@@ -545,7 +547,7 @@ pub fn vault_codes(app: AppHandle, state: State<'_, VaultState>) -> Result<Vec<C
 }
 
 /// Turning a PIN requirement off needs the PIN; turning it on doesn't.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_options(pin_passwords: bool, pin_totp: bool, app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
     let _guard = state.lock.lock().unwrap();
     let mut data = load(&app)?;
@@ -556,7 +558,7 @@ pub fn vault_options(pin_passwords: bool, pin_totp: bool, app: AppHandle, state:
     save(&app, &data)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_change_pin(pin: String, app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
     let _guard = state.lock.lock().unwrap();
     if !valid_pin(&pin) {
@@ -569,7 +571,7 @@ pub fn vault_change_pin(pin: String, app: AppHandle, state: State<'_, VaultState
 }
 
 /// Forgot the PIN: deletes everything. There is no other way back in.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn vault_reset(app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
     let _guard = state.lock.lock().unwrap();
     *state.unlocked_until.lock().unwrap() = None;
@@ -909,6 +911,29 @@ fn scan_clipboard() -> Result<(String, u32), String> {
 
 /// Writes text and marks it so clipboard histories skip it (KeePass/1Password convention).
 pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
+    write_clipboard(|| unsafe {
+        EmptyClipboard()?;
+        let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+        set_data(13 /* CF_UNICODETEXT */, bytes_of(&wide))?;
+        let zero = 0u32.to_ne_bytes();
+        set_data(RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")), &zero)?;
+        set_data(RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")), &zero)?;
+        set_data(RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")), &zero)?;
+        Ok(())
+    })?;
+    if clear {
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        SECRET_SEQ.store(seq, Ordering::Relaxed);
+        thread::spawn(move || {
+            thread::sleep(CLEAR_AFTER);
+            clear_if_unchanged(seq);
+        });
+    }
+    Ok(())
+}
+
+/// Opens the clipboard, retrying while another app holds it for a moment, runs `write` and closes it again.
+pub(crate) fn write_clipboard(write: impl FnOnce() -> windows::core::Result<()>) -> Result<(), String> {
     unsafe {
         let mut opened = false;
         for _ in 0..10 {
@@ -921,28 +946,10 @@ pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
         if !opened {
             return Err("clipboard".into());
         }
-        let result = (|| -> windows::core::Result<()> {
-            EmptyClipboard()?;
-            let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
-            set_data(13 /* CF_UNICODETEXT */, bytes_of(&wide))?;
-            let zero = 0u32.to_ne_bytes();
-            set_data(RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")), &zero)?;
-            set_data(RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")), &zero)?;
-            set_data(RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")), &zero)?;
-            Ok(())
-        })();
+        let result = write();
         let _ = CloseClipboard();
-        result.map_err(|e| e.message())?;
+        result.map_err(|e| e.message())
     }
-    if clear {
-        let seq = unsafe { GetClipboardSequenceNumber() };
-        SECRET_SEQ.store(seq, Ordering::Relaxed);
-        thread::spawn(move || {
-            thread::sleep(CLEAR_AFTER);
-            clear_if_unchanged(seq);
-        });
-    }
-    Ok(())
 }
 
 /// Sequence number of the last secret copied, for the clear when Crest quits (0: none).
@@ -977,7 +984,7 @@ fn bytes_of(wide: &[u16]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2) }
 }
 
-unsafe fn set_data(format: u32, data: &[u8]) -> windows::core::Result<()> {
+pub(crate) unsafe fn set_data(format: u32, data: &[u8]) -> windows::core::Result<()> {
     let global = GlobalAlloc(GMEM_MOVEABLE, data.len().max(1))?;
     let ptr = GlobalLock(global) as *mut u8;
     if !ptr.is_null() {
@@ -985,7 +992,10 @@ unsafe fn set_data(format: u32, data: &[u8]) -> windows::core::Result<()> {
         let _ = GlobalUnlock(global);
     }
     // On success the clipboard owns the memory.
-    SetClipboardData(format, Some(HANDLE(global.0)))?;
+    if let Err(e) = SetClipboardData(format, Some(HANDLE(global.0))) {
+        let _ = GlobalFree(Some(global));
+        return Err(e);
+    }
     Ok(())
 }
 

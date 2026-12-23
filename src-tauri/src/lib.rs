@@ -36,6 +36,7 @@ mod file_search;
 #[cfg(windows)]
 mod fps;
 mod github;
+mod http;
 mod map_tiles;
 mod leetcode;
 mod stripe;
@@ -273,15 +274,20 @@ fn close_action(label: &str) -> CloseAction {
 
 /// Opens a web or store link, or a file, in its default handler. Not through Explorer: it reads an address with `?a=1&b=2`
 /// or a file name with a comma as something else and opens Documents instead.
+/// It waits for the open: a command that calls it is best async, or the main thread, which runs every Crest window, waits too.
 pub(crate) fn open_url(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
         use windows::core::{w, HSTRING, PCWSTR};
         use windows::Win32::UI::Shell::ShellExecuteW;
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        // Above 32 is success (the old HINSTANCE convention).
-        let ok = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) }.0 as isize > 32;
-        if ok { Ok(()) } else { Err("open-failed".into()) }
+        use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY, SW_SHOWNORMAL};
+        let url = HSTRING::from(url);
+        // ASFW_ANY lets the opened app come to the front from another thread. Above 32 is success (the old HINSTANCE convention).
+        let opened = on_shell_thread(move || unsafe {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            ShellExecuteW(None, w!("open"), &url, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL).0 as isize > 32
+        });
+        if opened == Some(true) { Ok(()) } else { Err("open-failed".into()) }
     }
     #[cfg(not(windows))]
     {
@@ -289,6 +295,13 @@ pub(crate) fn open_url(url: &str) -> Result<(), String> {
         opener.arg(url);
         spawn_and_reap(opener).map_err(|e| e.to_string())
     }
+}
+
+/// Runs `open` on an STA thread, which shell handlers expect, as taskbar_shell does. A caller on the main thread, an STA one, runs
+/// it there: waiting on another thread, it could not answer a handler's DDE broadcast to Crest's own windows.
+#[cfg(windows)]
+fn on_shell_thread<T: Send + 'static>(open: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    if std::thread::current().name() == Some("main") { Some(open()) } else { launcher::on_sta(open) }
 }
 
 /// Starts a program and lets it go. A thread waits for it, because a child that is dropped without a wait stays a zombie until
@@ -1272,6 +1285,11 @@ pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
     (previous > 0 && native::activate_pid(previous as i32)).then_some(previous)
 }
 
+/// The app noted now, 0 for none. A paste looks before its copy: the notch closing meanwhile gives the keyboard back and empties it.
+pub(crate) fn noted_app(app: &AppHandle) -> isize {
+    *app.state::<FocusState>().0.lock().unwrap()
+}
+
 /// The settings window opens: the notch closing behind it must not give the keyboard to the app it had before.
 pub(crate) fn forget_focus(app: &AppHandle) {
     *app.state::<FocusState>().0.lock().unwrap() = 0;
@@ -1380,20 +1398,20 @@ fn native_machine() -> Option<&'static str> {
 }
 
 /// Opens the GitHub Sponsors page in the default browser. The address is fixed here, so the interface cannot open anything else.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_sponsors() -> Result<(), String> {
     open_url("https://github.com/sponsors/andrealo20")
 }
 
 /// The bug report form on GitHub, with this version already filled in (issue forms take field ids as query parameters).
-#[tauri::command]
+#[tauri::command(async)]
 fn open_bug_report() -> Result<(), String> {
     let url = concat!("https://github.com/andrealo20/crest/issues/new?template=bug_report.yml&version=", env!("CARGO_PKG_VERSION"));
     open_url(url)
 }
 
 /// Crest's rating page in the Microsoft Store app; the buttons that call it show in the Store build only.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_store_review() -> Result<(), String> {
     open_url("ms-windows-store://review/?ProductId=9N2KXJ2924KS")
 }
@@ -1417,7 +1435,7 @@ fn search_url(engine: &str, query: &str) -> Option<String> {
 }
 
 /// Overview's search line: the results in the default browser. The addresses are fixed here, so the interface opens nothing else.
-#[tauri::command]
+#[tauri::command(async)]
 fn web_search(engine: String, query: String) -> Result<(), String> {
     open_url(&search_url(&engine, &query).ok_or("bad-search")?)
 }
@@ -1782,6 +1800,52 @@ mod tests {
         let lines: Vec<&str> = src.lines().map(str::trim).collect();
         for (i, line) in lines.iter().enumerate().filter(|(_, l)| l.starts_with("taskbar::genie::")) {
             assert_eq!(lines[i - 1], "#[cfg(windows)]", "{line}");
+        }
+    }
+
+    /// Whether a link opened from a thread with this name opens on that same thread, and whether on an STA one.
+    fn opens_from(name: &str) -> (bool, bool) {
+        use windows::Win32::System::Com::{CoGetApartmentType, APTTYPEQUALIFIER, APTTYPE_MAINSTA, APTTYPE_STA};
+        let caller = std::thread::Builder::new().name(name.into()).spawn(|| {
+            let caller = std::thread::current().id();
+            super::on_shell_thread(move || {
+                let (mut kind, mut qualifier) = (Default::default(), APTTYPEQUALIFIER::default());
+                let known = unsafe { CoGetApartmentType(&mut kind, &mut qualifier) }.is_ok();
+                // MAINSTA is what COM calls the first STA alive in the process, whichever thread it is on.
+                (std::thread::current().id() == caller, known && matches!(kind, APTTYPE_STA | APTTYPE_MAINSTA))
+            })
+        });
+        caller.unwrap().join().unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_link_opens_on_an_sta_thread_of_its_own_except_from_the_main_thread() {
+        assert_eq!(opens_from("tokio-runtime-worker"), (false, true));
+        // The main thread's stand-in: no COM here, where Crest's own is an STA.
+        assert!(opens_from("main").0);
+    }
+
+    #[test]
+    fn commands_that_open_links_are_async() {
+        // Read as text: a plain command runs on the main thread, and with it waits for the open.
+        let src = include_str!("lib.rs");
+        let files = [
+            &src[..src.find("#[cfg(all(test, windows))]").unwrap()],
+            include_str!("taskbar/widgets.rs"),
+            include_str!("browser_search.rs"),
+            include_str!("calendar.rs"),
+            include_str!("github.rs"),
+            include_str!("leetcode.rs"),
+            include_str!("cloudflare.rs"),
+            include_str!("stripe.rs"),
+            include_str!("clipboard.rs"),
+            include_str!("pomelo_engine/mod.rs"),
+        ];
+        for command in files.iter().flat_map(|f| f.split("#[tauri::command").skip(1)) {
+            let command = &command[..command.find("\n}").unwrap_or(command.len())];
+            if command.contains("open_url(") {
+                assert!(command.starts_with("(async)]") || command.contains("async fn"), "{command}");
+            }
         }
     }
 }

@@ -4,6 +4,7 @@
 //! reads the content on every change. Password manager content is skipped.
 //! History lives in memory only and is empty after a restart (privacy).
 
+use std::future::Future;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -21,7 +22,7 @@ use windows::core::w;
 use windows::Win32::Foundation::HGLOBAL;
 #[cfg(windows)]
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW,
 };
 #[cfg(windows)]
@@ -53,6 +54,7 @@ const MAX_THUMB_FILE_BYTES: u64 = 40 * 1024 * 1024;
 /// Larger images (in pixels) are not kept: their RGBA copy and PNG encoding would take hundreds of MB.
 const MAX_IMAGE_PIXELS: usize = 64_000_000;
 
+#[derive(Clone)]
 enum Content {
     Text(String),
     Image(StoredImage),
@@ -61,6 +63,7 @@ enum Content {
 
 /// A copied image, kept as PNG: raw RGBA held a 4K screenshot at 33 MB, so a few
 /// screenshots in the history took hundreds of MB.
+#[derive(Clone)]
 struct StoredImage {
     width: u32,
     height: u32,
@@ -87,7 +90,7 @@ impl StoredImage {
     }
 
     fn rgba(&self) -> Option<image::RgbaImage> {
-        Some(image::load_from_memory_with_format(&self.png, image::ImageFormat::Png).ok()?.to_rgba8())
+        Some(image::load_from_memory_with_format(&self.png, image::ImageFormat::Png).ok()?.into_rgba8())
     }
 }
 
@@ -122,6 +125,8 @@ pub struct ClipboardState {
     next_id: Mutex<u64>,
     /// What gets recorded, see `Mode`. Set by the frontend from the enabled tools.
     mode: AtomicU8,
+    /// Held by the copy or paste under way (`in_turn`).
+    turn: tokio::sync::Mutex<()>,
 }
 
 /// Recording modes. `ALL` is the default, so nothing is missed before the frontend reports.
@@ -159,50 +164,125 @@ pub fn clipboard_mode(mode: &str, app: AppHandle, state: State<'_, ClipboardStat
 }
 
 #[tauri::command]
-pub fn clipboard_copy(id: u64, app: AppHandle, state: State<'_, ClipboardState>) -> Result<(), String> {
-    {
-        let mut entries = state.entries.lock().unwrap();
-        let index = entries.iter().position(|e| e.id == id).ok_or("Entry not found")?;
-        let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
-        match &entries[index].content {
-            Content::Text(t) => clipboard.set_text(t.clone()),
-            Content::Image(img) => {
-                let rgba = img.rgba().ok_or("Cannot read image")?;
-                clipboard.set_image(ImageData { width: img.width as usize, height: img.height as usize, bytes: rgba.into_raw().into() })
-            }
-            Content::Files(files) => clipboard.set().file_list(files),
-        }
-        .map_err(|e| e.to_string())?;
-        *state.last_seq.lock().unwrap() = unsafe { GetClipboardSequenceNumber() };
+pub async fn clipboard_copy(id: u64, app: AppHandle, state: State<'_, ClipboardState>) -> Result<(), String> {
+    in_turn(&state, copy(id, &app, &state)).await
+}
 
-        // Move to the top with a fresh timestamp.
-        let mut entry = entries.remove(index);
-        entry.item.copied_at = now_ms();
-        entries.insert(0, entry);
+/// Copies and pastes run one at a time, in the order of the clicks, as they did on the main thread: a text would otherwise reach the
+/// clipboard before the 4K screenshot clicked ahead of it, which then replaces it.
+async fn in_turn<T>(state: &ClipboardState, work: impl Future<Output = T>) -> T {
+    let _turn = state.turn.lock().await;
+    work.await
+}
+
+/// Puts entry `id` back on the clipboard and moves it to the top. The decode and the write run on a blocking thread, outside the
+/// lock: for a 4K screenshot they take a good part of a second, which held every Crest window on the main thread.
+async fn copy(id: u64, app: &AppHandle, state: &ClipboardState) -> Result<(), String> {
+    let content = state.entries.lock().unwrap().iter().find(|e| e.id == id).map(|e| e.content.clone()).ok_or("Entry not found")?;
+    let own = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        put(&content)?;
+        // Right after the write, so the poll does not record Crest's own copy.
+        *own.state::<ClipboardState>().last_seq.lock().unwrap() = unsafe { GetClipboardSequenceNumber() };
+        Ok::<_, String>(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    {
+        // Move to the top with a fresh timestamp, unless it was deleted meanwhile.
+        let mut entries = state.entries.lock().unwrap();
+        if let Some(index) = entries.iter().position(|e| e.id == id) {
+            let mut entry = entries.remove(index);
+            entry.item.copied_at = now_ms();
+            entries.insert(0, entry);
+        }
     }
-    emit(&app, &state);
+    emit(app, state);
     Ok(())
+}
+
+fn put(content: &Content) -> Result<(), String> {
+    match content {
+        Content::Image(img) => return set_image(img),
+        Content::Text(t) => Clipboard::new().and_then(|mut c| c.set_text(t.clone())),
+        Content::Files(files) => Clipboard::new().and_then(|mut c| c.set().file_list(files)),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// The stored PNG as it is under the registered "PNG" format, then a DIB of its pixels for apps that read only that, in one
+/// clipboard session. arboard's set_image would encode the pixels into a second PNG first.
+#[cfg(windows)]
+fn set_image(img: &StoredImage) -> Result<(), String> {
+    let dib = dibv5(&img.rgba().ok_or("Cannot read image")?);
+    crate::vault::write_clipboard(|| unsafe {
+        EmptyClipboard()?;
+        // PNG first, as arboard puts it: some apps take the first format they know.
+        crate::vault::set_data(RegisterClipboardFormatW(w!("PNG")), &img.png)?;
+        crate::vault::set_data(u32::from(windows::Win32::System::Ole::CF_DIBV5.0), &dib)
+    })
+}
+
+#[cfg(not(windows))]
+fn set_image(img: &StoredImage) -> Result<(), String> {
+    let rgba = img.rgba().ok_or("Cannot read image")?;
+    Clipboard::new()
+        .and_then(|mut c| c.set_image(ImageData { width: img.width as usize, height: img.height as usize, bytes: rgba.into_raw().into() }))
+        .map_err(|e| e.to_string())
+}
+
+/// A CF_DIBV5 of `rgba`, laid out as arboard writes it: the header, then the rows bottom-up as BGRA with straight alpha (Word and
+/// WordPad cannot paste a top-down one). Pure.
+#[cfg(windows)]
+fn dibv5(rgba: &image::RgbaImage) -> Vec<u8> {
+    use windows::Win32::Graphics::Gdi::{BITMAPV5HEADER, BI_BITFIELDS, LCS_GM_IMAGES};
+    let (width, height) = rgba.dimensions();
+    let header = BITMAPV5HEADER {
+        bV5Size: size_of::<BITMAPV5HEADER>() as u32,
+        bV5Width: width as i32,
+        bV5Height: height as i32,
+        bV5Planes: 1,
+        bV5BitCount: 32,
+        bV5Compression: BI_BITFIELDS,
+        bV5SizeImage: 4 * width * height,
+        bV5RedMask: 0x00ff_0000,
+        bV5GreenMask: 0x0000_ff00,
+        bV5BlueMask: 0x0000_00ff,
+        bV5AlphaMask: 0xff00_0000,
+        bV5CSType: 0x7352_4742, // LCS_sRGB, "sRGB"
+        bV5Intent: LCS_GM_IMAGES as u32,
+        ..Default::default()
+    };
+    let mut out = Vec::with_capacity(size_of::<BITMAPV5HEADER>() + rgba.as_raw().len());
+    out.extend_from_slice(unsafe { std::slice::from_raw_parts((&header as *const BITMAPV5HEADER).cast::<u8>(), size_of::<BITMAPV5HEADER>()) });
+    for row in rgba.as_raw().chunks_exact(width as usize * 4).rev() {
+        let start = out.len();
+        out.extend_from_slice(row);
+        out[start..].chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+    }
+    out
 }
 
 /// Like `clipboard_copy`, then pastes the entry into the app that had the keyboard before the notch opened, as Win+V does; from a
 /// bar's panel, into the app its Esc gives the keyboard back to (taskbar/tasks.rs `release`), as the notch notes only its own.
 /// False when there is no such app, or a Mac has not allowed Crest to press keys: the entry is then only copied.
 #[tauri::command]
-pub fn clipboard_paste(id: u64, app: AppHandle, window: WebviewWindow, state: State<'_, ClipboardState>) -> Result<bool, String> {
-    clipboard_copy(id, app.clone(), state)?;
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    if !crate::native::may_press_keys() {
-        return Ok(false);
-    }
-    #[cfg(windows)]
-    let back = if crate::taskbar::bar::is_bar_label(window.label()) { crate::taskbar::tasks::release() } else { crate::return_keyboard(&app) };
-    // A Mac has no bar.
-    #[cfg(not(windows))]
-    let back = {
-        let _ = window;
-        crate::return_keyboard(&app)
-    };
-    let Some(target) = back else { return Ok(false) };
+pub async fn clipboard_paste(id: u64, app: AppHandle, window: WebviewWindow, state: State<'_, ClipboardState>) -> Result<bool, String> {
+    // The turn lasts until the keyboard is back, so the second click of a double click finds it given back and pastes nothing.
+    let target = in_turn(&state, async {
+        let noted = crate::noted_app(&app);
+        copy(id, &app, &state).await?;
+        // The keyboard goes back from the main thread, where it went before the copy moved off it.
+        let (sent, back) = tokio::sync::oneshot::channel();
+        let main = app.clone();
+        app.run_on_main_thread(move || {
+            let _ = sent.send(give_back(&main, &window, noted));
+        })
+        .map_err(|e| e.to_string())?;
+        Ok::<_, String>(back.await.ok().flatten())
+    })
+    .await?;
+    let Some(target) = target else { return Ok(false) };
     // Off the main thread: a Mac brings the app forward only once that thread runs again.
     thread::spawn(move || {
         #[cfg(windows)]
@@ -215,6 +295,28 @@ pub fn clipboard_paste(id: u64, app: AppHandle, window: WebviewWindow, state: St
         }
     });
     Ok(true)
+}
+
+/// Gives the keyboard back to the app a paste goes to: the one the notch noted, or from a bar's panel the one its Esc gives it to.
+/// `noted` is the notch's note from before the copy. None when there is no such app, or a Mac has not allowed Crest to press keys.
+fn give_back(app: &AppHandle, window: &WebviewWindow, noted: isize) -> Option<isize> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if !crate::native::may_press_keys() {
+        return None;
+    }
+    #[cfg(windows)]
+    if crate::taskbar::bar::is_bar_label(window.label()) {
+        return crate::taskbar::tasks::release();
+    }
+    // A Mac has no bar.
+    #[cfg(not(windows))]
+    let _ = window;
+    given_back(noted, crate::noted_app(app)).or_else(|| crate::return_keyboard(app))
+}
+
+/// The app that has the keyboard back already: the notch closed during the copy, which gives it back and empties the note. Pure.
+fn given_back(noted: isize, note: isize) -> Option<isize> {
+    (noted != 0 && note == 0).then_some(noted)
 }
 
 /// Polls `ready` every 10 ms for up to `limit`: whether it held in time.
@@ -785,6 +887,48 @@ mod tests {
         let started = std::time::Instant::now();
         assert!(!wait_for(Duration::from_millis(60), || false));
         assert!(started.elapsed() >= Duration::from_millis(60));
+    }
+
+    /// A text clicked after a large picture reaches the clipboard after it, however long the picture takes.
+    #[test]
+    fn copies_land_in_the_order_of_the_clicks() {
+        let state = ClipboardState::default();
+        let landed = Mutex::new(Vec::new());
+        let copy = |what: &'static str, takes: u64| {
+            let landed = &landed;
+            in_turn(&state, async move {
+                tokio::time::sleep(Duration::from_millis(takes)).await;
+                landed.lock().unwrap().push(what);
+            })
+        };
+        tauri::async_runtime::block_on(async { tokio::join!(copy("picture", 80), copy("text", 0)) });
+        assert_eq!(*landed.lock().unwrap(), ["picture", "text"]);
+    }
+
+    /// The notch closes while a large picture is still being copied: the paste goes to the app that has the keyboard back.
+    #[test]
+    fn a_paste_follows_the_keyboard_the_closing_notch_gave_back() {
+        assert_eq!(given_back(7, 0), Some(7));
+        // Still open, or another app noted since: the paste gives the keyboard back itself.
+        assert_eq!(given_back(7, 7), None);
+        assert_eq!(given_back(7, 9), None);
+        // No app had the keyboard: the entry is only copied.
+        assert_eq!(given_back(0, 0), None);
+    }
+
+    /// The DIB holds the header Windows reads, then the rows bottom-up as BGRA, alpha kept.
+    #[cfg(windows)]
+    #[test]
+    fn dib_is_bottom_up_bgra_after_its_header() {
+        let img = image::RgbaImage::from_raw(2, 2, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 255]).unwrap();
+        let dib = dibv5(&img);
+        let word = |at: usize| u32::from_le_bytes(dib[at..at + 4].try_into().unwrap());
+        assert_eq!((word(0), word(4), word(8)), (124, 2, 2), "size, width, height");
+        assert_eq!(u16::from_le_bytes([dib[14], dib[15]]), 32, "bits per pixel");
+        assert_eq!((word(16), word(20)), (3, 16), "BI_BITFIELDS, image bytes");
+        assert_eq!((word(40), word(44), word(48), word(52)), (0x00ff_0000, 0x0000_ff00, 0x0000_00ff, 0xff00_0000), "masks");
+        assert_eq!(dib.len(), 124 + 16);
+        assert_eq!(&dib[124..], [11, 10, 9, 12, 15, 14, 13, 255, 3, 2, 1, 4, 7, 6, 5, 8]);
     }
 
     /// V let go before Ctrl: the other way round the app sees a plain "v" typed.

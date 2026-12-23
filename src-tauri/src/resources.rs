@@ -3,19 +3,24 @@
 //! - Crest's processes: crest.exe and every descendant of it named crest.exe, msedgewebview2.exe or Pomelo.exe; an app opened from
 //!   the bar is Crest's child too and does not count, nor does another app's WebView2.
 //! - RAM: each one's private working set (Task Manager's Memory column).
-//! - CPU: sysinfo between two calls, as a share of all cores.
+//! - CPU: the time those processes used since the poll before, as a share of all cores.
 //! - GPU: the "GPU Engine" counters per process (system.rs `Pdh`), Task Manager's way: the busiest engine kind, summed over them.
+//!
+//! The page's poll runs on a worker thread, not the main one that runs every Crest window. The process list and the GPU query are
+//! dropped `LINGER` after the last poll: sysinfo keeps a handle to every process it lists. The CPU times stay, so the page's next
+//! visit starts with a real figure.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-use tauri::State;
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use tauri::{AppHandle, Manager, State};
 use windows::core::w;
-use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::{CloseHandle, FILETIME};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2};
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 use crate::system::Pdh;
 
@@ -47,12 +52,15 @@ fn gpu_percent(engines: &[(String, f64)], pids: &HashSet<u32>) -> f64 {
     kinds.into_values().fold(0.0, f64::max).clamp(0.0, 100.0)
 }
 
-/// sysinfo's CPU (100 per busy core) as a share of all cores, 0 to 100. Pure.
-fn cpu_share(per_core: f64, cores: usize) -> f64 {
-    if cores == 0 {
-        return 0.0;
-    }
-    (per_core / cores as f64).clamp(0.0, 100.0)
+/// The CPU time each process has used, in 100 ns, by its pid.
+type Times = HashMap<u32, u64>;
+
+/// The share of all cores the processes used while `passed` went by, 0 to 100, from their times `before` it and `now`. One that
+/// started since counts with all of its own. Pure.
+fn cpu_percent(before: &Times, now: &Times, passed: Duration, cores: usize) -> f64 {
+    let used: u64 = now.iter().map(|(pid, time)| time.saturating_sub(before.get(pid).copied().unwrap_or(0))).sum();
+    let all = passed.as_nanos() as f64 / 100.0 * cores as f64;
+    if all == 0.0 { 0.0 } else { (used as f64 / all * 100.0).clamp(0.0, 100.0) }
 }
 
 /// What the page shows; MB are 1024².
@@ -68,12 +76,34 @@ pub struct ResourcesNow {
     pomelo_mb: f64,
 }
 
-/// Kept between calls: CPU and GPU are rates over the time since the last one.
-pub struct ResourcesState(Mutex<Option<(System, Option<Pdh>)>>);
+/// The process list and the GPU query are dropped this long after the last poll (the page asks every 2 s), as system.rs
+/// `PROCESS_LINGER` does.
+const LINGER: Duration = Duration::from_secs(10);
 
-impl Default for ResourcesState {
-    fn default() -> Self {
-        Self(Mutex::new(None))
+/// Kept between calls: CPU and GPU are rates over the time since the last one.
+#[derive(Default)]
+pub struct ResourcesState(Mutex<Kept>);
+
+#[derive(Default)]
+struct Kept {
+    probe: Option<(System, Option<Pdh>)>,
+    /// When the last poll was, and the times it read.
+    cpu: Option<(Instant, Times)>,
+    polls: u64,
+}
+
+impl Kept {
+    /// Counts a poll: its number, which the drop after it checks.
+    fn poll(&mut self) -> u64 {
+        self.polls += 1;
+        self.polls
+    }
+
+    /// The drop `LINGER` after poll `n`: only when no poll came since.
+    fn sweep(&mut self, n: u64) {
+        if self.polls == n {
+            self.probe = None;
+        }
     }
 }
 
@@ -81,34 +111,52 @@ impl Default for ResourcesState {
 unsafe impl Send for ResourcesState {}
 unsafe impl Sync for ResourcesState {}
 
-/// A process's private working set in MB; 0 when it cannot be read.
-fn private_mb(pid: u32) -> f64 {
+/// A process's private working set in MB and the CPU time it has used, in 100 ns; 0 for what cannot be read.
+fn used(pid: u32) -> (f64, u64) {
     unsafe {
-        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return 0.0 };
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return (0.0, 0) };
         let mut c = PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
         let read = GetProcessMemoryInfo(handle, &mut c as *mut _ as *mut PROCESS_MEMORY_COUNTERS, c.cb).is_ok();
+        let (mut created, mut exited, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        // The times stay 0 when this fails.
+        let _ = GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user);
         let _ = CloseHandle(handle);
-        if read { c.PrivateWorkingSetSize as f64 / 1_048_576.0 } else { 0.0 }
+        let time = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+        (if read { c.PrivateWorkingSetSize as f64 / 1_048_576.0 } else { 0.0 }, time(kernel) + time(user))
     }
 }
 
-#[tauri::command]
-pub fn resources_now(state: State<'_, ResourcesState>) -> Option<ResourcesNow> {
-    let mut guard = state.0.lock().unwrap_or_else(|e| e.into_inner());
-    let (sys, pdh) = guard.get_or_insert_with(|| (System::new(), Pdh::open(&[w!("\\GPU Engine(*)\\Utilization Percentage")])));
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_cmd(UpdateKind::OnlyIfNotSet));
+#[tauri::command(async)]
+pub fn resources_now(app: AppHandle, state: State<'_, ResourcesState>) -> Option<ResourcesNow> {
+    let kept = &mut *state.0.lock().unwrap_or_else(|e| e.into_inner());
+    let n = kept.poll();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(LINGER).await;
+        app.state::<ResourcesState>().0.lock().unwrap_or_else(|e| e.into_inner()).sweep(n);
+    });
+    let (sys, pdh) = kept.probe.get_or_insert_with(|| (System::new(), Pdh::open(&[w!("\\GPU Engine(*)\\Utilization Percentage")])));
+    Some(measure(sys, pdh.as_ref(), &mut kept.cpu))
+}
+
+/// `last`: when the poll before was and the times it read, replaced by this one's.
+fn measure(sys: &mut System, pdh: Option<&Pdh>, last: &mut Option<(Instant, Times)>) -> ResourcesNow {
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     let tree: Vec<(u32, u32, String)> = sys
         .processes()
         .iter()
         .map(|(pid, p)| (pid.as_u32(), p.parent().map_or(0, |pp| pp.as_u32()), p.name().to_string_lossy().to_lowercase()))
         .collect();
     let pids = ours(&tree, std::process::id());
+    // Command lines only for Crest's own processes, once each (they tell WebView2's GPU process apart): each is a read of the
+    // process's memory, and every process on the PC was read before.
+    let unread: Vec<Pid> = pids.iter().map(|&p| Pid::from_u32(p)).filter(|&p| sys.process(p).is_some_and(|p| p.cmd().is_empty())).collect();
+    sys.refresh_processes_specifics(ProcessesToUpdate::Some(&unread), false, ProcessRefreshKind::nothing().with_cmd(UpdateKind::OnlyIfNotSet));
     let mut now = ResourcesNow::default();
-    let mut cpu = 0.0;
+    let mut times = Times::new();
     for &pid in &pids {
-        let Some(p) = sys.process(sysinfo::Pid::from_u32(pid)) else { continue };
-        let mb = private_mb(pid);
-        cpu += f64::from(p.cpu_usage());
+        let Some(p) = sys.process(Pid::from_u32(pid)) else { continue };
+        let (mb, time) = used(pid);
+        times.insert(pid, time);
         let name = p.name().to_string_lossy().to_lowercase();
         if name == "pomelo.exe" {
             now.pomelo_mb += mb;
@@ -122,11 +170,15 @@ pub fn resources_now(state: State<'_, ResourcesState>) -> Option<ResourcesNow> {
         }
         now.ram_mb += mb;
     }
-    now.cpu_percent = cpu_share(cpu, std::thread::available_parallelism().map_or(1, |n| n.get()));
-    if let Some(pdh) = pdh.as_ref().filter(|q| q.collect()) {
+    let at = Instant::now();
+    if let Some((then, before)) = last.as_ref() {
+        now.cpu_percent = cpu_percent(before, &times, at.duration_since(*then), std::thread::available_parallelism().map_or(1, |n| n.get()));
+    }
+    *last = Some((at, times));
+    if let Some(pdh) = pdh.filter(|q| q.collect()) {
         now.gpu_percent = gpu_percent(&pdh.read(0), &pids.iter().copied().collect());
     }
-    Some(now)
+    now
 }
 
 #[cfg(test)]
@@ -171,9 +223,46 @@ mod tests {
     }
 
     #[test]
-    fn cpu_is_a_share_of_all_cores() {
-        assert_eq!(cpu_share(250.0, 8), 31.25);
-        assert_eq!(cpu_share(900.0, 8), 100.0);
-        assert_eq!(cpu_share(10.0, 0), 0.0);
+    fn the_process_list_goes_only_after_the_last_poll() {
+        let mut kept = Kept { probe: Some((System::new(), None)), ..Default::default() };
+        let first = kept.poll();
+        let second = kept.poll();
+        kept.sweep(first);
+        assert!(kept.probe.is_some(), "a poll came after the first");
+        kept.sweep(second);
+        assert!(kept.probe.is_none());
+        // The page opened again: a new list, which the old poll's drop leaves alone.
+        kept.probe = Some((System::new(), None));
+        let third = kept.poll();
+        kept.sweep(second);
+        assert!(kept.probe.is_some());
+        kept.sweep(third);
+        assert!(kept.probe.is_none());
+    }
+
+    #[test]
+    fn cpu_is_a_share_of_all_cores_since_the_last_poll() {
+        const SECOND: u64 = 10_000_000;
+        let before = Times::from([(10, 5 * SECOND), (20, 7 * SECOND), (30, 9 * SECOND)]);
+        // Two seconds on four cores: one second of 10, one of 40, started since; 20 did nothing, 30 ended.
+        let now = Times::from([(10, 6 * SECOND), (20, 7 * SECOND), (40, SECOND)]);
+        assert_eq!(cpu_percent(&before, &now, Duration::from_secs(2), 4), 25.0);
+        assert_eq!(cpu_percent(&before, &Times::from([(10, 90 * SECOND)]), Duration::from_secs(2), 4), 100.0);
+        // The pid of a process that ended, given to a newer one.
+        assert_eq!(cpu_percent(&before, &Times::from([(30, SECOND)]), Duration::from_secs(2), 4), 0.0);
+        assert_eq!(cpu_percent(&before, &now, Duration::ZERO, 4), 0.0);
+    }
+
+    /// The process list goes when the page closes, the times do not: the first poll of its next visit has a real CPU figure.
+    #[test]
+    fn a_new_process_list_keeps_the_cpu_figure() {
+        let mut last = None;
+        assert_eq!(measure(&mut System::new(), None, &mut last).cpu_percent, 0.0, "nothing to count from");
+        // Windows counts CPU time in ticks of about 16 ms: busy until the next one.
+        let (_, ticks) = used(std::process::id());
+        let busy = Instant::now();
+        while used(std::process::id()).1 == ticks && busy.elapsed() < Duration::from_secs(5) {}
+        let now = measure(&mut System::new(), None, &mut last);
+        assert!(now.cpu_percent > 0.0 && now.ram_mb > 0.0, "{now:?}");
     }
 }

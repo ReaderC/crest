@@ -74,7 +74,7 @@ pub async fn lyrics_dict_download(app: AppHandle) -> Result<u64, String> {
     .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lyrics_dict_remove(app: AppHandle) -> Result<(), String> {
     *DICT.lock().unwrap() = None;
     match std::fs::remove_file(dict_path(&app)?) {

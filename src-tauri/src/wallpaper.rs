@@ -14,6 +14,8 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, WebviewWindow};
 
+use crate::http::Shared;
+
 const BASE_URL: &str = "https://github.com/andrealo20/crest/releases/download/wallpapers-1/";
 /// The largest picture is 2.4 MB; the cap only guards against a wrong answer.
 const FILE_MAX: usize = 16 * 1024 * 1024;
@@ -197,12 +199,9 @@ async fn download(client: &reqwest::Client, dir: &Path, id: &str, sha256: &str) 
 }
 
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(600))
-        .user_agent("Crest")
-        .build()
-        .map_err(|_| "unavailable".to_string())
+    static CLIENT: Shared =
+        Shared::new(|| reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).timeout(Duration::from_secs(600)).user_agent("Crest"));
+    CLIENT.get().map_err(|_| "unavailable".to_string())
 }
 
 /// A picture of the collection on the PC, downloaded first if it is not.

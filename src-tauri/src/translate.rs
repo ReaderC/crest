@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::AppHandle;
 
+use crate::http::Shared;
+
 const CATALOG: &str = "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/translations-models/records";
 const CDN: &str = "https://firefox-settings-attachments.cdn.mozilla.net/";
 /// bergamot-translator 3.0 from Firefox's translations-wasm collection; public/translate/bergamot-translator.js is its glue.
@@ -181,7 +183,7 @@ pub async fn translate_download(from: String, to: String, app: AppHandle) -> Res
     Ok(total)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn translate_remove(from: String, to: String, app: AppHandle) -> Result<(), String> {
     match std::fs::remove_dir_all(pair_dir(&app, &from, &to)?) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
@@ -247,7 +249,8 @@ pub async fn translate_deepl(text: String, from: Option<String>, to: String) -> 
     if let Some(src) = from.filter(|s| !s.trim().is_empty()) {
         body.insert("source_lang".into(), serde_json::json!(deepl_lang(&src, false)));
     }
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(30)).user_agent("Crest").build().map_err(|e| format!("Keine Verbindung: {e}"))?;
+    static CLIENT: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(30)).user_agent("Crest"));
+    let client = CLIENT.get().map_err(|e| format!("Keine Verbindung: {e}"))?;
     let res = client
         .post(deepl_url(&key))
         .header("Authorization", format!("DeepL-Auth-Key {key}"))

@@ -19,7 +19,7 @@ pub fn taskbar_hello(app: AppHandle, window: WebviewWindow) -> bool {
 
 /// A click on the bar's Notification centre button, or on Unread when Windows has no app for it, opens Windows 11's notification
 /// centre; every bar's clock opens Crest's notices and calendar instead.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn taskbar_calendar() -> Result<(), String> {
     crate::open_url("ms-actioncenter:")
 }
@@ -46,7 +46,7 @@ fn settings_page(page: &str) -> Option<&'static str> {
 }
 
 /// Opens one of Windows' settings pages named by `settings_page`.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn taskbar_settings(page: String) -> Result<(), String> {
     crate::open_url(settings_page(&page).ok_or("unknown")?)
 }

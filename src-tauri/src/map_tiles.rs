@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 
+use crate::http::Shared;
 use crate::net_error;
 
 const USER_AGENT: &str = concat!("Crest/", env!("CARGO_PKG_VERSION"), " (+https://github.com/andrealo20/crest)");
@@ -35,7 +36,8 @@ pub async fn map_tile(z: u8, x: u32, y: u32) -> Result<String, String> {
             return Ok(data.clone());
         }
     }
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).user_agent(USER_AGENT).build().map_err(|_| "failed")?;
+    static CLIENT: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(10)).user_agent(USER_AGENT));
+    let client = CLIENT.get().map_err(|_| "failed")?;
     let res = client.get(&url).send().await.map_err(net_error)?;
     if !res.status().is_success() {
         return Err(format!("status-{}", res.status().as_u16()));

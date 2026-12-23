@@ -135,7 +135,7 @@ fn search_in_browser(query: &str) -> bool {
 
 /// Searches the web for `query` in the default browser with its own engine; where it cannot (macOS, no browser found, or it does
 /// not start), `fallback`'s address in it instead (lib.rs `search_url`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn web_search_browser(query: String, fallback: String) -> Result<(), String> {
     #[cfg(windows)]
     if search_in_browser(&query) {

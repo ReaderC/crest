@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::http::Shared;
 use crate::{net_error, now_ms};
 
 const CACHE: Duration = Duration::from_secs(3500);
@@ -54,7 +55,7 @@ fn valid_user(user: &str) -> bool {
 }
 
 /// Opens the user's LeetCode profile in the browser.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn leetcode_open_profile(user: String) -> Result<(), String> {
     let user = user.trim();
     if !valid_user(user) {
@@ -83,11 +84,8 @@ pub async fn leetcode_stats(
         }
     }
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .user_agent("Crest")
-        .build()
-        .map_err(|_| "failed".to_string())?;
+    static CLIENT: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent("Crest"));
+    let client = CLIENT.get().map_err(|_| "failed".to_string())?;
 
     let stats = fetch_api(&client, &user).await?;
     *state.0.lock().unwrap() = Some((user, Instant::now(), stats.clone()));

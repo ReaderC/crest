@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, State};
 
+use crate::http::Shared;
 use crate::now_ms;
 use crate::secrets;
 pub use prices::Rates;
@@ -258,12 +259,9 @@ pub async fn portfolio_forget(provider: String, app: AppHandle, state: State<'_,
 }
 
 pub fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        // Interactive Brokers rejects requests without a User-Agent.
-        .user_agent("Crest")
-        .build()
-        .map_err(|e| format!("network:{e}"))
+    // Interactive Brokers rejects requests without a User-Agent.
+    static CLIENT: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(15)).user_agent("Crest"));
+    CLIENT.get().map_err(|e| format!("network:{e}"))
 }
 
 /// Error text without the URL: query strings carry tokens and signatures.

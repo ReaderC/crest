@@ -586,14 +586,18 @@ fn read_toast(
     })
 }
 
-/// Deleting Windows notices in Crest removes them from the Windows notification centre too.
+/// Deleting Windows notices in Crest removes them from the Windows notification centre too. A call to Windows per notice, so
+/// clearing many runs on a thread of its own.
 #[cfg(windows)]
 #[tauri::command]
-pub fn notices_remove_windows(ids: Vec<u32>) {
-    let Ok(listener) = windows::UI::Notifications::Management::UserNotificationListener::Current() else { return };
-    for id in ids {
-        let _ = listener.RemoveNotification(id);
-    }
+pub async fn notices_remove_windows(ids: Vec<u32>) -> Result<(), String> {
+    crate::quick::blocking(move || {
+        let Ok(listener) = windows::UI::Notifications::Management::UserNotificationListener::Current() else { return };
+        for id in ids {
+            let _ = listener.RemoveNotification(id);
+        }
+    })
+    .await
 }
 
 /// Opens the app a Windows notice came from by its AppUserModelID, as the Start menu does (the listener cannot

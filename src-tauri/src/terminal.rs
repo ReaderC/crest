@@ -102,7 +102,7 @@ pub struct ShellInfo {
     build_number: u32,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn terminal_info() -> ShellInfo {
     let s = |p: PathBuf| p.to_string_lossy().into_owned();
     ShellInfo {

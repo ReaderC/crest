@@ -14,6 +14,8 @@ use reqwest::Url;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::http::Shared;
+
 const UNAVAILABLE: &str = "unavailable";
 /// A search result of another recording would drift; the same limit as for LRCLIB (lrc.ts MAX_DRIFT).
 const MAX_DRIFT_MS: f64 = 5000.0;
@@ -31,7 +33,8 @@ pub struct Found {
 /// Lyrics of a song from `source` ("kugou" or "netease"); None when the source has none.
 #[tauri::command]
 pub async fn lyrics_fetch(source: String, title: String, artist: String, duration: f64) -> Result<Option<Found>, String> {
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(8)).user_agent("Crest").build().map_err(|_| UNAVAILABLE)?;
+    static CLIENT: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(8)).user_agent("Crest"));
+    let client = CLIENT.get().map_err(|_| UNAVAILABLE)?;
     let keyword = format!("{} {}", artist.trim(), title.trim()).trim().to_string();
     match source.as_str() {
         "kugou" => kugou(&client, &keyword, &title, duration).await,

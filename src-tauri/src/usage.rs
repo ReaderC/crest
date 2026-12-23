@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
 
+use crate::http::Shared;
 use crate::now_ms;
 
 /// Minimum interval between real queries per provider.
@@ -265,7 +266,8 @@ impl From<&str> for Fail {
 }
 
 fn client() -> Result<reqwest::Client, Fail> {
-    reqwest::Client::builder().timeout(Duration::from_secs(10)).build().map_err(|_| Fail::new("failed"))
+    static CLIENT: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(10)));
+    CLIENT.get().map_err(|_| Fail::new("failed"))
 }
 
 /// Maps HTTP status to error codes; a 429 carries its Retry-After for the backoff.
@@ -671,7 +673,8 @@ fn logged_http_port(log: &str) -> Option<u16> {
 
 async fn fetch_antigravity_app(app: &AntigravityApp) -> Result<Provider, Fail> {
     // Local only: no system proxy in between.
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).no_proxy().build().map_err(|_| Fail::new("failed"))?;
+    static LOCAL: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(5)).no_proxy());
+    let client = LOCAL.get().map_err(|_| Fail::new("failed"))?;
     let call = |rpc: &str| {
         client
             .post(format!("http://127.0.0.1:{}/exa.language_server_pb.LanguageServerService/{rpc}", app.port))

@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, State};
 
+use crate::http::Shared;
 use crate::{net_error, now_ms};
 
 pub use ics::Event;
@@ -183,8 +184,13 @@ fn cache_path(app: &AppHandle) -> Option<PathBuf> {
 
 /// CalDAV follows redirects itself (caldav.rs), keeping PROPFIND and REPORT as they are.
 fn client(follow_redirects: bool) -> Result<reqwest::Client, String> {
-    let policy = if follow_redirects { reqwest::redirect::Policy::limited(5) } else { reqwest::redirect::Policy::none() };
-    reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent("Crest").redirect(policy).build().map_err(|_| "failed".to_string())
+    static FOLLOWING: Shared = Shared::new(|| builder(reqwest::redirect::Policy::limited(5)));
+    static NOT_FOLLOWING: Shared = Shared::new(|| builder(reqwest::redirect::Policy::none()));
+    fn builder(policy: reqwest::redirect::Policy) -> reqwest::ClientBuilder {
+        reqwest::Client::builder().timeout(Duration::from_secs(20)).user_agent("Crest").redirect(policy)
+    }
+    let client = if follow_redirects { &FOLLOWING } else { &NOT_FOLLOWING };
+    client.get().map_err(|_| "failed".to_string())
 }
 
 /// Fetches one source; `key` is its fingerprint for the cache.
@@ -327,7 +333,7 @@ fn https_link(raw: &str) -> Option<Url> {
 }
 
 /// Opens an event's meeting link in the default browser. Only https, so the page cannot start a program or open a file.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn calendar_open_link(url: String) -> Result<(), String> {
     let url = https_link(&url).ok_or("bad-url")?;
     crate::open_url(url.as_str())

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::http::Shared;
 use crate::{net_error, now_ms};
 
 /// A little under the frontend's 5 minute poll, so each poll reads Stripe again.
@@ -130,7 +131,8 @@ fn status_error(status: reqwest::StatusCode) -> String {
 }
 
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent("Crest").build().map_err(|_| "failed".to_string())
+    static CLIENT: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent("Crest"));
+    CLIENT.get().map_err(|_| "failed".to_string())
 }
 
 /// Every page of a Stripe list at `url` (which already has its query), up to MAX_PAGES, through `starting_after`.
@@ -191,7 +193,7 @@ pub async fn stripe_plans(force: bool, state: State<'_, PlansState>) -> Result<P
 }
 
 /// The dashboard's payments, in the browser: a fixed address, so the bar cannot open any other.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stripe_open_dashboard() -> Result<(), String> {
     crate::open_url("https://dashboard.stripe.com/payments")
 }

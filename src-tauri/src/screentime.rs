@@ -381,7 +381,7 @@ pub struct DayOut {
 
 /// The days from `from` to `to` ("YYYY-MM-DD", 31 at most), those without a record left out; while recording, the days in memory
 /// from there, the others from their files.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn screentime_days(app: AppHandle, from: String, to: String) -> Result<Vec<DayOut>, String> {
     let dates = range(&from, &to)?;
     let dir = folder(&app)?;

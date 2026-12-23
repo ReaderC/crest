@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::http::Shared;
 use crate::{net_error, now_ms};
 
 /// A little under the frontend's 5 minute poll, so each poll reads Cloudflare again.
@@ -198,7 +199,8 @@ fn token() -> Result<String, String> {
 }
 
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent("Crest").build().map_err(|_| "failed".to_string())
+    static CLIENT: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent("Crest"));
+    CLIENT.get().map_err(|_| "failed".to_string())
 }
 
 async fn read_json<T: serde::de::DeserializeOwned>(request: reqwest::RequestBuilder) -> Result<T, String> {
@@ -270,7 +272,7 @@ pub async fn cloudflare_workers(account: String, since: String, force: bool, sta
 }
 
 /// The zone's page of the dashboard, in the browser: only a valid tag and host name, so the bar cannot open any other address.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cloudflare_open_dashboard(account: String, zone: String) -> Result<(), String> {
     if !valid_tag(&account) || !valid_zone_name(&zone) {
         return Err("not-found".into());

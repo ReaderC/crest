@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+use crate::http::Shared;
 use crate::{net_error, now_ms};
 
 // A little under the hourly poll in the frontend (the timestamp is taken after the request), so each poll refetches.
@@ -40,13 +41,18 @@ pub struct Contributions {
 #[derive(Default)]
 pub struct GithubState(Mutex<Option<(String, Instant, Contributions)>>);
 
+fn client() -> Result<reqwest::Client, String> {
+    static CLIENT: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(12)).user_agent("Crest"));
+    CLIENT.get().map_err(|_| "failed".to_string())
+}
+
 /// GitHub logins: letters, digits and single hyphens, at most 39 characters.
 fn valid_user(user: &str) -> bool {
     !user.is_empty() && user.len() <= 39 && user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 /// Opens the user's GitHub profile in the browser; only a valid login, so the page cannot open any other address.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn github_open_profile(user: String) -> Result<(), String> {
     let user = user.trim();
     if !valid_user(user) {
@@ -70,11 +76,7 @@ pub async fn github_contributions(user: String, force: bool, state: State<'_, Gi
             return Ok(data.clone());
         }
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .user_agent("Crest")
-        .build()
-        .map_err(|_| "failed".to_string())?;
+    let client = client()?;
     let mut data = None;
     if let Some(token) = crate::secrets::read("github.token") {
         match from_api(&client, &user, &token).await {
@@ -338,11 +340,7 @@ pub async fn github_overview(user: String, repo: String, force: bool, state: Sta
             return Ok(data.clone());
         }
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .user_agent("Crest")
-        .build()
-        .map_err(|_| "failed".to_string())?;
+    let client = client()?;
     let token = crate::secrets::read("github.token");
     let get = |url: String| {
         let request = client.get(url).header("Accept", "application/vnd.github+json");
