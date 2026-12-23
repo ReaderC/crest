@@ -905,7 +905,7 @@ export function previewLayout(count: number, viewW: number): PreviewLayout {
 /** An app with several windows whose thumbnails all failed lists their titles instead; one window, or only some failing, keep the icon in the box. */
 export const previewFallsBack = (answers: readonly unknown[], count: number): boolean => count > 1 && answers.length > 0 && answers.every((a) => a === null);
 
-/** What a preview card sends its boxes again on: its windows in order and which are minimized, since Rust draws no thumbnail for those. */
+/** What a preview card sends its boxes again on: its windows in order and which are minimized, since one restored may come back at another size. */
 export const previewSet = (windows: readonly Win[]): string => windows.map((w) => `${w.id}${w.minimized ? "m" : ""}`).join();
 
 /**

@@ -19,7 +19,7 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindow, GetWindowDisplayAffinity, GetWindowRect, IsIconic, IsWindowVisible, RegisterClassW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindow, GetWindowDisplayAffinity, GetWindowRect, IsWindowVisible, RegisterClassW,
     SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowPos, GW_HWNDPREV, GW_OWNER, HTTRANSPARENT, HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE,
     SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_DISPLAY_AFFINITY, WINDOW_EX_STYLE, WM_ERASEBKGND,
     WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
@@ -164,9 +164,8 @@ pub fn taskbar_preview(window: WebviewWindow, slots: Vec<Slot>, hidden: bool) ->
         .map(|slot| {
             let slot = slot.as_ref()?;
             let source = HWND(slot.id as _);
-            // A minimized window has no live picture: DWM would compose only its minimized caption. Its iconic bitmap is its own
-            // app's to give the shell (DwmSetIconicThumbnail takes only a window of the calling process), so the page shows the icon.
-            let wanted = inside(slot, view) && tasks::previewable(slot.id, &label, monitor) && !unsafe { IsIconic(source) }.as_bool();
+            // A minimized window too: DWM keeps its last picture at the size it had, or gives its icon when it never drew one (#183).
+            let wanted = inside(slot, view) && tasks::previewable(slot.id, &label, monitor);
             let mut thumb = match (thumbs.remove(&slot.id), wanted) {
                 (Some(t), true) => t,
                 (Some(t), false) => return drop_thumb(t),
