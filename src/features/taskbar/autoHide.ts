@@ -26,6 +26,11 @@ export const BRIEF_HOLD = 800;
 export const ASIDE_DELAY = 80;
 /** How long the pointer rests on an app before its window previews show, ms: Windows' own hover time (SPI_GETMOUSEHOVERTIME) as it ships. */
 export const PREVIEW_DELAY = 400;
+/**
+ * How long a preview card is open before Rust makes its thumbnails, ms: long enough that a card the pointer only passes on its way along
+ * the bar makes none, and at most half the card's fade in, whose rest is left to make them in.
+ */
+export const PREVIEW_MAKE = 80;
 /** The wait before the previews close once the pointer left the button and the card, ms, as the slide's. */
 export const PREVIEW_CLOSE = SLIDE_DELAY;
 

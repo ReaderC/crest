@@ -197,8 +197,10 @@ function answer() {
     if (openOnPress !== "calendar") openNotch("calendar");
     return Promise.resolve();
   };
-  // A minimized window has no thumbnail, as in the app: its box shows the app's icon.
-  taskbar.preview = (slots) => {
+  // A minimized window has no thumbnail, as in the app: its box shows the app's icon. While the card fades in (`hidden`) the app only
+  // makes the thumbnails ready, and here there is nothing to make.
+  taskbar.preview = (slots, hidden) => {
+    if (hidden) return Promise.resolve([]);
     const windows = new Map(barWindows.get().groups.flatMap((g) => g.windows.map((w) => [w.id, { w, app: g.key }] as const)));
     const kept = new Set<number>();
     const answers = slots.map((s) => {

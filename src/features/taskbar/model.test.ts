@@ -52,6 +52,7 @@ import {
   previewFallsBack,
   previewKey,
   previewLayout,
+  previewSend,
   previewSet,
   micWanted,
   statusWanted,
@@ -785,6 +786,20 @@ test("a preview sends its boxes again when a window comes, goes, is minimized or
   assert.notEqual(previewSet([w(1), w(2)]), previewSet([w(1), w(2, true)]));
   assert.notEqual(previewSet([w(1), w(2)]), previewSet([w(1)]));
   assert.notEqual(previewSet([w(1), w(2)]), previewSet([w(2), w(1)]));
+});
+
+test("a preview sends its boxes hidden once it has rested open and shown from the end of its fade", () => {
+  const fading = { key: "a", open: "a", present: true, placed: true, list: false, rested: true, ready: false };
+  assert.equal(previewSend(fading), "hidden");
+  assert.equal(previewSend({ ...fading, ready: true }), "shown");
+  // A card the pointer only passes makes no thumbnails, but a fade that ended shows them however short the rest was.
+  assert.equal(previewSend({ ...fading, rested: false }), null);
+  assert.equal(previewSend({ ...fading, rested: false, ready: true }), "shown");
+  // Not before its boxes are where they will be, nor for a card that lists titles or is on its way out, faded in or not. Nor for one just
+  // closed or replaced and still drawn: its thumbnails are cleared already.
+  for (const ready of [false, true])
+    for (const none of [{ placed: false }, { list: true }, { present: false }, { open: undefined }, { open: "b" }])
+      assert.equal(previewSend({ ...fading, ready, ...none }), null);
 });
 
 test("a jump group's heading is Windows' word, or the app's own", () => {

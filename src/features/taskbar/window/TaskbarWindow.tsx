@@ -1186,6 +1186,7 @@ export function TaskbarWindow() {
               w={preview.w}
               off={gap + height + MENU_GAP}
               by={preview.by}
+              open={card}
               anchor={appButtons.current.get(preview.key) ?? null}
               onPlace={placeCard}
               onEnter={() => window.clearTimeout(cardTimer.current)}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { motion, useIsPresent } from "motion/react";
 import { X } from "../../../ui/iconset";
 import { fade } from "../../../design/motion";
@@ -7,7 +7,8 @@ import { onNativeBlur } from "../../../platform/native";
 import { taskbar } from "../../../platform/services";
 import { MENU_PANEL_CLASS } from "../../../ui/menu";
 import { AppIcon } from "../../launcher/AppIcon";
-import { menuKey, movedOrder, placeMenu, previewDrop, previewFallsBack, previewKey, previewLayout, previewSet, type BarButton } from "../model";
+import { PREVIEW_MAKE } from "../autoHide";
+import { menuKey, movedOrder, placeMenu, previewDrop, previewFallsBack, previewKey, previewLayout, previewSend, previewSet, type BarButton } from "../model";
 import { dragThreshold } from "../panelModel";
 import { pressDragged, startPress } from "./press";
 import { popupAt, popupY } from "../position";
@@ -18,14 +19,16 @@ import { useBarEdge } from "./barEdge";
 const EDGE = 8;
 /** What the arrows step through: the tiles, or the list's rows. */
 const ROWS = "[data-window],[role^=menuitem]";
+/** The card's fade in, a constant so its end is told from an exit's. */
+const FADE_IN = { opacity: 1, transition: fade };
 
 /**
  * The previews of an app's windows over its button, as Windows 11 shows them: per window a tile with its icon, title and a cross
  * above a box where Rust draws the window's live thumbnail (taskbar/preview.rs), in a small window of its own over the page. Nothing
- * HTML draws over a box. The boxes go to Rust once the card has faded in and again each time they move; a box Rust answers null for
- * shows the app's icon instead, and with no thumbnail at all, or too many windows for the room, the card lists the titles. The card
- * clears the thumbnails only when its own tiles turn into the list; TaskbarWindow does when it closes or changes app, so an old card
- * fading out cannot wipe the new one's.
+ * HTML draws over a box. The boxes go to Rust once the card has been open for PREVIEW_MAKE, hidden, so the thumbnails are made while it
+ * fades in and show as the fade ends, and again each time they move; a box Rust answers null for shows the app's icon instead, and with
+ * no thumbnail at all, or too many windows for the room, the card lists the titles. The card clears the thumbnails only when its own
+ * tiles turn into the list; TaskbarWindow does when it closes or changes app, so an old card fading out cannot wipe the new one's.
  */
 export function PreviewCard(props: {
   b: BarButton;
@@ -38,6 +41,8 @@ export function PreviewCard(props: {
   off: number;
   /** Opened by a click, it takes the keyboard as a menu does; by a rest, it leaves it where it is. */
   by: "hover" | "click";
+  /** The card open now, as of the last event: one just closed is still drawn here for a moment, its pictures already cleared. */
+  open: RefObject<{ key: string } | null>;
   /** The app's button: a press there is left to its own click. */
   anchor: Element | null;
   /** Its box each time it places itself, null once it closes: the bar's hit zone takes it in. */
@@ -48,11 +53,12 @@ export function PreviewCard(props: {
   /** A tile's or a row's window kept back by Windows ("refused"), heard after the card has closed: the app's button says so. */
   onRefused: (code: unknown) => void;
 }) {
-  const { b, x, w, off, by, anchor, onPlace, onClose, onRefused } = props;
+  const { b, x, w, off, by, open, anchor, onPlace, onClose, onRefused } = props;
   const edge = useBarEdge();
   const present = useIsPresent();
   const ref = useRef<HTMLDivElement>(null);
-  const [ready, setReady] = useState(false);
+  // Whether the card has faded in: from then on Rust shows its thumbnails.
+  const ready = useRef(false);
   // The windows Rust drew no thumbnail for, by id; and whether none showed at all, which lists the titles for this card.
   const [failed, setFailed] = useState<ReadonlySet<number>>(new Set());
   const [fellBack, setFellBack] = useState(false);
@@ -60,6 +66,10 @@ export function PreviewCard(props: {
   const list = layout.kind === "list" || fellBack;
   // The last call's number: an answer to an older one is dropped.
   const sent = useRef(0);
+  // Whether the observer below has placed the card: before that its boxes are not where they will be.
+  const placed = useRef(false);
+  // Whether the card has been open for PREVIEW_MAKE: the pointer rests here, so its thumbnails are worth making.
+  const rested = useRef(false);
   // A tile dragged sideways: its index and where its window would go (null: nowhere new), with the line's place in the card.
   const [drag, setDrag] = useState<{ from: number; at: number | null; line: number } | null>(null);
   const dropAt = (from: number, x: number, y: number) => {
@@ -76,22 +86,24 @@ export function PreviewCard(props: {
 
   const send = useCallback(() => {
     const el = ref.current;
-    if (!el || !present || !ready || list) return;
+    const how = previewSend({ key: b.key, open: open.current?.key, present, placed: placed.current, list, rested: rested.current, ready: ready.current });
+    if (!el || !how) return;
     const slots = [...el.querySelectorAll<HTMLElement>("[data-slot]")].map((box) => {
       const r = box.getBoundingClientRect();
       return { id: Number(box.dataset.slot), x: r.x, y: r.y, w: r.width, h: r.height };
     });
     const call = ++sent.current;
-    taskbar.preview(slots).then(
+    taskbar.preview(slots, how === "hidden").then(
       (answers) => {
-        if (call !== sent.current) return;
+        // A missing picture's icon, or the list when none came, waits for the call that shows the others.
+        if (how === "hidden" || call !== sent.current) return;
         if (previewFallsBack(answers, b.windows.length)) return setFellBack(true);
         setFailed(new Set(slots.filter((_, i) => !answers[i]).map((s) => s.id)));
       },
       () => {},
     );
-  }, [present, ready, list, b.windows.length]);
-  // Read through a ref by the observer: a new `send` (a window closed, the fade done) must not re-run the effect below, whose
+  }, [present, open, list, b.key, b.windows.length]);
+  // Read through a ref by the observer: a new `send` (a window closed) must not re-run the effect below, whose
   // cleanup drops the card from the hit zone for a moment, and a poll in that gap would close the card under the pointer.
   const sendNow = useRef(send);
   useLayoutEffect(() => {
@@ -107,16 +119,24 @@ export function PreviewCard(props: {
       const left = placeMenu(x, w, width, window.innerWidth);
       el.style.left = `${left}px`;
       onPlace({ x: left, y: popupY(edge, off, height, window.innerHeight), w: width, h: height });
+      placed.current = true;
       sendNow.current();
     });
     observer.observe(el);
+    const make = window.setTimeout(() => {
+      rested.current = true;
+      // Faded in already, when the page was held up or the card moved while open: its boxes went out then.
+      if (!ready.current) sendNow.current();
+    }, PREVIEW_MAKE);
     return () => {
+      window.clearTimeout(make);
+      rested.current = false;
       observer.disconnect();
       onPlace(null);
     };
   }, [present, x, w, off, edge, onPlace]);
-  // A window coming, going, minimized or restored, or the card ready: the whole set again.
-  // shortcut: a source window resized or moved while the card is open keeps its old crop until the card opens again; upgrade with a
+  // A window coming, going, minimized or restored: the whole set again.
+  // shortcut: a source window resized or moved while its picture shows keeps its old crop until the card opens again; upgrade with a
   // location-change hook on the shown sources only (EVENT_OBJECT_LOCATIONCHANGE fires on every move of every window).
   const set = previewSet(b.windows);
   useLayoutEffect(send, [send, set]);
@@ -171,9 +191,15 @@ export function PreviewCard(props: {
       inert={!present}
       style={{ ...popupAt(edge, off), maxHeight: window.innerHeight - off - EDGE, pointerEvents: present ? undefined : "none" }}
       initial={{ opacity: 0 }}
-      animate={{ opacity: 1, transition: fade }}
+      animate={FADE_IN}
       exit={{ opacity: 0, transition: fade }}
-      onAnimationComplete={() => present && setReady(true)}
+      // Every fade starts with the pictures hidden, also that of a card brought back on its way out, and only the fade in ends with them shown.
+      onAnimationStart={() => void (ready.current = false)}
+      onAnimationComplete={(done) => {
+        if (done !== FADE_IN) return;
+        ready.current = true;
+        send();
+      }}
       onPointerEnter={props.onEnter}
       onPointerLeave={props.onLeave}
     >

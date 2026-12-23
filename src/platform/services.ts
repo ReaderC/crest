@@ -1575,10 +1575,10 @@ export const taskbar = {
   reveal: (id: number): Promise<void> => (isNative ? invoke("taskbar_reveal", { id }) : Promise.resolve()),
   /** The notch, once per start: Rust forgets its own pins that are not in `ids`. */
   keepPins: (ids: string[]): Promise<void> => (isNative ? invoke("taskbar_own_pins_keep", { ids }) : Promise.resolve()),
-  /** The preview card's live thumbnails in its slots (CSS px of this page), each call the whole set: `[]` takes them all away. Each answer is where that thumbnail shows, or null where none does (in the browser, always). */
   /** The bar's app buttons for the window animation (src-tauri genie/buttons.rs), the whole set each time. The bar only. */
   buttons: (boxes: ButtonBox[]): Promise<void> => (isNative ? invoke("taskbar_buttons", { boxes }) : Promise.resolve()),
-  preview: (slots: { id: number; x: number; y: number; w: number; h: number }[]): Promise<({ x: number; y: number; w: number; h: number } | null)[]> => (isNative ? invoke("taskbar_preview", { slots }) : Promise.resolve(slots.map(() => null))),
+  /** The preview card's live thumbnails in its slots (CSS px of this page), each call the whole set: `[]` takes them all away. Each answer is where that thumbnail shows, or null where none does (in the browser, always). `hidden` makes them ready without showing them, while the card fades in. */
+  preview: (slots: { id: number; x: number; y: number; w: number; h: number }[], hidden = false): Promise<({ x: number; y: number; w: number; h: number } | null)[]> => (isNative ? invoke("taskbar_preview", { slots, hidden }) : Promise.resolve(slots.map(() => null))),
   /** The bar's Windows keys wanted or not (keysWanted), `start` for the saved state Crest starts with; Rust writes Explorer's value, restarts Explorer when needed (never at a start) and answers the status. The notch only. */
   keys: (on: boolean, start: boolean): Promise<KeysStatus> => (isNative ? invoke<KeysStatus>("taskbar_keys", { on, start }) : Promise.resolve("off")),
   /** Where the keys stand: "busy" while Explorer restarts. The settings only. */

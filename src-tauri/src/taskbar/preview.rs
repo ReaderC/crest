@@ -54,16 +54,30 @@ const POPUP_EX: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_LAYERED.0 | WS_EX_TRANSP
 const CLASS: PCWSTR = w!("CrestPreview");
 static REGISTER: Once = Once::new();
 
-/// One thumbnail: its popup and DWM's handle.
+/// One thumbnail: its popup, DWM's handle and, while its card fades in, its placement waiting to show.
 struct Thumb {
     hwnd: isize,
     thumb: isize,
+    staged: Option<Staged>,
+}
+
+/// What a thumbnail is composed for: its slot, the bar's client origin, the scale and the rect of the window it shows.
+type At = (Slot, PhysicalPosition<i32>, f64, RECT);
+/// Where a popup lies on the screen, physical px: x, y, width, height.
+type Bounds = (i32, i32, i32, i32);
+
+/// A thumbnail composed but not shown yet: what it was composed for, where its popup lies and the answer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Staged {
+    at: At,
+    bounds: Bounds,
+    shown: Shown,
 }
 
 thread_local! {
-    /// The thumbnails each bar shows, by its label, by window. Main thread only, and never borrowed across a Win32 call: creating,
-    /// moving and destroying a window dispatch messages on this thread, which can reach a handler that calls `clear`. Each user
-    /// takes its label's map out in one borrow and puts it back in another.
+    /// The thumbnails each bar shows, or has ready while its card fades in, by its label, by window. Main thread only, and never
+    /// borrowed across a Win32 call: creating, moving and destroying a window dispatch messages on this thread, which can reach a
+    /// handler that calls `clear`. Each user takes its label's map out in one borrow and puts it back in another.
     static SHOWN: RefCell<HashMap<String, HashMap<isize, Thumb>>> = RefCell::default();
 }
 
@@ -119,9 +133,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
 
 /// Draws the calling bar's card's thumbnails in `slots` and answers, per slot in order, where each shows, or null where none
 /// does. Each call is the whole set: `[]` takes them all away. Only a listed window, of the process it was listed with, on this
-/// bar's monitor, in a box inside this bar's window, while it shows. Sync: on the main thread, where the popups live.
+/// bar's monitor, in a box inside this bar's window, while it shows. `hidden`, while the card fades in, makes the popups and composes
+/// the thumbnails without showing them, so the call after the fade only shows them. Sync: on the main thread, where the popups live.
 #[tauri::command]
-pub fn taskbar_preview(window: WebviewWindow, slots: Vec<Slot>) -> Result<Vec<Option<Shown>>, String> {
+pub fn taskbar_preview(window: WebviewWindow, slots: Vec<Slot>, hidden: bool) -> Result<Vec<Option<Shown>>, String> {
     bar::from_bar(&window)?;
     let label = window.label().to_owned();
     let slots = sanitize(slots);
@@ -152,13 +167,13 @@ pub fn taskbar_preview(window: WebviewWindow, slots: Vec<Slot>) -> Result<Vec<Op
             // A minimized window has no live picture: DWM would compose only its minimized caption. Its iconic bitmap is its own
             // app's to give the shell (DwmSetIconicThumbnail takes only a window of the calling process), so the page shows the icon.
             let wanted = inside(slot, view) && tasks::previewable(slot.id, &label, monitor) && !unsafe { IsIconic(source) }.as_bool();
-            let thumb = match (thumbs.remove(&slot.id), wanted) {
+            let mut thumb = match (thumbs.remove(&slot.id), wanted) {
                 (Some(t), true) => t,
                 (Some(t), false) => return drop_thumb(t),
                 (None, true) => make(owner, source)?,
                 (None, false) => return None,
             };
-            match place(&thumb, owner, source, slot, origin, scale) {
+            match place(&mut thumb, owner, source, slot, origin, scale, hidden) {
                 Some(shown) => {
                     thumbs.insert(slot.id, thumb);
                     Some(shown)
@@ -200,7 +215,7 @@ fn make(owner: HWND, source: HWND) -> Option<Thumb> {
                 DwmRegisterThumbnail(hwnd, source)
             });
         match thumb {
-            Ok(thumb) => Some(Thumb { hwnd: hwnd.0 as isize, thumb }),
+            Ok(thumb) => Some(Thumb { hwnd: hwnd.0 as isize, thumb, staged: None }),
             Err(_) => {
                 let _ = DestroyWindow(hwnd);
                 None
@@ -209,10 +224,32 @@ fn make(owner: HWND, source: HWND) -> Option<Thumb> {
     }
 }
 
-/// Moves a thumbnail's popup onto its slot (`origin`: the bar's client area on the screen, physical px) right above the bar
-/// (`owner`) and composes the source in it, answering where it shows in CSS px; None on any failure or when the source measures nothing.
-fn place(t: &Thumb, owner: HWND, source: HWND, slot: &Slot, origin: PhysicalPosition<i32>, scale: f64) -> Option<Shown> {
-    let (frame, size) = visible_frame(source, t.thumb)?;
+/// Composes the source in a thumbnail fitted to its slot (`origin`: the bar's client area on the screen, physical px) and puts its
+/// popup there right above the bar (`owner`), shown unless `hidden`, answering where it shows in CSS px; None on any failure or when
+/// the source measures nothing.
+fn place(t: &mut Thumb, owner: HWND, source: HWND, slot: &Slot, origin: PhysicalPosition<i32>, scale: f64, hidden: bool) -> Option<Shown> {
+    let (hwnd, thumb) = (t.hwnd, t.thumb);
+    // Tells a window resized since the hidden call, to compose it again. Measuring its frame would wait on DWM, busy with the popup just shown.
+    let mut rect = RECT::default();
+    let _ = unsafe { GetWindowRect(source, &mut rect) };
+    stage(&mut t.staged, (*slot, origin, scale, rect), hidden, || compose(thumb, source, slot, origin, scale), |bounds, show| put(hwnd, owner, bounds, show))
+}
+
+/// The steps of `place`: `compose`, unless a hidden call already did for the very same `at`, then `put` the popup there, shown or not.
+/// Only a hidden call's placement is kept: once shown, a thumbnail sent again is composed again.
+fn stage(staged: &mut Option<Staged>, at: At, hidden: bool, compose: impl FnOnce() -> Option<(Bounds, Shown)>, put: impl FnOnce(Bounds, bool) -> Option<()>) -> Option<Shown> {
+    let now = match staged.take().filter(|s| s.at == at) {
+        Some(s) => s,
+        None => compose().map(|(bounds, shown)| Staged { at, bounds, shown })?,
+    };
+    put(now.bounds, !hidden)?;
+    *staged = hidden.then_some(now);
+    Some(now.shown)
+}
+
+/// Composes the source in its thumbnail, fitted to its slot: where its popup goes and the answer.
+fn compose(thumb: isize, source: HWND, slot: &Slot, origin: PhysicalPosition<i32>, scale: f64) -> Option<(Bounds, Shown)> {
+    let (frame, size) = visible_frame(source, thumb)?;
     let px = |v: f64| (v * scale).round() as i32;
     let (x, y, w, h) = fit((origin.x + px(slot.x), origin.y + px(slot.y), px(slot.w), px(slot.h)), size)?;
     let props = DWM_THUMBNAIL_PROPERTIES {
@@ -223,18 +260,23 @@ fn place(t: &Thumb, owner: HWND, source: HWND, slot: &Slot, origin: PhysicalPosi
         fSourceClientAreaOnly: false.into(),
         ..Default::default()
     };
+    // The thumbnail first, then the popup shows: never an empty popup for a frame.
+    unsafe { DwmUpdateThumbnailProperties(thumb, &props) }.ok()?;
+    let shown = Shown { x: (x - origin.x) as f64 / scale, y: (y - origin.y) as f64 / scale, w: w as f64 / scale, h: h as f64 / scale };
+    Some(((x, y, w, h), shown))
+}
+
+/// Moves and sizes a popup right above the bar (`owner`), and shows it if `show`.
+fn put(hwnd: isize, owner: HWND, (x, y, w, h): Bounds, show: bool) -> Option<()> {
     unsafe {
-        // The thumbnail first, then the popup shows: never an empty popup for a frame.
-        DwmUpdateThumbnailProperties(t.thumb, &props).ok()?;
         // Created topmost, the popup would sit at the top of the topmost band, over a window that covers the card.
         let above = GetWindow(owner, GW_HWNDPREV).ok().map(|h| h.0 as isize);
-        let (after, keep) = match insert_after(above, t.hwnd) {
+        let (after, keep) = match insert_after(above, hwnd) {
             Some(h) => (Some(HWND(h as _)), SWP_NOACTIVATE),
             None => (None, SWP_NOACTIVATE | SWP_NOZORDER),
         };
-        SetWindowPos(HWND(t.hwnd as _), after, x, y, w, h, keep | SWP_SHOWWINDOW).ok()?;
+        SetWindowPos(HWND(hwnd as _), after, x, y, w, h, if show { keep | SWP_SHOWWINDOW } else { keep }).ok()
     }
-    Some(Shown { x: (x - origin.x) as f64 / scale, y: (y - origin.y) as f64 / scale, w: w as f64 / scale, h: h as f64 / scale })
 }
 
 /// The source's visible frame, relative to its window rect, and its size: without the invisible resize borders of Windows 10
@@ -278,7 +320,7 @@ pub(crate) fn clear(label: &str) {
     }
 }
 
-/// Syncs display affinity of any currently visible preview popups with their owner bar window (#221).
+/// Syncs display affinity of any preview popups, shown or not yet, with their owner bar window (#221).
 /// Main thread only, where the popups live.
 pub(crate) fn sync_affinity() {
     let hwnds: Vec<isize> = SHOWN.with_borrow(|m| m.values().flat_map(|t| t.values().map(|x| x.hwnd)).collect());
@@ -358,6 +400,56 @@ mod tests {
         assert_eq!(insert_after(None, 7), Some(HWND_TOPMOST.0 as isize));
         // Already the window just above the bar: left where it is.
         assert_eq!(insert_after(Some(7), 7), None);
+    }
+
+    #[test]
+    fn a_thumbnail_is_composed_hidden_while_its_card_fades_in_and_only_shown_at_the_end() {
+        let slot = Slot { id: 1, x: 10.0, y: 20.0, w: 192.0, h: 120.0 };
+        let (origin, shown) = (PhysicalPosition::new(0, 1000), Shown { x: 10.0, y: 20.0, w: 192.0, h: 120.0 });
+        let rect = RECT { left: 100, top: 100, right: 1380, bottom: 900 };
+        let at = (slot, origin, 1.5, rect);
+        let steps = RefCell::new(Vec::new());
+        let mut staged = None;
+        let mut call = |at: At, hidden| {
+            let answer = stage(
+                &mut staged,
+                at,
+                hidden,
+                || {
+                    steps.borrow_mut().push("compose");
+                    Some(((15, 1030, 288, 180), shown))
+                },
+                |bounds, show| {
+                    assert_eq!(bounds, (15, 1030, 288, 180));
+                    steps.borrow_mut().push(if show { "show" } else { "place" });
+                    Some(())
+                },
+            );
+            assert_eq!(answer, Some(shown));
+            steps.take()
+        };
+        assert_eq!(call(at, true), ["compose", "place"]);
+        // The same boxes again during the fade, then its end: nothing composed twice.
+        assert_eq!(call(at, true), ["place"]);
+        assert_eq!(call(at, false), ["show"]);
+        // Sent again while it shows, as when a window of the app closes: composed again.
+        assert_eq!(call(at, false), ["compose", "show"]);
+        // The slot moved, the bar moved, its scale changed or the window was resized during the fade: composed again as they are now.
+        let resized = RECT { right: 2020, bottom: 1140, ..rect };
+        for moved in [(Slot { x: 12.0, ..slot }, origin, 1.5, rect), (slot, PhysicalPosition::new(0, 900), 1.5, rect), (slot, origin, 2.0, rect), (slot, origin, 1.5, resized)] {
+            assert_eq!(call(at, true), ["compose", "place"]);
+            assert_eq!(call(moved, false), ["compose", "show"]);
+        }
+    }
+
+    #[test]
+    fn a_thumbnail_that_cannot_be_composed_or_placed_answers_none_and_keeps_nothing() {
+        let shown = Shown { x: 0.0, y: 0.0, w: 192.0, h: 120.0 };
+        let at = (Slot { id: 1, x: 0.0, y: 0.0, w: 192.0, h: 120.0 }, PhysicalPosition::new(0, 0), 1.0, RECT::default());
+        let mut staged = None;
+        assert_eq!(stage(&mut staged, at, true, || None, |_, _| unreachable!()), None);
+        assert_eq!(stage(&mut staged, at, true, || Some(((0, 0, 192, 120), shown)), |_, _| None), None);
+        assert_eq!(staged, None);
     }
 
     #[test]
