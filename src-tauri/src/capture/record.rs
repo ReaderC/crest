@@ -546,6 +546,12 @@ unsafe fn open_sink(path: &Path, (w, h): (u32, u32), fps: u32, audio: bool, mana
             attrs.SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, m)?;
         }
         let sink = MFCreateSinkWriterFromURL(&HSTRING::from(path), None, &attrs)?;
+        // A key frame every two seconds: left to itself an encoder may write none while the screen moves, and a player that skips
+        // ahead then stays frozen (#256).
+        let mut encoder = None;
+        MFCreateAttributes(&mut encoder, 1)?;
+        let encoder = out(encoder)?;
+        encoder.SetUINT32(&CODECAPI_AVEncMPVGOPSize, fps * 2)?;
 
         let out = MFCreateMediaType()?;
         out.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
@@ -566,7 +572,8 @@ unsafe fn open_sink(path: &Path, (w, h): (u32, u32), fps: u32, audio: bool, mana
         input.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1))?;
         // Positive stride = rows top to bottom (RGB defaults to bottom-up).
         input.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4)?;
-        sink.SetInputMediaType(video, &input, None)?;
+        // One that refuses the interval still records.
+        sink.SetInputMediaType(video, &input, &encoder).or_else(|_| sink.SetInputMediaType(video, &input, None))?;
 
         let audio = if audio { Some(add_audio_stream(&sink)?) } else { None };
         sink.BeginWriting()?;
