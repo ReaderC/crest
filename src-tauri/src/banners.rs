@@ -220,7 +220,7 @@ fn scan(base: &str, prefix: &str, depth: u32, mark: PCWSTR, out: &mut Vec<String
 /// the same window for real banners, which grow it and get their clicks back on the next pass.
 mod empty_banner {
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-    use std::sync::Once;
+    use std::sync::Mutex;
     use std::thread;
     use std::time::Duration;
 
@@ -233,6 +233,8 @@ mod empty_banner {
     };
 
     static HIDING: AtomicBool = AtomicBool::new(false);
+    /// Whether the loop runs. `watch` changes HIDING under this lock too, so a switch on never counts on a loop that is ending.
+    pub(super) static RUNNING: Mutex<bool> = Mutex::new(false);
     /// The banner window once found; it lives as long as the shell does.
     static WINDOW: AtomicIsize = AtomicIsize::new(0);
     /// Both bits: transparent alone still takes the pointer.
@@ -242,15 +244,23 @@ mod empty_banner {
     /// Narrower is another shell window (Windows Shell Experience Host is 1 x 1); the banner window is 396 wide.
     const WIDTH_MIN: i32 = 200;
 
+    /// The loop runs while banners are hidden, and ends with the pass that gives the window its own style back.
     pub fn watch(hide: bool) {
-        static STARTED: Once = Once::new();
+        let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
         HIDING.store(hide, Ordering::Relaxed);
-        if hide {
-            STARTED.call_once(|| {
-                thread::spawn(|| loop {
-                    thread::sleep(Duration::from_millis(250));
-                    pass(HIDING.load(Ordering::Relaxed));
-                });
+        if hide && !std::mem::replace(&mut *running, true) {
+            thread::spawn(|| loop {
+                thread::sleep(Duration::from_millis(250));
+                let on = HIDING.load(Ordering::Relaxed);
+                pass(on);
+                if !on {
+                    let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+                    // Unless they were hidden again during that pass.
+                    if !HIDING.load(Ordering::Relaxed) {
+                        *running = false;
+                        return;
+                    }
+                }
             });
         }
     }
@@ -319,6 +329,23 @@ mod tests {
         assert!(plain("{6D809377-6AF0-444B-8957-A3773F02200E}\\App\\app.exe"));
         assert!(plain("C:/ProgramData/ASUS/AsusSurvey/AsusSurvey.exe"));
         assert!(!plain("") && !plain("\\Root") && !plain("a\\\\b") && !plain("a\\"));
+    }
+
+    /// Switched off before the loop's first look, so the test never touches the shell's window.
+    #[test]
+    fn the_banner_windows_loop_ends_when_banners_show_again_and_starts_again() {
+        use super::empty_banner::{watch, RUNNING};
+        use std::time::{Duration, Instant};
+        for _ in 0..2 {
+            watch(true);
+            assert!(*RUNNING.lock().unwrap());
+            watch(false);
+            let start = Instant::now();
+            while *RUNNING.lock().unwrap() {
+                assert!(start.elapsed() < Duration::from_secs(10), "still running");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
     }
 
     /// A registry key of its own for a test, removed with it (also when an assert fails).

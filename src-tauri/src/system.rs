@@ -23,7 +23,7 @@ pub(crate) use hw::{bar_drives, BarDrive};
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -38,7 +38,6 @@ use windows::Win32::System::Performance::{
     PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW, PDH_FMT_COUNTERVALUE_ITEM_W,
     PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY,
 };
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 use windows::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
 use windows::Win32::System::SystemInformation::GetSystemCpuSetInformation;
 
@@ -94,6 +93,31 @@ struct Ping {
     ms: AtomicU64,
     /// Last poll; decides whether the thread pings.
     wanted_at: Mutex<Instant>,
+    /// The thread, parked while nobody wants a ping.
+    thread: OnceLock<thread::Thread>,
+}
+
+impl Ping {
+    fn new() -> Ping {
+        Ping { ms: AtomicU64::new(NO_PING), wanted_at: Mutex::new(Instant::now() - PING_IDLE), thread: OnceLock::new() }
+    }
+
+    /// Someone shows the ping: the thread pings for `PING_IDLE` more.
+    fn want(&self) {
+        *self.wanted_at.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        if let Some(thread) = self.thread.get() {
+            thread.unpark();
+        }
+    }
+
+    /// On the ping's thread: returns once a ping is wanted.
+    fn wait(&self) {
+        // Before the first look, so a `want` right after that look finds it.
+        self.thread.get_or_init(thread::current);
+        while self.wanted_at.lock().unwrap_or_else(|e| e.into_inner()).elapsed() > PING_IDLE {
+            thread::park();
+        }
+    }
 }
 
 struct Adapter {
@@ -108,7 +132,7 @@ unsafe impl Send for Probe {}
 
 impl Default for SystemState {
     fn default() -> Self {
-        let ping = Arc::new(Ping { ms: AtomicU64::new(NO_PING), wanted_at: Mutex::new(Instant::now() - PING_IDLE) });
+        let ping = Arc::new(Ping::new());
         spawn_ping(ping.clone());
         let (adapters, skipped) = adapters();
         let probe = Arc::new(Mutex::new(Probe {
@@ -260,7 +284,7 @@ pub async fn system_stats(full: bool, with_gpu: Option<bool>, want: Option<Want>
         p.sys.refresh_cpu_list(sysinfo::CpuRefreshKind::nothing());
     }
     if full {
-        *p.ping.wanted_at.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        p.ping.want();
     }
     if want.processes {
         p.full_at = Instant::now();
@@ -340,11 +364,8 @@ pub async fn system_stats(full: bool, with_gpu: Option<bool>, want: Option<Want>
 /// The program's icon as a PNG data URL, for the process list (the page caches it per path).
 #[tauri::command]
 pub async fn system_icon(path: String) -> Result<Option<String>, String> {
-    // The shell's icon lookup wants COM on this thread, as in mixer.rs.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    }
-    Ok(crate::mixer::icon_png(&path))
+    // The shell's icon lookup can take long and wants COM: on a thread of its own, as launcher_icons does, never on an async worker.
+    tauri::async_runtime::spawn_blocking(move || crate::launcher::on_sta(move || crate::mixer::icon_png(&path)).flatten()).await.map_err(|e| e.to_string())
 }
 
 /// A program in System32 by its full path: a bare name is looked up next to crest.exe first, whose folder may be one
@@ -744,10 +765,7 @@ fn spawn_ping(ping: Arc<Ping>) {
         let payload = [0u8; 32];
         let mut reply = vec![0u8; std::mem::size_of::<ICMP_ECHO_REPLY>() + payload.len() + 8];
         loop {
-            if ping.wanted_at.lock().unwrap().elapsed() > PING_IDLE {
-                thread::sleep(Duration::from_millis(500));
-                continue;
-            }
+            ping.wait();
             let n = unsafe {
                 IcmpSendEcho(handle, PING_TARGET, payload.as_ptr().cast(), payload.len() as u16, None, reply.as_mut_ptr().cast(), reply.len() as u32, 1000)
             };
@@ -770,6 +788,36 @@ fn spawn_ping(ping: Arc<Ping>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ping_thread_rests_until_a_ping_is_wanted() {
+        let woken_in = || {
+            let ping = Arc::new(Ping::new());
+            let (tx, rx) = std::sync::mpsc::channel();
+            let waiting = ping.clone();
+            thread::spawn(move || {
+                waiting.wait();
+                tx.send(())
+            });
+            assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "nobody wants one");
+            let asked = Instant::now();
+            ping.want();
+            assert!(rx.recv_timeout(Duration::from_secs(10)).is_ok());
+            asked.elapsed()
+        };
+        // Woken, where a thread that looks twice a second takes 300 ms; more than one try, as a busy PC can be late too.
+        assert!((0..3).any(|_| woken_in() < Duration::from_millis(150)));
+    }
+
+    /// As the process list asks for its icons. Without the lookup that goes ahead (mixer.rs `icon_png`) most come back empty, in a
+    /// process that has asked the shell for none yet, as when this test runs alone.
+    #[test]
+    fn icons_asked_for_at_once_all_come() {
+        let exe = std::env::var("ComSpec").unwrap();
+        let asked: Vec<_> = (0..8).map(|_| tauri::async_runtime::spawn(system_icon(exe.clone()))).collect();
+        let icons = asked.into_iter().filter_map(|icon| tauri::async_runtime::block_on(icon).unwrap().unwrap());
+        assert_eq!(icons.count(), 8);
+    }
 
     #[test]
     fn engines_sum_per_engine_and_take_the_busiest_kind() {

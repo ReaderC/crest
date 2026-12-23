@@ -76,7 +76,7 @@ pub(crate) fn wake() {
 
 #[derive(Default)]
 pub struct DisplayState {
-    config: Mutex<Config>,
+    pub(crate) config: Mutex<Config>,
     /// Hidden with the hide hotkey.
     user_hidden: AtomicBool,
     /// The rules call for hiding right now.
@@ -918,6 +918,8 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
         let (mut front, mut behind) = (Known::default(), Known::default());
         // What each other monitor's window was last known as: its frontmost window and the one behind it.
         let mut aside: std::collections::HashMap<isize, (Known, Known)> = Default::default();
+        // The config's rules as of the last pass, copied again only when they differ.
+        let mut rules = Rules::default();
         let _ = POLLER.set(thread::current());
         loop {
             // POLL, or less when `wake` comes first.
@@ -927,9 +929,12 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 continue;
             }
             let state = app.state::<DisplayState>();
-            let (rules, gaming, mirrors, same_behavior) = {
+            let (gaming, mirrors, same_behavior) = {
                 let c = state.config.lock().unwrap();
-                (c.rules.clone(), c.gaming, c.mode == "all", c.monitor_behavior == "same")
+                if rules != c.rules {
+                    rules = c.rules.clone();
+                }
+                (c.gaming, c.mode == "all", c.monitor_behavior == "same")
             };
             let foreground = unsafe { GetForegroundWindow() };
             ruled = ruled_front(foreground, own, crate::taskbar::screens::is_bar(foreground.0 as isize), ruled);
@@ -990,7 +995,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             }
             // The floating timer hides like the notch while a window on its own monitor calls for the line or hiding. A timer just
             // opened is left in sight until another window comes to front (`timer_opened`).
-            let timer = app.get_webview_window("timer").and_then(|t| t.hwnd().ok());
+            let timer = crate::timer_window::hwnd();
             let grace = state.timer_grace.load(Ordering::Relaxed);
             if grace != 0 && (timer.is_none() || grace != foreground.0 as isize) {
                 state.timer_grace.store(0, Ordering::Relaxed);

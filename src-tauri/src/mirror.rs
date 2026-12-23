@@ -31,9 +31,10 @@ use windows::Win32::Devices::Display::{
     DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QueryDisplayConfig, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, DISPLAYCONFIG_MODE_INFO,
     DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_TARGET_DEVICE_NAME, QDC_ONLY_ACTIVE_PATHS,
 };
-use windows::Win32::Foundation::{ERROR_SUCCESS, POINT};
+use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONEAREST};
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowRect};
 
 use crate::display::{self, DisplayState, Spot};
 use crate::hit_test::HitRect;
@@ -73,6 +74,8 @@ pub struct MirrorState {
     /// What the frontend was last told, for its start.
     cursor: Mutex<Option<String>>,
     wake: Mutex<Option<Sender<()>>>,
+    /// The mirror windows' handles in their order, for `monitors`.
+    hwnds: Mutex<Vec<isize>>,
 }
 
 #[tauri::command]
@@ -105,11 +108,12 @@ pub fn wake(app: &AppHandle) {
     }
 }
 
-/// The monitor (HMONITOR) of every mirror window, shown or not.
+/// The monitor (HMONITOR) of every mirror window, shown or not. The display poll asks on every pass: from the kept handles, as
+/// Tauri's `hwnd()` would wait for the main thread each time.
 pub fn monitors(app: &AppHandle) -> Vec<isize> {
-    let windows = app.webview_windows();
-    let hwnds = windows.iter().filter(|(label, _)| label.starts_with("mirror-")).filter_map(|(_, w)| w.hwnd().ok());
-    hwnds.map(|h| unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }.0 as isize).collect()
+    let state = app.state::<MirrorState>();
+    let hwnds = state.hwnds.lock().unwrap();
+    hwnds.iter().map(|&h| unsafe { MonitorFromWindow(HWND(h as _), MONITOR_DEFAULTTONEAREST) }.0 as isize).collect()
 }
 
 /// "Raise now" and a change of Behind: the shown mirrors go back on top of the topmost windows, or under every window (display.rs `stack`).
@@ -130,6 +134,8 @@ pub fn spawn(app: AppHandle) {
 /// A mirror window and what was last done to it.
 struct Mirror {
     window: WebviewWindow,
+    /// Taken as the window is made: the ticks never ask the main thread for it (`over_spot`).
+    hwnd: isize,
     monitor: String,
     shown: bool,
     zoom: f64,
@@ -139,7 +145,7 @@ fn run(app: AppHandle, rx: Receiver<()>) {
     let mut mirrors: Vec<Mirror> = Vec::new();
     let mut dwell = Dwell::default();
     let mut over: Option<String> = None;
-    let mut screens = String::new();
+    let mut screens = Vec::new();
     let mut checked = Instant::now();
     let mut foreground = 0isize;
     let mut dirty = false;
@@ -147,7 +153,7 @@ fn run(app: AppHandle, rx: Receiver<()>) {
     let mut known = screens_now();
     let mut settle: Option<Instant> = None;
     loop {
-        let mode = app.state::<DisplayState>().config().mode;
+        let mode = app.state::<DisplayState>().config.lock().unwrap().mode.clone();
         let active = mode == "follow" || mode == "all";
         match rx.recv_timeout(if active { TICK } else { IDLE }) {
             Ok(()) => dirty = true,
@@ -162,7 +168,8 @@ fn run(app: AppHandle, rx: Receiver<()>) {
 
         if checked.elapsed() >= IDLE || screens.is_empty() {
             checked = Instant::now();
-            let now = signature(&app);
+            // Read on this thread, once a second for the whole session: Tauri's list would wait for the main thread each time.
+            let now = crate::notch_strip::monitors();
             // No monitor at all is Windows not answering, not every monitor gone: it changes nothing, and the next reading is
             // compared with the last good one.
             if !screens.is_empty() && !now.is_empty() && now != screens {
@@ -206,8 +213,8 @@ fn run(app: AppHandle, rx: Receiver<()>) {
             "follow" => cursor().and_then(|(name, _)| dwell.step(Some(name), Instant::now())).map(Some),
             "all" => {
                 let rect = *app.state::<MirrorState>().rect.lock().unwrap();
-                let zoom = app.state::<DisplayState>().config().zoom;
-                let now = cursor().and_then(|(_, at)| mirrors.iter().find(|m| m.shown && over_spot(&m.window, at, &rect, zoom)).map(|m| m.monitor.clone()));
+                let zoom = app.state::<DisplayState>().config.lock().unwrap().zoom;
+                let now = cursor().and_then(|(_, at)| mirrors.iter().find(|m| m.shown && over_spot(m.hwnd, at, &rect, zoom)).map(|m| m.monitor.clone()));
                 (now != over).then(|| {
                     over = now.clone();
                     now
@@ -238,6 +245,7 @@ fn sync(app: &AppHandle, mirrors: &mut Vec<Mirror>) {
     let spots: Vec<Spot> = if config.mode == "all" { mirrored(&config.spots, config.monitor.as_deref(), primary.as_deref(), &present) } else { Vec::new() };
     while mirrors.len() > spots.len() {
         if let Some(m) = mirrors.pop() {
+            app.state::<MirrorState>().hwnds.lock().unwrap().pop();
             let _ = m.window.destroy();
         }
     }
@@ -246,7 +254,11 @@ fn sync(app: &AppHandle, mirrors: &mut Vec<Mirror>) {
     for (i, spot) in spots.iter().enumerate() {
         if i == mirrors.len() {
             match create(app, &format!("{TEMPLATE}-{i}")) {
-                Ok(window) => mirrors.push(Mirror { window, monitor: String::new(), shown: false, zoom: 1.0 }),
+                Ok(window) => {
+                    let hwnd = window.hwnd().map_or(0, |h| h.0 as isize);
+                    app.state::<MirrorState>().hwnds.lock().unwrap().push(hwnd);
+                    mirrors.push(Mirror { window, hwnd, monitor: String::new(), shown: false, zoom: 1.0 });
+                }
                 Err(e) => {
                     eprintln!("mirror window: {e}");
                     return;
@@ -260,6 +272,7 @@ fn sync(app: &AppHandle, mirrors: &mut Vec<Mirror>) {
         }
         m.monitor = spot.monitor.clone();
         let _ = display::put(&m.window, Some(&spot.monitor), &config, spot.line, spot.y);
+        // Not the kept handle: `hwnd()` waits for the main thread, and so for the move `put` has just asked it for.
         let on = m.window.hwnd().map(|h| unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }.0 as isize).unwrap_or(0);
         let show = !hidden && !blocked.contains(&on);
         if show != m.shown {
@@ -297,10 +310,16 @@ fn mirrored(spots: &[Spot], placed: Option<&str>, primary: Option<&str>, present
     spots.iter().filter(|s| Some(s.monitor.as_str()) != placed && present.contains(&s.monitor)).cloned().collect()
 }
 
-/// Is the pointer (physical px) over the closed notch's hit zone on this mirror?
-fn over_spot(window: &WebviewWindow, at: (i32, i32), rect: &HitRect, zoom: f64) -> bool {
-    let (Ok(origin), Ok(scale)) = (window.outer_position(), window.scale_factor()) else { return false };
-    in_rect(at, (origin.x, origin.y), scale * zoom * crate::text_scale::get(), rect)
+/// Is the pointer (physical px) over the closed notch's hit zone on this mirror? The window is read as the hit test reads its own
+/// (hit_test.rs `geometry`), never through the main thread.
+fn over_spot(hwnd: isize, at: (i32, i32), rect: &HitRect, zoom: f64) -> bool {
+    let hwnd = HWND(hwnd as _);
+    let mut window = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut window) }.is_err() {
+        return false;
+    }
+    let scale = unsafe { GetDpiForWindow(hwnd) } as f64 / 96.0;
+    in_rect(at, (window.left, window.top), scale * zoom * crate::text_scale::get(), rect)
 }
 
 fn in_rect((x, y): (i32, i32), (ox, oy): (i32, i32), scale: f64, rect: &HitRect) -> bool {
@@ -318,19 +337,6 @@ fn cursor() -> Option<(String, (i32, i32))> {
     }
     let len = info.szDevice.iter().position(|&c| c == 0).unwrap_or(info.szDevice.len());
     Some((String::from_utf16_lossy(&info.szDevice[..len]), (p.x, p.y)))
-}
-
-/// What a change of monitors shows in: names, places, sizes, scales and work areas.
-fn signature(app: &AppHandle) -> String {
-    app.available_monitors()
-        .unwrap_or_default()
-        .iter()
-        .map(|m| {
-            let (p, s, w) = (m.position(), m.size(), m.work_area());
-            format!("{:?}@{},{} {}x{} {} {},{} {}x{}", m.name(), p.x, p.y, s.width, s.height, m.scale_factor(), w.position.x, w.position.y, w.size.width, w.size.height)
-        })
-        .collect::<Vec<_>>()
-        .join("|")
 }
 
 /// A monitor for the status alert: its device path (the same monitor on the same port), the name it gives itself, its refresh rate,
@@ -501,5 +507,24 @@ mod tests {
         assert!(!in_rect((2300, 30), (1920, 0), 1.5, &rect));
         // A monitor left of the primary has negative coordinates.
         assert!(in_rect((-2560 + 450, 10), (-2560, 0), 1.0, &rect));
+    }
+
+    /// The window belongs to this thread, which answers no message meanwhile, as a busy main thread would not.
+    #[test]
+    fn a_mirror_is_read_without_its_own_thread() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_EX_TOOLWINDOW, WS_POPUP};
+        let window = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("Crest mirror test"), WS_POPUP, 100, 50, 760, 560, None, None, None, None) }.unwrap();
+        let hwnd = window.0 as isize;
+        // A panel scale of 125 %, and the Text size of the PC the test runs on.
+        let scale = unsafe { GetDpiForWindow(window) } as f64 / 96.0 * 1.25 * crate::text_scale::get();
+        let rect: HitRect = serde_json::from_str(r#"{"x":300,"y":0,"w":160,"h":40}"#).unwrap();
+        // The zone's centre, and the window's own corner.
+        let centre = (100 + (380.0 * scale) as i32, 50 + (20.0 * scale) as i32);
+        let (tx, rx) = channel();
+        thread::spawn(move || tx.send([centre, (100, 50)].map(|at| over_spot(hwnd, at, &rect, 1.25))));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok([true, false]));
+        unsafe { DestroyWindow(window) }.unwrap();
+        assert!(!over_spot(hwnd, centre, &rect, 1.25), "gone");
     }
 }

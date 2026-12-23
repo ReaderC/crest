@@ -7,8 +7,12 @@
 //!
 //! Async commands on purpose: creating a window from a sync command deadlocks on Windows.
 
+#[cfg(windows)]
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+#[cfg(windows)]
+use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::IsWindow};
 
 const LABEL: &str = "timer";
 const EVENT: &str = "timer-window://open";
@@ -18,6 +22,18 @@ const PLACING: &str = "timer-window://placed";
 /// Where Crest last put the window and what from: a live Text size change works from there while the window has not been
 /// dragged since, so a round trip brings it back to the user's spot.
 static PLACED: Mutex<Option<Placed>> = Mutex::new(None);
+
+/// The window handle of the timer opened last.
+#[cfg(windows)]
+static HANDLE: AtomicIsize = AtomicIsize::new(0);
+
+/// The open timer's window, for the display poll (display.rs): it asks on every pass, and Tauri's `hwnd()` would wait for the main
+/// thread each time.
+#[cfg(windows)]
+pub(crate) fn hwnd() -> Option<HWND> {
+    let hwnd = HWND(HANDLE.load(Ordering::Relaxed) as _);
+    unsafe { IsWindow(Some(hwnd)) }.as_bool().then_some(hwnd)
+}
 
 /// What Crest put the window from, where it put it, and the position of the monitor it measured that on (read again at the next
 /// live change, `fresh`).
@@ -42,6 +58,9 @@ pub async fn timer_window_open(x: Option<i32>, y: Option<i32>, dpr: Option<f64>,
         })
         .and_then(|b| b.build())
         .map_err(|e| e.to_string())?;
+    // Before `timer_opened` below, whose grace the display poll drops while it sees no timer.
+    #[cfg(windows)]
+    HANDLE.store(window.hwnd().map_or(0, |h| h.0 as isize), Ordering::Relaxed);
     // Opened during a recording or screenshot, or while Crest is hidden from screen sharing: left out of it like the notch.
     #[cfg(windows)]
     crate::capture::exclude_if_capturing(&app);
@@ -267,6 +286,19 @@ mod tests {
 
     /// 1920 x 1080 at 100 % with a 48 px taskbar at the bottom.
     const FHD: Screen = Screen { pos: (0, 0), size: (1920, 1080), scale: 1.0, end: (1920, 1032) };
+
+    #[cfg(windows)]
+    #[test]
+    fn a_closed_timer_has_no_window() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_EX_TOOLWINDOW, WS_POPUP};
+        assert_eq!(hwnd(), None, "never opened");
+        let window = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("Crest timer test"), WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap();
+        HANDLE.store(window.0 as isize, Ordering::Relaxed);
+        assert_eq!(hwnd(), Some(window));
+        unsafe { DestroyWindow(window) }.unwrap();
+        assert_eq!(hwnd(), None, "closed");
+    }
 
     #[test]
     fn the_timer_grows_with_the_text_size_on_its_monitor() {

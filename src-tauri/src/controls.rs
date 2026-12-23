@@ -8,6 +8,7 @@
 //!   notification center does.
 
 use std::ffi::c_void;
+use std::sync::Mutex;
 
 use serde::Serialize;
 use windows::core::{GUID, HSTRING, PWSTR};
@@ -223,6 +224,22 @@ pub(crate) fn sessions() -> Option<FocusSessionManager> {
     FocusSessionManager::IsSupported().ok().filter(|&s| s).and_then(|_| FocusSessionManager::GetDefault().ok())
 }
 
+/// The manager the Overview's calls share: getting one takes several times as long as asking it.
+static MANAGER: Mutex<Option<FocusSessionManager>> = Mutex::new(None);
+
+/// What the one in `kept` answers, made with `get` on the first call. One that no longer answers (its service started again) is made
+/// anew and asked once more. None when there is none to ask.
+fn ask_kept<M: Clone, T, E>(kept: &Mutex<Option<M>>, get: impl FnOnce() -> Option<M>, ask: impl Fn(&M) -> Result<T, E>) -> Option<Result<T, E>> {
+    let one = kept.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(Ok(answer)) = one.as_ref().map(&ask) {
+        return Some(Ok(answer));
+    }
+    let new = get();
+    let answer = new.as_ref().map(&ask);
+    *kept.lock().unwrap_or_else(|e| e.into_inner()) = new;
+    answer
+}
+
 /// A focus session running, and Do Not Disturb on, for the status alert (sysevents.rs).
 pub(crate) fn focus_now(manager: Option<&FocusSessionManager>) -> (bool, bool) {
     (manager.is_some_and(|m| m.IsFocusActive().unwrap_or(false)), dnd_profile().is_some_and(|p| p != 0))
@@ -230,8 +247,8 @@ pub(crate) fn focus_now(manager: Option<&FocusSessionManager>) -> (bool, bool) {
 
 fn read_focus() -> Focus {
     let dnd = dnd_profile().is_some_and(|p| p != 0);
-    match sessions() {
-        Some(m) => Focus { active: m.IsFocusActive().unwrap_or(false) || dnd, kind: "focus" },
+    match ask_kept(&MANAGER, sessions, |m| m.IsFocusActive()) {
+        Some(active) => Focus { active: active.unwrap_or(false) || dnd, kind: "focus" },
         None => Focus { active: dnd, kind: "dnd" },
     }
 }
@@ -245,16 +262,13 @@ pub async fn focus_get() -> Focus {
 pub async fn focus_set(active: bool) -> Result<Focus, String> {
     tauri::async_runtime::spawn_blocking(move || {
         crate::sysevents::own(crate::sysevents::Own::Focus);
-        let manager = sessions();
         if active {
             // Prefer a focus session; if that fails, at least Do Not Disturb.
-            if manager.as_ref().and_then(|m| m.TryStartFocusSession().ok()).is_none() {
+            if !matches!(ask_kept(&MANAGER, sessions, |m| m.TryStartFocusSession()), Some(Ok(_))) {
                 set_dnd(true)?;
             }
         } else {
-            if let Some(m) = &manager {
-                let _ = m.DeactivateFocus();
-            }
+            let _ = ask_kept(&MANAGER, sessions, |m| m.DeactivateFocus());
             if dnd_profile().is_some_and(|p| p != 0) {
                 set_dnd(false)?;
             }
@@ -268,6 +282,22 @@ pub async fn focus_set(active: bool) -> Result<Focus, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_kept_manager_answers_until_it_no_longer_can() {
+        let (kept, made, gone) = (Mutex::new(None), std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let get = || {
+            made.set(made.get() + 1);
+            Some(made.get())
+        };
+        let ask = |&m: &i32| if m == gone.get() { Err(()) } else { Ok(m) };
+        assert_eq!(ask_kept(&kept, get, ask), Some(Ok(1)));
+        assert_eq!(ask_kept(&kept, get, ask), Some(Ok(1)), "the same one");
+        gone.set(1);
+        assert_eq!(ask_kept(&kept, get, ask), Some(Ok(2)), "another within the call");
+        assert_eq!(ask_kept(&kept, get, ask), Some(Ok(2)));
+        assert_eq!(ask_kept(&Mutex::new(None), || None, ask), None);
+    }
 
     #[test]
     fn only_a_listed_output_is_accepted() {

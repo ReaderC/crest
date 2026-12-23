@@ -42,7 +42,7 @@ impl Context {
 }
 
 /// One app's own answers; `None` follows the global rule. Path is the executable when known.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppRule {
     pub name: String,
@@ -52,7 +52,7 @@ pub struct AppRule {
     pub exclusive: Option<Behavior>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Rules {
     pub maximized: Behavior,
     pub borderless: Behavior,

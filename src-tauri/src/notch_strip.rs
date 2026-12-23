@@ -182,7 +182,8 @@ fn reconcile(flags: usize) -> bool {
     .is_some()
 }
 
-/// A monitor as the strips read it: its name, rect, work area and DPI.
+/// A monitor as the strips read it: its name, rect, work area and DPI. Two readings that differ are a change of monitors (mirror.rs).
+#[derive(PartialEq)]
 pub(crate) struct Screen {
     name: String,
     monitor: RECT,
@@ -191,7 +192,7 @@ pub(crate) struct Screen {
 }
 
 /// Every monitor Windows can read.
-fn monitors() -> Vec<Screen> {
+pub(crate) fn monitors() -> Vec<Screen> {
     crate::capture::monitors()
         .into_iter()
         .filter_map(|m| {
@@ -267,6 +268,20 @@ mod tests {
 
     fn asked(names: &[(&str, f64)]) -> Vec<(String, f64)> {
         names.iter().map(|&(n, r)| (n.to_owned(), r)).collect()
+    }
+
+    /// The mirror thread compares two readings: each of these is a change it places the notch and the bars again for.
+    #[test]
+    fn a_monitor_moved_resized_rescaled_or_with_another_work_area_is_a_change() {
+        let changed = |second| present() != vec![present().swap_remove(0), second];
+        let work = r(3840, 0, 5760, 1032);
+        assert!(!changed(screen(r"\\.\DISPLAY2", RIGHT, work, 96)), "the same");
+        assert!(changed(screen(r"\\.\DISPLAY3", RIGHT, work, 96)), "another monitor there");
+        assert!(changed(screen(r"\\.\DISPLAY2", BELOW, work, 96)), "moved");
+        assert!(changed(screen(r"\\.\DISPLAY2", r(3840, 0, 6400, 1440), work, 96)), "another resolution");
+        assert!(changed(screen(r"\\.\DISPLAY2", RIGHT, RIGHT, 96)), "its taskbar went");
+        assert!(changed(screen(r"\\.\DISPLAY2", RIGHT, work, 144)), "rescaled");
+        assert!(present() != present()[..1], "unplugged");
     }
 
     #[test]

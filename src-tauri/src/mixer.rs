@@ -35,7 +35,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_MENU};
 use windows::Win32::UI::Shell::{
-    ApplicationActivationManager, IApplicationActivationManager, SHGetFileInfoW, ACTIVATEOPTIONS, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
+    ApplicationActivationManager, IApplicationActivationManager, SHGetFileInfoW, ACTIVATEOPTIONS, SHFILEINFOW, SHGFI_FLAGS, SHGFI_ICON,
+    SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, DrawIconEx, EnumWindows, GetForegroundWindow, GetIconInfo, GetWindow, GetWindowTextLengthW, GetWindowTextW,
@@ -320,23 +321,26 @@ fn description(path: &str) -> Option<String> {
 
 /// The exe's 32 px icon as a PNG data URL.
 pub(crate) fn icon_png(path: &str) -> Option<String> {
-    unsafe {
-        let mut info = SHFILEINFOW::default();
-        let ok = SHGetFileInfoW(
-            &HSTRING::from(path),
-            FILE_FLAGS_AND_ATTRIBUTES(0),
-            Some(&mut info),
-            std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_LARGEICON,
-        );
-        if ok == 0 || info.hIcon.is_invalid() {
-            return None;
+    // The first lookup of the process makes the shell's icon list, and those at the same time as it come back without an icon: one for
+    // no file in particular goes ahead of them all.
+    static LIST: std::sync::Once = std::sync::Once::new();
+    LIST.call_once(|| {
+        if let Some(icon) = shell_icon(".exe", SHGFI_USEFILEATTRIBUTES) {
+            let _ = unsafe { DestroyIcon(icon) };
         }
-        let png = icon_to_png(info.hIcon);
-        let _ = DestroyIcon(info.hIcon);
-        let png = png?;
-        Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
-    }
+    });
+    let icon = shell_icon(path, SHGFI_FLAGS(0))?;
+    let png = unsafe { icon_to_png(icon) };
+    let _ = unsafe { DestroyIcon(icon) };
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png?)))
+}
+
+/// The shell's 32 px icon of a file, for the caller to destroy.
+fn shell_icon(path: &str, flags: SHGFI_FLAGS) -> Option<HICON> {
+    let mut info = SHFILEINFOW::default();
+    let size = std::mem::size_of::<SHFILEINFOW>() as u32;
+    let ok = unsafe { SHGetFileInfoW(&HSTRING::from(path), FILE_FLAGS_AND_ATTRIBUTES(0), Some(&mut info), size, SHGFI_ICON | SHGFI_LARGEICON | flags) };
+    (ok != 0 && !info.hIcon.is_invalid()).then_some(info.hIcon)
 }
 
 pub(crate) unsafe fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
