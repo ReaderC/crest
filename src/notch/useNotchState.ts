@@ -1,5 +1,5 @@
 import { isNotchWindow } from "../lib/windowKind";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { createStore } from "../lib/store";
 import { setPinned } from "../platform/native";
 import { hoverDelayMs, settings } from "../settings/store";
@@ -80,7 +80,7 @@ export const notchOpen = createStore(false);
  *   close()   close on purpose (Esc, shortcut), also unpins.
  *   dismiss() close casually (click outside, focus loss), not when pinned.
  */
-export function useNotchState() {
+export function useNotchState(onOpening?: RefObject<(() => void) | null>) {
   const [status, setStatusState] = useState<NotchStatus>("closed");
   const [hold, setHold] = useState<{ ms: number; run: number } | null>(null);
   const statusRef = useRef<NotchStatus>("closed");
@@ -88,12 +88,22 @@ export function useNotchState() {
   const timer = useRef<number | undefined>(undefined);
   const holdSeq = useRef(0);
 
-  const setStatus = useCallback((s: NotchStatus) => {
-    statusRef.current = s;
-    setStatusState(s);
-    if (s !== "peek") setHold(null);
-    if (notchOpen.get() !== (s === "open")) notchOpen.set(s === "open");
-  }, []);
+  const setStatus = useCallback(
+    (s: NotchStatus) => {
+      const opening = s === "open" && statusRef.current !== "open";
+      statusRef.current = s;
+      // The tool it opens on is picked before the open panel's first render, in the same task, so that render already shows it.
+      // Open first: a notice's hover open navigates as on the open notch, and an open() from there finds it open.
+      if (opening) {
+        notchOpen.set(true);
+        onOpening?.current?.();
+      }
+      setStatusState(s);
+      if (s !== "peek") setHold(null);
+      if (notchOpen.get() !== (s === "open")) notchOpen.set(s === "open");
+    },
+    [onOpening],
+  );
 
   const later = useCallback(
     (ms: number, s: NotchStatus) => {

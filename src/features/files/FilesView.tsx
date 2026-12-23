@@ -10,7 +10,7 @@ import { filesEngine, revealFile, type EngineStatus } from "../../platform/servi
 import { settings } from "../../settings/store";
 import { Button, Meter, Segmented, Select, Switch, TextField } from "../../ui/controls";
 import { language, t } from "../../i18n";
-import { addToShelf, shelfFiles } from "../shelf/ShelfView";
+import { addToShelf, useShelfFiles } from "../shelf/ShelfView";
 import { PomeloSite } from "./LicenseRows";
 import { compatible, defaultValues, engineLang, outputsOf, tabsOf, type FileTab, type Op, type OpOption, type RunState } from "./model";
 import { addPaths, cancelDownload, cancelJob, clearJob, closeRun, download, downloadFailed, downloading, engine, job, loadEngine, runError, runJob } from "./store";
@@ -147,7 +147,7 @@ function Workbench() {
     setOpId(null);
   };
 
-  const fromShelf = shelfFiles().filter((p) => !paths.includes(p));
+  const fromShelf = useShelfFiles().filter((p) => !paths.includes(p));
   const shelfButton = fromShelf.length > 0 && (
     <Button icon={Tray} onClick={() => addPaths(fromShelf)}>
       {t("Aus der Ablage")}

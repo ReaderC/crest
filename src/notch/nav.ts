@@ -33,6 +33,9 @@ export function navigate(tabId: string, section: string | null = null, stay = tr
   // Open, another tool may be smaller and leave the pointer outside it: that must not close the notch (#29).
   // Picking the starting tool as the notch opens (`stay = false`) only grows the panel and must not arm `stayUntilVisit`.
   if (shouldArmVisitHold(notchOpen.get(), nav.get().tabId, tabId, stay)) stayUntilVisit();
+  // The tool already on show would only draw the whole notch again. A section always counts, so a link to one scrolls there again; so
+  // does any tool while the notch is closed, as a link in the demo bar's panel opens it (demoBar.tsx).
+  if (notchOpen.get() && nav.get().tabId === tabId && nav.get().section === null && section === null) return;
   nav.set({ tabId, section });
 }
 
@@ -43,7 +46,8 @@ export function navigate(tabId: string, section: string | null = null, stay = tr
 let openTarget: { tabId: string; at: number } | null = null;
 
 export function openOn(tabId: string) {
-  openTarget = { tabId, at: Date.now() };
+  // Already open, no open follows to take it (one opening a moment later would land there).
+  openTarget = notchOpen.get() ? null : { tabId, at: Date.now() };
   navigate(tabId);
 }
 

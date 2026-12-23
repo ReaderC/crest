@@ -42,11 +42,31 @@ export const isLinux = isNative && /Linux/.test(navigator.userAgent) && !/Androi
 /** A desktop without the Windows APIs most tools are built on: they are hidden here (src/notch/tabs.ts). Mac or Linux. */
 export const noWinApis = isMac || isLinux;
 
+/** `send` for a value Rust keeps and only this page writes: called only when `key(value)` differs from the last one sent, as each is a round trip. */
+function onChange<T>(send: (value: T) => void, key: (value: T) => unknown = (value) => value): (value: T) => void {
+  let last: unknown;
+  return (value) => {
+    const next = key(value);
+    if (next === last) return;
+    last = next;
+    send(value);
+  };
+}
+
+type Rect = { x: number; y: number; w: number; h: number };
 /** Reports the hit zone in CSS px relative to the window to Rust (click-through). */
-let lastRect = { x: 0, y: 0, w: 0, h: 0 };
-export function setHitRect(rect: { x: number; y: number; w: number; h: number }) {
+let lastRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
+/**
+ * An opening capsule reports its zone twice a frame (its size and its place), and set_hit_rect runs on Rust's main thread. The page's
+ * scale and size count as well: on Linux Rust shapes the window with the panel's scale as each zone comes in (hit_test.rs input_zones).
+ */
+const sendHitRect = onChange<Rect>(
+  (rect) => void invoke("set_hit_rect", { rect }),
+  ({ x, y, w, h }) => [x, y, w, h, devicePixelRatio, innerWidth, innerHeight].join(),
+);
+export function setHitRect(rect: Rect) {
   lastRect = rect;
-  if (isNative) void invoke("set_hit_rect", { rect });
+  if (isNative) sendHitRect(rect);
 }
 
 /** The pet's nest as a second zone that takes the pointer (null: no nest), in the same px as setHitRect. */
@@ -221,8 +241,9 @@ export function keyboardFocus(focus: boolean) {
 }
 
 /** WebView2 memory target: low while the notch sits closed, normal otherwise. */
+const sendMemoryLow = onChange((low: boolean) => void invoke("memory_low", { low }));
 export function setMemoryLow(low: boolean) {
-  if (isNative) void invoke("memory_low", { low });
+  if (isNative) sendMemoryLow(low);
 }
 
 /** A copy of the screen behind the window for the glass (capture/backdrop.rs); it comes back as a shared buffer, see onSharedBuffer. */
@@ -285,8 +306,9 @@ export function onSharedBuffer(use: (meta: unknown, data: ArrayBuffer) => void):
 }
 
 /** Focus mode: the window is fully click-through (Rust only counts the clicks that leave it). */
+const sendPassthrough = onChange((on: boolean) => void invoke("set_passthrough", { on }));
 export function setPassthrough(on: boolean) {
-  if (isNative) void invoke("set_passthrough", { on });
+  if (isNative) sendPassthrough(on);
 }
 
 /** The tray menu's texts in the interface language (Rust starts in English). */

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, animate, frame, motion, useIsPresent, useMotionValue, useReducedMotion, useTransform, type AnimationPlaybackControls, type MotionValue, type Transition } from "motion/react";
 import { GearSix, PushPin } from "../ui/iconset";
 import { content, fade as nameFade, springs } from "../design/motion";
@@ -62,8 +62,8 @@ import { windowKind } from "../lib/windowKind";
 import { update } from "../lib/update";
 import { findOnScreenTab, findTab, pageTabs, settingsTab, setupTab, tabs, type NotchTab } from "./tabs";
 import { scanScreens } from "../features/find/store";
-import { holdOpen, pinned, togglePin, useNotchState, visited, type NotchStatus } from "./useNotchState";
-import { t } from "../i18n";
+import { holdOpen, notchOpen, pinned, togglePin, useNotchState, visited, type NotchStatus } from "./useNotchState";
+import { lang, t, type Language } from "../i18n";
 import { timer, useSecondTick } from "../features/timer/store";
 import { dueTasks } from "../features/todos/store";
 import { asks, popping } from "../features/notices/store";
@@ -91,7 +91,9 @@ const BARE_FADE_S = 0.2;
 const toolDrag = createStore<{ id: string; x: number; y: number; pointerId: number } | null>(null);
 
 export function Notch() {
-  const { status, hold, open, close, dismiss, toggle, onPointerEnter, onPointerLeave } = useNotchState();
+  // Picks the tool it opens on (set below, where the tools and the live activity are known).
+  const onOpening = useRef<(() => void) | null>(null);
+  const { status, hold, open, close, dismiss, toggle, onPointerEnter, onPointerLeave } = useNotchState(onOpening);
   const focus = focusMode.use();
   const { tools: toolSettings, display: displaySettings, behavior, closedSize: savedSizes, themes, closed: closedSettings, taskbar } = settings.use();
   // Resize mode (ClosedResize.tsx): the closed shape shows grips instead of its parts and neither opens nor moves; a grip's drag draws at once.
@@ -120,9 +122,9 @@ export function Notch() {
   const pop = popping.use(), popped = pop !== null;
   const idleLine = !focus && idleStyle === "line";
   const alert = idleLine && (urgent || statusOn || popped);
-  // Plugin tools exist once their list has been read.
-  plugins.use();
-  const visible = toolSettings.filter((t) => t.enabled).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t);
+  // Plugin tools exist once their list has been read (findTab reads it). The same array while neither changes, for the memo'd Dock.
+  const installed = plugins.use();
+  const visible = useMemo(() => toolSettings.filter((t) => t.enabled).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t), [toolSettings, installed]);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
   const tab = pageTabs.find((t) => t.id === tabId) ?? visible.find((t) => t.id === tabId) ?? visible[0] ?? tabs[0];
@@ -141,7 +143,7 @@ export function Notch() {
   // Like the Dynamic Island: opening jumps to the running activity's tool,
   // but only after a pause. Closed briefly (copying a key, grabbing a file) → you
   // land where you were, e.g. in the settings.
-  // Layout effect runs before paint → no frame with the old tab size.
+  // Picked as the status turns open (useNotchState), so the panel's first render shows that tool: no other tool mounts and fades out first.
   const prevStatus = useRef(status);
   const closedAt = useRef(0);
   // A target tool from the tray (settings entry) or a clicked notice takes priority over the live activity.
@@ -166,29 +168,30 @@ export function Notch() {
     if (isNative && !settings.get().setup.done) navigate(setupTab.id);
   }, []);
   useEffect(() => onNativeHoverAt((x, y) => (pointed.current = { tool: partTargetRef.current({ clientX: x, clientY: y }), notice: noticeAt(x, y), at: Date.now() })), []);
-  useLayoutEffect(() => {
-    if (status === "open" && prevStatus.current !== "open") {
-      const resumed = Date.now() - closedAt.current < RESUME_MS;
-      const cur = settings.get();
-      const holdMs = isFullscreenHold(cur.openMode, cur.fullscreenOpen, fullscreen.get()) ? cur.fullscreenHoldMs : 0;
-      const pick = pointedOpen(pointed.current, Date.now(), POINTED_MS + holdMs, cur.behavior.hoverParts);
-      const asked = trayTab.current ?? takeOpenTarget();
-      const target = asked ?? (pick && "tool" in pick ? pick.tool : null);
-      // Opened by the pointer over a notice: what a click on it opens (What's new its page), not the tool open last.
-      if (!asked && pick && "notice" in pick) pick.notice();
-      else if (target) navigate(target, null, false);
-      // In the browser demo a fresh install opens on the setup until it is finished or skipped; the app shows it in the settings window.
-      else if (!isNative && !settings.get().setup.done) navigate(setupTab.id, null, false);
-      else {
-        // The live activity's tool, the tool open last or the one chosen (Settings, Window: Opens on, #87).
-        const start = startTool(settings.get().behavior.openOn, live.id ?? null, visible.map((t) => t.id), resumed);
-        if (start) navigate(start, null, false);
-      }
-      trayTab.current = null;
+  onOpening.current = () => {
+    // `status` still open: closed and opened again before a render (two events in one task), so the effect below has not seen it close.
+    const resumed = status === "open" || Date.now() - closedAt.current < RESUME_MS;
+    const cur = settings.get();
+    const holdMs = isFullscreenHold(cur.openMode, cur.fullscreenOpen, fullscreen.get()) ? cur.fullscreenHoldMs : 0;
+    const pick = pointedOpen(pointed.current, Date.now(), POINTED_MS + holdMs, cur.behavior.hoverParts);
+    const asked = trayTab.current ?? takeOpenTarget();
+    const target = asked ?? (pick && "tool" in pick ? pick.tool : null);
+    // Opened by the pointer over a notice: what a click on it opens (What's new its page), not the tool open last.
+    if (!asked && pick && "notice" in pick) pick.notice();
+    else if (target) navigate(target, null, false);
+    // In the browser demo a fresh install opens on the setup until it is finished or skipped; the app shows it in the settings window.
+    else if (!isNative && !settings.get().setup.done) navigate(setupTab.id, null, false);
+    else {
+      // The live activity's tool, the tool open last or the one chosen (Settings, Window: Opens on, #87).
+      const start = startTool(settings.get().behavior.openOn, live.id ?? null, visible.map((t) => t.id), resumed);
+      if (start) navigate(start, null, false);
     }
+    trayTab.current = null;
+  };
+  useLayoutEffect(() => {
     if (status !== "open" && prevStatus.current === "open") closedAt.current = Date.now();
     prevStatus.current = status;
-  });
+  }, [status]);
 
   useQuickDrop(status, open, dismiss);
 
@@ -204,7 +207,8 @@ export function Notch() {
   // Never narrower than the tool bar at full size, where the monitor holds it (#82), with the selected tool's name where it fits,
   // measured again once a font has loaded (textWidth).
   fontEpoch.use();
-  const nameW =behavior.toolNames ? nameRoom([...visible, settingsTab].map((tool) => textWidth(t(tool.label)))) : 0;
+  const font = behavior.toolNames ? getComputedStyle(document.body).fontFamily : "";
+  const nameW = behavior.toolNames ? nameRoom([...visible, settingsTab].map((tool) => textWidth(t(tool.label), font))) : 0;
   const size = { w: openWidth(own.w, visible.length, monitorMetrics().width, nameW), h: own.h };
   // Focus mode as a line draws the line whatever the look; outside it, the look a window rule may have turned into the line.
   const style = line ? "line" : idleStyle;
@@ -301,7 +305,9 @@ export function Notch() {
   const dockLive = plusDock && behavior.toolBarFill && glass === "shown" && status === "open" && !backdrop && !session.locked && !session.remote && !session.asleep;
   // The tool bar under the header or at the bottom of the open panel (#76): the same element either way, so it is built once.
   const dockTop = behavior.toolBar === "top";
-  const dock = <Dock tabs={visible} activeId={tab.id} liquid={glass === "shown"} fades={glass !== "off"} top={dockTop} plus={plusDock} name={nameW} />;
+  // Only the roots call language.use() (main.tsx): the memo'd parts below take the language as a prop, so they follow it.
+  const language = lang();
+  const dock = <Dock tabs={visible} activeId={tab.id} liquid={glass === "shown"} fades={glass !== "off"} top={dockTop} plus={plusDock} name={nameW} lang={language} />;
   const reduced = useReducedMotion();
   // The closed row over the closed glass (themes.ts closedGlassInk); its colours change with --shape's fade while the switch is on,
   // where the live glass can run: elsewhere (a Mac with a Windows backup restored) the row keeps global.css's fade of the accent.
@@ -445,8 +451,8 @@ export function Notch() {
   const openOn = (tab: string | null) => {
     // The settings open in their window, not in the notch; trayTab stays unset, so the next open does not go there again.
     if (tab && navRoute(tab, windowKind, isNative) === "settings-window") return navigate(tab);
-    // Only remember it while opening, otherwise it would stick for the next open.
-    trayTab.current = status === "open" ? null : tab;
+    // Only remember it while opening, otherwise it would stick for the next open. By the store, as open() asks: `status` is the last render's.
+    trayTab.current = notchOpen.get() ? null : tab;
     if (tab) navigate(tab);
     open();
   };
@@ -469,46 +475,53 @@ export function Notch() {
     if (next) navigate(next);
   };
 
+  // The tray and the shortcuts below listen once: each listen and unlisten is a round trip to Rust, and an event that came between the
+  // two was lost. They read this render's values.
+  const latest = useRef({ status, tab, overridden, w: size.w, openOn });
+  latest.current = { status, tab, overridden, w: size.w, openOn };
   // Shortcut: opening takes focus (Esc, typing), closing gives it back.
   useEffect(() => onShortcut(() => toggle() === "open" && keyboardFocus(true)), [toggle]);
   useEffect(
     () =>
       onTrayOpen((tab) => {
-        openOn(tab);
+        latest.current.openOn(tab);
         keyboardFocus(true);
       }),
-    [open, status],
+    [],
   );
   // Find on screen: opening the page reads the screens; pressed again while it is open, it reads them again.
   useEffect(
     () =>
       windowShell.onFindKey(() => {
+        const { status, tab, openOn } = latest.current;
         if (status === "open" && tab.id === findOnScreenTab.id) scanScreens();
         else openOn(findOnScreenTab.id);
         keyboardFocus(true);
       }),
-    [open, status, tab],
+    [],
   );
   // A tool's own shortcut: opens the notch on that tool, switches to it while open, and closes the notch when it already shows.
   useEffect(
     () =>
       windowShell.onToolKey((id) => {
+        const { status, tab, openOn } = latest.current;
         if (status === "open" && tab.id === id) return close();
         openOn(id);
         keyboardFocus(true);
       }),
-    [open, close, status, tab],
+    [close],
   );
   // Resize shortcut: each arrow press resizes the open tool; while closed the first press opens it.
   useEffect(
     () =>
       windowShell.onResizeKey((dir) => {
+        const { status, tab, overridden, w } = latest.current;
         if (status !== "open") {
           open();
           keyboardFocus(true);
-        } else if (!overridden) stepToolSize(tab.id, tab.size, dir, size.w);
+        } else if (!overridden) stepToolSize(tab.id, tab.size, dir, w);
       }),
-    [open, status, tab, overridden, size.w],
+    [open],
   );
   useEffect(() => {
     if (status === "closed") keyboardFocus(false);
@@ -698,13 +711,14 @@ export function Notch() {
           <div data-theme-ink dir="ltr" className="contents" style={{ ...closedInk, ...closedGlass, ...(inkFade && { transition: CLOSED_INK_FADE }) }}>
             {/* Laid out at their designed size and drawn at the content scale, from the edge (the column from its centre). */}
             <div className="absolute inset-0" style={{ transform: `scale(${scale})`, transformOrigin: side ? "50% 50%" : "50% 0" }}>
-              <AnimatePresence>
+              {/* presenceAffectsLayout off, here and for the panel below: on, every render hands the motion elements inside a new context, which draws them all, memo or not. */}
+              <AnimatePresence presenceAffectsLayout={false}>
                 {side
                   ? showColumn && <CompactColumn key="column" parts={showRow} room={columnRoom(scale, span)} onSize={setColumn} />
-                  : showRow && <CompactRow key="row" room={rowRoom(surface, scale, span)} scale={scale} covered={notice !== null} onWidth={setRowWidth} />}
+                  : showRow && <Row key="row" room={rowRoom(surface, scale, span)} scale={scale} covered={notice !== null} onWidth={setRowWidth} lang={language} dpr={view.dpr} />}
               </AnimatePresence>
               {/* The notch's insets are the larger ones, so a notice fits either surface. */}
-              <AnimatePresence>{showNotices && <NoticeLayer key="notices" max={rowRoom("notch", scale, span)} scale={scale} onSize={setNoticeSize} urgentOnly={!showRow} breakAnyway={breakOut} mono={hud && hudGlass && liveAllowed} />}</AnimatePresence>
+              <AnimatePresence presenceAffectsLayout={false}>{showNotices && <Notices key="notices" max={rowRoom("notch", scale, span)} scale={scale} onSize={setNoticeSize} urgentOnly={!showRow} breakAnyway={breakOut} mono={hud && hudGlass && liveAllowed} lang={language} dpr={view.dpr} />}</AnimatePresence>
               {/* Closed, the dots are the row's last part; dimmed for focus there is no row, and under a notice the row is faded out, so they stand on their own (beside the notice, in the shape's inset). */}
               {(focus || (showRow && notice)) && status !== "open" && !line && (
                 <PrivacyDots centered={side} beside={!focus && notice ? (notice.width / 2 + (surface === "capsule" ? ROW.insetCapsule : ROW.insetNotch) / 2) / (exact ? scale : 1) : undefined} />
@@ -727,7 +741,7 @@ export function Notch() {
           {/* Open they stand in the header. */}
           {status === "open" && !line && !idleLine && <PrivacyDots />}
 
-          <AnimatePresence>
+          <AnimatePresence presenceAffectsLayout={false}>
             {status === "open" && (
               <motion.div
                 key="open"
@@ -758,6 +772,7 @@ export function Notch() {
                 {/* Moved in the tree, not by CSS order, so Tab reaches the tools in the order they show (#76). */}
                 {dockTop && dock}
                 <EdgeRider clip on={!dockTop && edge === "top"} className="relative min-h-0 flex-1 overflow-clip">
+                  {/* Its context is renewed: a tool's rows and marks (`layout`) move along when the panel changes size around them. */}
                   <AnimatePresence mode="popLayout" initial={false}>
                     <motion.div
                       key={tab.id}
@@ -767,9 +782,7 @@ export function Notch() {
                       animate={{ opacity: 1, transition: content.enter }}
                       exit={{ opacity: 0, transition: content.exit }}
                     >
-                      <ToolScope.Provider value={tab.id}>
-                        <tab.View />
-                      </ToolScope.Provider>
+                      <ToolBody id={tab.id} View={tab.View} lang={language} />
                     </motion.div>
                   </AnimatePresence>
                 </EdgeRider>
@@ -791,6 +804,31 @@ export function Notch() {
     </div>
   );
 }
+
+/**
+ * The open tool's view, drawn again only for another tool or language and for what views read without following it: the settings (the
+ * units and the clock of lib/format.ts), the page's size (monitorMetrics in the browser) and the time ("5 min ago", the hour the weather
+ * starts at), once a minute. The notch's own updates (a size a tool asks for, the glass, the hit zone, the tool bar) leave it be.
+ */
+const ToolBody = memo(function ToolBody({ id, View }: { id: string; View: NotchTab["View"]; lang: Language }) {
+  settings.use();
+  viewMetrics.use();
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const timer = window.setInterval(tick, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <ToolScope.Provider value={id}>
+      <View />
+    </ToolScope.Provider>
+  );
+});
+
+/** The closed row and the notices, drawn again for their own stores, their props and what they read without following it: the language and the page's scale. */
+type Followed = { lang: Language; dpr: number };
+const Row = memo<Parameters<typeof CompactRow>[0] & Followed>(CompactRow);
+const Notices = memo<Parameters<typeof NoticeLayer>[0] & Followed>(NoticeLayer);
 
 /** Where the open panel sits in the upright shape, per edge. */
 /**
@@ -884,7 +922,7 @@ function Header({ title }: { title: string }) {
       </div>
       <div className="flex items-center gap-1">
         {/* Tools render here via <HeaderActions> (src/notch/header.tsx). The grid stacks old and new during a switch. */}
-        <div ref={(el) => headerSlot.set(el)} className="grid" />
+        <div ref={headerSlot.set} className="grid" />
         <HeaderButton label={isPinned ? t("Lösen") : t("Offen halten")} active={isPinned} onClick={togglePin}>
           <PushPin size={14} weight={isPinned ? "fill" : "bold"} />
         </HeaderButton>
@@ -902,8 +940,9 @@ function Header({ title }: { title: string }) {
  * `fades`: the glass is on, so the fills fade with it; without it they follow the theme's crossfade, as before the glass. `plus`: the
  * taskbar's Liquid Glass + (Notch plusDock): a pill, and over the glass the closed notch's ink as on the bar, with the plain drop.
  * `name`: the room the bar keeps for the current tool's name, its longest name's (geometry.ts nameRoom), 0 with names off.
+ * Memo'd, as its buttons: a pointer moving to another tool draws only the two buttons it left and reached. `lang` as ToolBody's.
  */
-function Dock({ tabs, activeId, liquid, fades, top, plus, name }: { tabs: NotchTab[]; activeId: string; liquid: boolean; fades: boolean; top: boolean; plus: boolean; name: number }) {
+const Dock = memo(function Dock({ tabs, activeId, liquid, fades, top, plus, name }: { tabs: NotchTab[]; activeId: string; liquid: boolean; fades: boolean; top: boolean; plus: boolean; name: number; lang: Language }) {
   const { toolBarFill: fill, toolNames } = settings.use().behavior;
   // The shader draws the capsule and its drop only with the background on (GlassLayer.tsx uBar); under Liquid Glass + the capsule alone.
   const glassBar = liquid && fill;
@@ -923,6 +962,8 @@ function Dock({ tabs, activeId, liquid, fades, top, plus, name }: { tabs: NotchT
   const capsule = useRef<HTMLDivElement>(null);
   const toolIds = tabs.map((tab) => tab.id).join();
   const { pointed, handlers, settle } = useBarDrop(capsule, strip, activeId, toolIds);
+  const settleNow = useRef(settle);
+  settleNow.current = settle;
   const root = useRef<HTMLDivElement>(null);
   // The tool dragged, only its id: the pointer's moves would draw the whole bar again (DockDrop follows them).
   const dragged = useSyncExternalStore(toolDrag.subscribe, () => toolDrag.get()?.id ?? null);
@@ -931,7 +972,7 @@ function Dock({ tabs, activeId, liquid, fades, top, plus, name }: { tabs: NotchT
    * tool on the bar has no press, as its switch in Settings > Tools stays on. Esc ends the drag (press.ts) and, as the notch's own
    * Esc does not ask whether it was taken, closes the panel too; nothing is written either way.
    */
-  const dragFrom = (id: string) => (e: ReactPointerEvent<HTMLElement>) => {
+  const dragFrom = useCallback((id: string, e: ReactPointerEvent<HTMLElement>) => {
     let held = false;
     startPress(e, {
       threshold: dragThreshold(e.pointerType),
@@ -946,10 +987,11 @@ function Dock({ tabs, activeId, liquid, fades, top, plus, name }: { tabs: NotchT
         if (!held) return;
         holdOpen(false);
         toolDrag.set(null);
-        settle();
+        settleNow.current();
       },
     });
-  };
+  }, []);
+  const openSettings = useCallback(() => navigate(settingsTab.id, badge ? "updates" : null), [badge]);
   const pill = useRef<HTMLSpanElement>(null);
   usePlainDrop(pill, !glassBar || plus);
   // Each store hook runs on every render, as for `urgent` in Notch().
@@ -1016,9 +1058,9 @@ function Dock({ tabs, activeId, liquid, fades, top, plus, name }: { tabs: NotchT
               lens={pointed === tab.id ? mag : 1}
               grow={grow}
               named={toolNames}
-              onPointerDown={tabs.length > 1 ? dragFrom(tab.id) : undefined}
+              onPress={tabs.length > 1 ? dragFrom : undefined}
               dimmed={dragged === tab.id}
-              onClick={() => navigate(tab.id)}
+              onSelect={select}
             />
           ))}
         </div>
@@ -1034,13 +1076,16 @@ function Dock({ tabs, activeId, liquid, fades, top, plus, name }: { tabs: NotchT
           grow={grow}
           named={toolNames}
           badge={badge}
-          onClick={() => navigate(settingsTab.id, badge ? "updates" : null)}
+          onSelect={openSettings}
         />
       </div>
       <DockDrop root={root} tabs={tabs} top={top} />
     </div>
   );
-}
+});
+
+/** A tool's button opens it. */
+const select = (id: string) => navigate(id);
 
 /**
  * A tool dragged off the tool bar (toolDrag): its icon under the pointer and, beside the Dock on the tool view's side (above it, or
@@ -1110,7 +1155,8 @@ function DockDrop({ root, tabs, top }: { root: RefObject<HTMLDivElement | null>;
 /** Whether a horizontal strip has more to scroll to at its start and its end (either direction of writing). */
 function useScrollEdges(ref: RefObject<HTMLDivElement | null>) {
   const [edges, setEdges] = useState({ start: false, end: false });
-  useEffect(() => {
+  // Before paint: a crowded bar has its fade on its first frame.
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const read = () => {
@@ -1137,7 +1183,7 @@ function useScrollEdges(ref: RefObject<HTMLDivElement | null>) {
  * `grow`: the current tool's icon grows to ICON_GROW; `named` (behavior.toolNames): the current tool shows its name beside the icon, as
  * wide as it is up to NAME.max, and no button narrows, as the strip scrolls instead.
  */
-function DockButton(props: {
+const DockButton = memo(function DockButton(props: {
   id: string;
   label: string;
   icon: NotchTab["icon"];
@@ -1148,13 +1194,15 @@ function DockButton(props: {
   lens: number;
   grow?: boolean;
   named?: boolean;
-  onClick: () => void;
+  /** Stable across renders, as `onPress`: each gets the button's id. */
+  onSelect: (id: string) => void;
   badge?: boolean;
   /** A tool's press, which can drag it off the bar (Dock), and whether it is the one dragged. */
-  onPointerDown?: (e: ReactPointerEvent<HTMLElement>) => void;
+  onPress?: (id: string, e: ReactPointerEvent<HTMLElement>) => void;
   dimmed?: boolean;
 }) {
   const I = props.icon;
+  const press = props.onPress;
   const color = useHue(props.hue);
   const reduced = useReducedMotion() === true;
   // With the names no button narrows, and the current one is as wide as its icon and name (w-[42px] is the bar without names).
@@ -1173,15 +1221,15 @@ function DockButton(props: {
       aria-label={props.label}
       aria-current={props.active ? "page" : undefined}
       title={props.label}
-      onPointerDown={props.onPointerDown}
+      onPointerDown={press && ((e) => press(props.id, e))}
       // The click a drag's release makes opens nothing; a key's click (no count) never ends a drag.
       onClick={(e) => {
-        if (!(props.onPointerDown && e.detail > 0 && pressDragged())) props.onClick();
+        if (!(press && e.detail > 0 && pressDragged())) props.onSelect(props.id);
       }}
       // A draggable one keeps a sideways swipe for scrolling the strip; a move off the strip drags it.
       className={`pressable relative flex h-9 w-[42px] min-w-6 shrink items-center justify-center rounded-[12px] material:rounded-[18px] transition-colors duration-150 ${
         props.active ? "text-label material:text-on-secondary-container" : props.pointed ? "text-label" : color ? "" : "text-label-2 hover:text-label"
-      } ${props.onPointerDown ? "touch-pan-x" : ""} ${props.dimmed ? "opacity-40" : ""}`}
+      } ${press ? "touch-pan-x" : ""} ${props.dimmed ? "opacity-40" : ""}`}
       style={color || wide ? { color, ...wide } : undefined}
     >
       {/* The current tool's mark under the icon, sliding from tool to tool along the bar only: when the panel changes height it stays
@@ -1238,7 +1286,7 @@ function DockButton(props: {
       </AnimatePresence>
     </button>
   );
-}
+});
 
 /** The current tool's icon with its name beside it (behavior.toolNames), as much as the drop's lens lifts one at its default. */
 const ICON_GROW = 1.15;
@@ -1246,10 +1294,11 @@ const ICON_GROW = 1.15;
 /**
  * How wide `text` draws as the tool bar's name (DockButton's text-footnote font-semibold, in the page's font), in CSS px; 0 where it
  * cannot tell. Through row/measure.ts, which forgets its widths once a font loads: Inter's Cyrillic face loads only when first drawn,
- * and a width kept from the fallback left the bar 8 px short of "Сейчас играет", so it scrolled (#145).
+ * and a width kept from the fallback left the bar 8 px short of "Сейчас играет", so it scrolled (#145). `family`: the body's font family,
+ * read once per render by the caller, not once per tool.
  */
-function textWidth(text: string): number {
-  return measureText(text, `600 12px ${getComputedStyle(document.body).fontFamily}`);
+function textWidth(text: string, family: string): number {
+  return measureText(text, `600 12px ${family}`);
 }
 
 /**
