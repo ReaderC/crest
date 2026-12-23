@@ -8,7 +8,7 @@ import { sourceName } from "./sources";
 import { LYRIC_SOURCES } from "./lyricSources";
 import { setMusic } from "./music";
 import { OFFLINE_SOURCES, OFFLINE_TARGETS, pairsFor, targetOf } from "./offline";
-import { downloadPairs, hasPair, offlineStatus, removePair } from "./offlineEngine";
+import { downloadPairs, hasPair, offlineStatus, refreshOfflineStatus, removePair } from "./offlineEngine";
 import { lang, locale, t } from "../../i18n";
 
 const TERMS: Record<string, string> = {
@@ -150,6 +150,8 @@ export function MusicSettings() {
  */
 function OfflineLanguages() {
   const status = offlineStatus.use();
+  // The notch's Translate tool downloads them too, and this window outlives its close.
+  useEffect(refreshOfflineStatus, []);
   const picked = settings.use().music.offlineTarget;
   const target = targetOf(picked, lang());
   const [busy, setBusy] = useState<string | null>(null);

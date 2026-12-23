@@ -27,6 +27,7 @@ export const install = store<{ phase: string; staged: unknown; error: string | n
 export const soundFileError = store<string | null>(null);
 export const requestFailed = store(false);
 export const downloadFailed = store<string | null>(null);
+export const fps = store<{ value: number | null; error: string | null }>({ value: null, error: null });
 const forgotten: string[] = [];
 export const forgetSchema = () => void forgotten.push("schema");
 export const forgetSetup = () => void forgotten.push("setup");
@@ -68,7 +69,7 @@ test("the page closes once per close and reopens only after one; the first open 
 test("a window that opens again keeps nothing of its last use, except a plugin still installing", async () => {
   const t = bus();
   await page(t);
-  const own = { nav, settingsQuery, savedPage, install, soundFileError, requestFailed, downloadFailed };
+  const own = { nav, settingsQuery, savedPage, install, soundFileError, requestFailed, downloadFailed, fps };
   const values = () => Object.entries(own).map(([name, s]) => [name, s.get()]);
   const fresh = values();
   nav.set({ tabId: "setup", section: "updates" });
@@ -78,6 +79,7 @@ test("a window that opens again keeps nothing of its last use, except a plugin s
   soundFileError.set("format");
   requestFailed.set(true);
   downloadFailed.set("No connection");
+  fps.set({ value: null, error: "no-admin" });
   forgotten.length = 0;
   t.emit(OPEN_EVENT, false);
   assert.deepEqual(values(), fresh);

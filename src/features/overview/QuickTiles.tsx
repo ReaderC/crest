@@ -10,7 +10,8 @@ import { useHue } from "../themes/hues";
 import { t } from "../../i18n";
 import { sliderKey } from "../../ui/sliderKey";
 import { settings } from "../../settings/store";
-import { wheelBrightness } from "./brightness";
+import { monitor } from "../../notch/monitor";
+import { keepLevel, lastLevel, wheelBrightness } from "./brightness";
 
 /*
  * Overview's volume, output and brightness rows, shared with the bar's quick panel. Each view keeps its own layout and size;
@@ -41,8 +42,6 @@ export function useOutputs(on = true): { outputs: AudioOutput[]; choice: boolean
 
 // Counted across mounts: the bar's quick panel remounts on each open, and the row it keeps must go after three short opens too.
 const brightMisses = { current: 0 };
-// The last level shown, across mounts, so the row draws at it in the view's first frame; undefined before the first answer.
-let lastBright: number | null | undefined;
 
 /**
  * The calling window's monitor brightness: the row shows only where Crest can set it, read every few seconds (keys, other apps).
@@ -51,13 +50,13 @@ let lastBright: number | null | undefined;
  * (the quick panel under one of its pages).
  */
 export function useBrightness(on = true, poll = true): { bright: number | null; read: boolean; setBright: (n: number) => void; busy: { current: boolean }; hold: { current: number } } {
-  const [bright, setBright] = useState<number | null>(lastBright ?? null);
-  const [read, setRead] = useState(lastBright !== undefined);
+  const [bright, setBright] = useState(() => lastLevel(monitor.get()) ?? null);
+  const [read, setRead] = useState(() => lastLevel(monitor.get()) !== undefined);
   const brightBusy = useRef(false);
   // Until when a reading would undo the slider: writes still going out, or just landed.
   const brightHold = useRef(0);
   const show = (v: number | null) => {
-    lastBright = v;
+    keepLevel(monitor.get(), v);
     setBright(v);
   };
   useEffect(() => {

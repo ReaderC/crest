@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BRIGHTNESS_STEP_DEFAULT, BRIGHTNESS_STEPS, normalizeBrightnessStep, wheelBrightness } from "./brightness.ts";
+import { BRIGHTNESS_STEP_DEFAULT, BRIGHTNESS_STEPS, keepLevel, lastLevel, normalizeBrightnessStep, wheelBrightness } from "./brightness.ts";
 
 test("the wheel step is one of the offered ones, 2 % (the old fixed step) otherwise", () => {
   assert.deepEqual([...BRIGHTNESS_STEPS], [1, 2, 5, 10]);
@@ -19,4 +19,18 @@ test("a wheel notch moves the brightness by the step, up when turned away, held 
   assert.equal(wheelBrightness(0, 100, 2), 0);
   // A sideways scroll has no vertical part: no change.
   assert.equal(wheelBrightness(50, 0, 5), 50);
+});
+
+test("a view starts at the level its monitor had last, and knows nothing of another one", () => {
+  const laptop = { name: "1" }, tv = { name: "2" };
+  assert.equal(lastLevel(laptop), undefined);
+  keepLevel(laptop, 60);
+  assert.equal(lastLevel(laptop), 60);
+  assert.equal(lastLevel(tv), undefined);
+  keepLevel(tv, null); // read, and nothing to set there
+  assert.equal(lastLevel(tv), null);
+  assert.equal(lastLevel(laptop), undefined);
+  // A bar has no monitor to tell and stays on its own.
+  keepLevel(null, 40);
+  assert.equal(lastLevel(null), 40);
 });

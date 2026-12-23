@@ -7,11 +7,12 @@ import { requestFailed, soundFileError } from "../../notices/store";
 import { install } from "../../plugins/store";
 import { forgetSchema } from "../../pomelo/store";
 import { forgetSetup } from "../../setup/SetupView";
+import { fps } from "../../system/gaming";
 import { forgetLinkedPage, savedPage } from "../SettingsView";
 import { sharedStores } from "./shared";
 
 /** What the pages keep in this window's memory only, and what a new window starts with. */
-const own: Shared[] = [nav, settingsQuery, savedPage, install, soundFileError, requestFailed, downloadFailed];
+const own: Shared[] = [nav, settingsQuery, savedPage, install, soundFileError, requestFailed, downloadFailed, fps];
 const fresh = own.map((store) => store.get());
 
 function startOver() {
