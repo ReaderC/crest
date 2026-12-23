@@ -2,6 +2,7 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import { AnimatePresence, animate, frame, motion, useIsPresent, useMotionValue, useReducedMotion, useTransform, type AnimationPlaybackControls, type MotionValue, type Transition } from "motion/react";
 import { GearSix, PushPin } from "../ui/iconset";
 import { content, fade as nameFade, springs } from "../design/motion";
+import { reveal } from "./revealer";
 import { bare as bareNotch } from "./reveal";
 import { livePosition, useNowPlaying } from "../platform/media";
 import { isLinux, isMac, noWinApis, isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
@@ -67,6 +68,7 @@ import { lang, t, type Language } from "../i18n";
 import { timer, useSecondTick } from "../features/timer/store";
 import { dueTasks } from "../features/todos/store";
 import { asks, popping } from "../features/notices/store";
+import { powerWarning } from "../features/overview/store";
 import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedInk, useThemedAccent } from "../features/themes/store";
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL, plusInk } from "../features/themes/themes";
@@ -116,7 +118,9 @@ export function Notch() {
   const recordingOn = recording.use().phase !== "idle";
   // A crest-notify ask: a coding agent waits on the answer.
   const asking = asks.use().length > 0;
-  const urgent = timerFinished || tasksDue || recordingOn || asking;
+  const powerWarningNow = powerWarning.use();
+  const powerWarnOn = powerWarningNow !== null;
+  const urgent = timerFinished || tasksDue || recordingOn || asking || powerWarnOn;
   const statusOn = statusAlert.use() !== null;
   const breakOn = breakShown.use() !== null;
   const pop = popping.use(), popped = pop !== null;
@@ -456,6 +460,19 @@ export function Notch() {
     if (tab) navigate(tab);
     open();
   };
+  useEffect(() => {
+    if (!powerWarnOn) return;
+    if (focus) setFocusMode(false);
+  }, [powerWarnOn, focus]);
+  useEffect(() => {
+    if (!powerWarnOn || !behavior.behind || windowHidden || hiddenForFullscreen) return;
+    reveal("power", true);
+    return () => reveal("power", false);
+  }, [powerWarnOn, behavior.behind, windowHidden, hiddenForFullscreen]);
+  useEffect(() => {
+    // A hidden window can show a notice but cannot show or dismiss an open panel.
+    if (powerWarningNow?.final && !windowHidden && !hiddenForFullscreen) openOn("overview");
+  }, [powerWarningNow?.final, windowHidden, hiddenForFullscreen]);
 
   // Right click on the notch opens the settings; text fields keep their menu.
   const onContextMenu = (e: React.MouseEvent) => {

@@ -45,6 +45,8 @@ import { detectReset, newResetTracker, resetAlertAllowed } from "../../features/
 import { finishedDownload } from "../../features/downloads/store";
 import { downloadNotice } from "../../features/downloads/DownloadNotice";
 import { noticeCard } from "./NoticeCard";
+import { powerTimer } from "../../features/overview/store";
+import { powerNotice, usePowerWarning } from "../../features/overview/PowerNotice";
 import { alertsRevealNow, reveal as revealNotch } from "../revealer";
 
 const ICON = 17, GAP = 6, QUOTA_RING = 14, NAME_MAX = 76, REC_DOT = 8, THUMB_W = 56, THUMB_H = 32, LEVEL_BAR = 56, ROW_H = 30;
@@ -153,11 +155,15 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   useSecondTick(recRunning, rec.at);
   const shot = useSaved();
   const download = finishedDownload.use();
+  const scheduledPower = powerTimer.use();
+  const powerWarning = usePowerWarning();
   // The thumbnail can show anything that was on screen, and a file name can be private: not while presenting.
   const presenting = usePresenting();
   // On the idle line and in focus mode only what cannot wait: a recording, the finished timer, a status alert (its store skips focus mode), an app's notice and a due reminder.
   const kind = topNotice({
     recording: rec.phase !== "idle",
+    // Shows on the idle line and in focus mode too: the PC is about to shut down.
+    power: !!scheduledPower && !!powerWarning,
     timer: finished,
     // A question shows on the idle line too: a coding agent waits on it.
     ask: !!ask,
@@ -173,7 +179,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     breaks: (!urgentOnly || breakAnyway) && !!brk,
     water: !urgentOnly && drink,
     whatsnew: !urgentOnly && !!news,
-  });
+  }, powerWarning?.final);
 
   // Notices on one line keep the row's 30; a card (NoticeCard.tsx) is taller and the notch grows to it.
   let width = 0, height = ROW_H, key = "", body: ReactNode = null;
@@ -202,6 +208,8 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
         </span>
       </span>
     );
+  } else if (kind === "power" && scheduledPower && powerWarning) {
+    ({ width, height, key, body } = powerNotice(scheduledPower, powerWarning, max));
   } else if (kind === "saved" && shot) {
     const label = shot.cut ? t("Aufnahme vorzeitig beendet") : shot.kind === "shot" ? t("Bildschirmfoto gespeichert") : shot.kind === "audio" ? t("Tonaufnahme gespeichert") : t("Aufnahme gespeichert");
     const Icon = shot.kind === "audio" ? Waveform : shot.kind === "shot" ? ImageSquare : FilmStrip;
