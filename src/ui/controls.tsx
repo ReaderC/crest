@@ -17,9 +17,10 @@ import { MENU_PANEL_CLASS, MENU_ROW_CLASS } from "./menu";
 import { filledPress } from "./press";
 import { GROUP_IN } from "./cascade";
 import { arrowStep } from "./radioKeys";
-import { sliderKey, wheelAmount, wheelStep, wheelTakes } from "./sliderKey";
+import { handOn, sliderKey, wheelAmount, wheelStep, wheelTakes } from "./sliderKey";
 import { MaterialSymbol } from "./iconset";
 import type { RowSymbol } from "./materialNames";
+import { SearchIndexContext } from "../features/settings/searchIndex";
 import { HUE_PILL } from "../features/themes/themes";
 
 /*
@@ -72,6 +73,8 @@ export function Segmented<T extends string>(props: {
             {active && (
               <motion.span
                 layoutId={`seg-${props.id}`}
+                // Measured only when the choice changes: a row appearing above does not send the pill flying across the page.
+                layoutDependency={props.value}
                 className="absolute inset-0 rounded-full bg-secondary-container"
                 transition={springs.snappy}
               />
@@ -96,6 +99,8 @@ export function StyleCards<T extends string>(props: {
   onHover?: (value: T | null) => void;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  // No rows here for the settings search to read, and the drawings are its hidden copy's dearest part.
+  if (useContext(SearchIndexContext)) return null;
   const wide = props.columns === 2;
   const pick = (i: number) => {
     const j = (i + props.options.length) % props.options.length;
@@ -237,12 +242,14 @@ export function Row({
   icon?: RowSymbol;
   children?: ReactNode;
 }) {
+  // The settings search reads only the label and the hint of its hidden copy: no icon and no control there.
+  const indexed = useContext(SearchIndexContext);
   return (
     <div
       data-row
       className="flex min-h-9 items-center justify-between gap-3 px-3 py-1.5 roomy:min-h-12 roomy:flex-wrap roomy:gap-x-3 roomy:gap-y-1 roomy:rounded-[16px] roomy:px-[14px] roomy:py-2"
     >
-      {icon && (
+      {icon && !indexed && (
         // The page's hue comes from data-row-hues and --row-hue on the page (SettingsView), since a row does not read the settings.
         <span
           data-row-icon
@@ -262,7 +269,7 @@ export function Row({
         )}
       </div>
       {/* No box in Crest; in roomy it wraps under the label when the two do not fit side by side. */}
-      <div className="contents roomy:ms-auto roomy:flex roomy:shrink-0 roomy:items-center roomy:ps-1 roomy:empty:hidden">{children}</div>
+      {!indexed && <div className="contents roomy:ms-auto roomy:flex roomy:shrink-0 roomy:items-center roomy:ps-1 roomy:empty:hidden">{children}</div>}
     </div>
   );
 }
@@ -483,21 +490,22 @@ export function Slider(props: {
   const track = useRef<HTMLDivElement>(null);
   const step = props.step ?? 1;
   const ratio = (props.value - props.min) / (props.max - props.min);
-  const set = (clientX: number) => {
+  const at = (clientX: number) => {
     const r = track.current!.getBoundingClientRect();
     const raw =
       props.min +
       Math.min(1, Math.max(0, (clientX - r.left) / r.width)) *
         (props.max - props.min);
-    props.onChange(Math.round(raw / step) * step);
+    return Math.round(raw / step) * step;
   };
   const material = design.use() === "material";
   const rest = useRef<number | null>(null);
   const gesture = useRef({ at: -Infinity, takes: false, acc: 0 });
   const release = useRef(0);
-  // The native handler stays the same from one render to the next, so it reads the props through this.
+  // The props, with the value handed on last: the native handler stays the same from one render to the next and reads them here. A
+  // copy, as handOn() writes the value.
   const live = useRef(props);
-  live.current = props;
+  live.current = { ...props };
   // Only under Material: a wheel listener that is not passive makes every scroll over a slider wait for the main thread.
   useEffect(() => {
     if (!material) return;
@@ -519,7 +527,7 @@ export function Slider(props: {
       gesture.current.acc = acc;
       const p = live.current;
       const s = p.step ?? 1;
-      if (dir !== 0) p.onChange(Math.min(p.max, Math.max(p.min, p.value + dir * wheelAmount(s, p.min, p.max))));
+      if (dir !== 0) handOn(p, Math.min(p.max, Math.max(p.min, p.value + dir * wheelAmount(s, p.min, p.max))));
       // For a setting written once: the gesture ends after 300 ms without a wheel event.
       window.clearTimeout(release.current);
       release.current = window.setTimeout(() => live.current.onRelease?.(), 300);
@@ -545,11 +553,13 @@ export function Slider(props: {
       className="relative flex h-5 w-full cursor-pointer touch-none items-center rounded-full outline-none focus-visible:ring-1 focus-visible:ring-label-3"
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
-        set(e.clientX);
+        // Also the value it has: a click on the knob stops the rain map's playback.
+        live.current.value = at(e.clientX);
+        props.onChange(live.current.value);
       }}
       onPointerMove={(e) => {
         rest.current = e.timeStamp;
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) set(e.clientX);
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) handOn(live.current, at(e.clientX));
       }}
       onPointerLeave={() => (rest.current = null)}
       onLostPointerCapture={props.onRelease}
@@ -557,7 +567,7 @@ export function Slider(props: {
         const to = sliderKey(e.key, props.value, step, props.min, props.max);
         if (to === undefined) return;
         e.preventDefault();
-        props.onChange(to);
+        handOn(live.current, to);
       }}
       // A held key repeats keydown only. Blur too, for a key held while the focus leaves.
       onKeyUp={props.onRelease}

@@ -261,8 +261,9 @@ function useRecorder(kind: HotkeyKind, save: (text: string) => void, onStop?: ()
     pauseHotkeys(true);
     box.current?.focus();
   };
-  // A recorder left open (the panel closed) must not keep the shortcuts off.
-  useEffect(() => () => pauseHotkeys(false), []);
+  // A recorder left open (the panel closed) must not keep the shortcuts off. Only one that records: the search's hidden copy of the
+  // page can go just after the visible one started.
+  useEffect(() => (recording ? () => pauseHotkeys(false) : undefined), [recording]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!recording) return;

@@ -52,7 +52,7 @@ test("any key pressed in the settings window ends the preview, under the same Ma
 
 test("under Crest, and outside the settings window, the theme grid schedules no preview and writes no store", () => {
   const choice = between(read("./ThemeSettings.tsx"), "function ThemeChoice(", "\nfunction ");
-  assert.ok(choice.includes('const previews = style === "material" && windowKind === "settings";'), "previews");
+  assert.ok(choice.includes('const previews = style === "material" && windowKind === "settings" && !indexed;'), "previews");
   assert.match(choice, /<StyleCards[^>]*onHover=\{previews \? hover : undefined\}/);
   const stop = between(choice, "const stopPreview = () => {", "\n  };");
   // storeCore's set always notifies, and each notify runs apply().

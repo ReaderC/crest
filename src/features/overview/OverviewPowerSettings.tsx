@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Reorder } from "motion/react";
 import { springs } from "../../design/motion";
 import { settings, updateSettings } from "../../settings/store";
+import { SearchIndexContext } from "../settings/searchIndex";
 import { Row, Switch } from "../../ui/controls";
 import { DotsSixVertical } from "../../ui/iconset";
 import { t } from "../../i18n";
@@ -13,7 +14,9 @@ import { powerButtonInfo } from "./powerButtonInfo";
 export function OverviewPowerSettings() {
   const { overview, overviewPowerButtons } = settings.use().productivity;
   const [dragging, setDragging] = useState<OverviewPowerAction | null>(null);
-  const [quick] = useQuick(overview.controls && !noWinApis);
+  // The search's hidden copy reads the heading alone, so it does not ask every 4 seconds which buttons there are.
+  const indexed = useContext(SearchIndexContext);
+  const [quick] = useQuick(overview.controls && !noWinApis && !indexed);
   const hibernateAvailable = quick?.hibernate === true;
   if (!overview.controls) return null;
 

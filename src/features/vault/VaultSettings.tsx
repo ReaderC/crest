@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { content } from "../../design/motion";
 import { navigate } from "../../notch/nav";
 import { refreshVault, vault, vaultError, vaultStatus } from "../../platform/vault";
 import { updateSettings } from "../../settings/store";
 import { Button, Group, Row, Switch } from "../../ui/controls";
+import { SearchIndexContext } from "../settings/searchIndex";
 import { PinEntry, unlockResult } from "./PinEntry";
 import { HelloPrompt } from "./HelloPrompt";
 import { errorText } from "./errors";
@@ -22,11 +23,13 @@ export function VaultSettings() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [helloSupported, setHelloSupported] = useState(false);
+  const indexed = useContext(SearchIndexContext);
 
   useEffect(() => {
     void refreshVault();
     void vault.helloSupported().then(setHelloSupported, () => setHelloSupported(false));
-    return () => void vault.lock();
+    // The search's hidden copy goes when its field loses the focus: that is not leaving the page.
+    if (!indexed) return () => void vault.lock();
   }, []);
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Reorder } from "motion/react";
 import { AppWindow, CaretUp, DotsSixVertical, WarningCircle, WifiHigh } from "../../ui/iconset";
 import { CaretDown } from "../../ui/iconset";
@@ -37,7 +37,8 @@ import { SYS_INFO } from "./window/SysItems";
 
 /** Whether the Taskbar settings show here (model.ts taskbarShown); as in a build without the bar until the build has answered. */
 export function useTaskbarShown(): boolean {
-  const enabled = settings.use().taskbar.enabled;
+  // This setting alone, not the whole store: the settings view calls this, and needs no other.
+  const enabled = useSyncExternalStore(settings.subscribe, () => settings.get().taskbar.enabled);
   const demo = demoBarOffered.use();
   const [offered, setOffered] = useState(false);
   useEffect(() => void build.info().then((b) => setOffered(b.taskbar)), []);

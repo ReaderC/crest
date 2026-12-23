@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowCounterClockwise, WarningCircle } from "../../ui/iconset";
 import { Button, Group, Row, Segmented, Select, Slider, StyleCards, Switch, TextField } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
@@ -11,6 +11,7 @@ import { glassShape, windowsBlock } from "../../notch/glass/params";
 import { contrastMore, reducedTransparency } from "../../notch/glass/media";
 import { liveSupport } from "../../notch/glass/live";
 import { settings, updateSettings } from "../../settings/store";
+import { SearchIndexContext } from "../settings/searchIndex";
 import { design, type Design } from "../../design/design";
 import { t } from "../../i18n";
 import { contrast, parseColor, toHex, withAlpha, type Rgba } from "./color";
@@ -203,8 +204,10 @@ function ThemeChoice() {
   const current = findTheme(activeThemeId(themes, new Date(), weather), themes.custom, system);
   const list = themeChoices(system, themes.custom);
 
-  // The preview only shows in Material's settings window (previewFor); elsewhere the grid schedules and writes nothing.
-  const previews = style === "material" && windowKind === "settings";
+  // The preview only shows in Material's settings window (previewFor); elsewhere the grid schedules and writes nothing. Nor does the
+  // search's hidden copy, which can go while the grid on screen shows one.
+  const indexed = useContext(SearchIndexContext);
+  const previews = style === "material" && windowKind === "settings" && !indexed;
   const timer = useRef(0);
   const stopPreview = () => {
     window.clearTimeout(timer.current);

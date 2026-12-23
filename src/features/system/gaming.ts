@@ -28,17 +28,37 @@ export function useGamingLive(): boolean {
 
 export const fps = createStore<{ value: number | null; error: string | null }>({ value: null, error: null });
 
-/** Poll FPS once a second while mounted and `active` (the readings in the closed row during gaming). */
-export function useFpsPolling(active = true) {
+/**
+ * Poll FPS once a second while mounted and `active` (the readings in the closed row during gaming). `settle` is for the settings, which
+ * only show whether counting works, while every poll keeps the trace session running: it stops at the second answer, as the first one
+ * starts the session and still has the last attempt's error (fps.rs), and asks again when the window gets the focus or `again` changes.
+ */
+export function useFpsPolling(active = true, settle = false, again?: unknown) {
   useEffect(() => {
     if (!active) return;
     let alive = true;
-    const load = () => void fetchFps().then((r) => alive && fps.set({ value: r.fps, error: r.error })).catch(() => {});
-    load();
-    const id = setInterval(load, 1000);
+    let stop = () => {};
+    const start = () => {
+      stop();
+      let answers = 0;
+      const load = () =>
+        void fetchFps()
+          .then((r) => {
+            if (!alive) return;
+            fps.set({ value: r.fps, error: r.error });
+            if (settle && ++answers === 2) window.clearInterval(id);
+          })
+          .catch(() => {});
+      const id = window.setInterval(load, 1000);
+      stop = () => window.clearInterval(id);
+      load();
+    };
+    start();
+    if (settle) window.addEventListener("focus", start);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
+      window.removeEventListener("focus", start);
     };
-  }, [active]);
+  }, [active, settle, again]);
 }

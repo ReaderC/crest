@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, startTransition, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { LinePeek } from "../../notch/preview";
 import { AnimatePresence, LayoutGroup, motion, Reorder, useReducedMotion, type MotionStyle, type Variants } from "motion/react";
 import {
@@ -64,7 +64,8 @@ import { MorphPath } from "../system/Morph";
 import { diagnosticsText } from "./diagnostics";
 import { cascades, scopeOptions, shellLayout, showsHeaderTitle } from "./shell";
 import { cascadeDelay } from "../../ui/cascade";
-import { searchSettings, type SearchEntry } from "./search";
+import { foldEntry, searchSettings, type Folded, type SearchEntry } from "./search";
+import { SearchedContext, SearchIndexContext } from "./searchIndex";
 import { github } from "../github/store";
 import { leetcode } from "../leetcode/store";
 import { settings, updateAsk, updateSettings, type AskProvider } from "../../settings/store";
@@ -300,7 +301,7 @@ let linkedPage: PageId | null = null;
 // In the browser's panel this view loads only as it opens (tabs.ts): the section that opened it was asked for before.
 followSection();
 
-type Hit = SearchEntry & { page: PageId; groupId: string };
+type Hit = SearchEntry & Folded & { page: PageId; groupId: string };
 
 const textOf = (el: Node | null | undefined) => el?.textContent?.trim() ?? "";
 /** The Row whose label and group a hit names, inside `root`. */
@@ -322,7 +323,7 @@ function readRows(root: HTMLElement): Hit[] {
       // A hint can be several texts (a description and a warning under it): each is an entry of its own, read and put into English apart.
       const hints = [...(row.querySelector("[data-row-hint]")?.childNodes ?? [])].map(textOf).filter(Boolean);
       const group = textOf(section?.querySelector(":scope > h3"));
-      return [{ page, groupId, label, hint: hints.join(" "), group, en: { label: english(label), hint: hints.map(english).filter(Boolean).join(" "), group: english(group) } }];
+      return [foldEntry({ page, groupId, label, hint: hints.join(" "), group, en: { label: english(label), hint: hints.map(english).filter(Boolean).join(" "), group: english(group) } })];
     }),
   );
 }
@@ -353,22 +354,40 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
   const iconColors = useIconColors();
   const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(820);
+  // What the width decides rather than the width, so a resize between two breakpoints renders nothing.
+  const [shell, setShell] = useState(() => shellLayout(820));
+  const [titleRoom, setTitleRoom] = useState(() => showsHeaderTitle(820, true));
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [rows, setRows] = useState<Hit[]>([]);
+  const [fieldFocused, setFieldFocused] = useState(false);
+  // Null until the index has been read.
+  const [rows, setRows] = useState<Hit[] | null>(null);
   const [target, setTarget] = useState<Hit | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  const hidden = useRef<HTMLDivElement>(null);
-  const searching = query.trim() !== "";
-  const results = searching ? searchSettings(rows, query) : [];
+  const typed = query.trim() !== "";
+  // The letter paints first and the results follow in the background. The page stays until they are there (the first ones wait for
+  // the index); an emptied field brings it back at once.
+  const sought = useDeferredValue(query);
+  const searched = sought.trim() !== "";
+  const searching = typed && searched && rows !== null;
   // Pomelo's schema is asked for only once its scope is opened or a search would look into it: nothing runs for the others.
   const lang = language.use();
   const wheelPackage = engine.use()?.wheel;
   // The search never starts the engine: it finds Pomelo's rows only once the scope was opened in this window (the schema is in memory).
   const wantsSchema = pomeloOffered && scopeOf(page) === "pomelo";
   const schemaRead = !!schema.use()?.pages.length;
-  const indexed = pages.filter((p) => scopeOf(p.id) !== "pomelo" || schemaRead);
+  const indexIds = pages
+    .filter((p) => scopeOf(p.id) !== "pomelo" || schemaRead)
+    .map((p) => p.id)
+    .join("\n");
+  // The index is there as soon as a search is on its way (the field focused, text in it), so no key waits for it.
+  const indexOn = useDeferredValue(fieldFocused || typed);
+  // The rows go with it. Not when it only mounts anew, as with a new style: the results on screen stay until it is read again.
+  useEffect(() => {
+    if (!indexOn) setRows(null);
+  }, [indexOn]);
+  // Display's rows depend on the monitors: read before it opens, it has them on its first frame.
+  useEffect(() => void readMonitors(), []);
   useEffect(() => {
     if (!wantsSchema) return;
     if (wheelPackage === undefined) void loadEngine();
@@ -382,15 +401,18 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
     setSearchOpen(true);
     settingsQuery.set(null);
   }, [asked]);
-  const layout = material ? shellLayout(width) : "list";
-  const contours = settings.use().themes.contours;
+  const layout = material ? shell : "list";
+  // This setting alone, not the whole store: the view needs no other.
+  const contours = useSyncExternalStore(settings.subscribe, () => settings.get().themes.contours);
   const backdrop = !!chrome && contours;
   const [contoursFailed, setContoursFailed] = useState(false);
   // Switched off by choice keeps today's light in the list; WebGL missing or lost gives the light in every layout.
   const light = backdrop ? (contoursFailed ? layout : null) : layout === "list" ? "list" : null;
   // In the rail and the row on top the search is a button, which opens the field.
   const compact = layout !== "list";
-  const fieldShown = !compact || searchOpen || searching;
+  const fieldShown = !compact || searchOpen || typed;
+  // A focused field that is taken away sends no blur: React holds the events back while it changes the page.
+  useEffect(() => setFieldFocused(document.activeElement === field.current), [material, layout, fieldShown]);
 
   // Decided once when the page shown changes, so a later render cannot take the labels away from groups still rising. Back from
   // the search to the same page is not a change of page.
@@ -406,32 +428,15 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
-    setWidth(el.getBoundingClientRect().width);
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    const measure = (width: number) => {
+      setShell(shellLayout(width));
+      setTitleRoom(showsHeaderTitle(width, true));
+    };
+    measure(el.getBoundingClientRect().width);
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
     observer.observe(el);
     return () => observer.disconnect();
   }, [material]);
-
-  // The index is the real pages, rendered hidden while searching and read again on every keystroke, so it never goes stale.
-  useLayoutEffect(() => {
-    if (searching && hidden.current) setRows(readRows(hidden.current));
-  }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Rows that wait for data (monitors, vault, plugins) join the hidden pages after the first read.
-  useEffect(() => {
-    const root = hidden.current;
-    if (!searching || !root) return;
-    let frame = 0;
-    const observer = new MutationObserver(() => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setRows(readRows(root)));
-    });
-    observer.observe(root, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
-  }, [searching]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -498,7 +503,11 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
         e.stopPropagation();
         setQuery("");
       }}
-      onBlur={(e) => !e.currentTarget.value && setSearchOpen(false)}
+      onFocus={() => setFieldFocused(true)}
+      onBlur={(e) => {
+        setFieldFocused(false);
+        if (!e.currentTarget.value) setSearchOpen(false);
+      }}
       autoFocus={compact}
       placeholder={t("Suchen")}
       aria-label={t("Suchen")}
@@ -571,7 +580,7 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
     <header className="relative flex h-14 shrink-0 items-center gap-2 ps-4 pe-2" onMouseDown={chrome.onDrag}>
       {compact && fieldShown
         ? searchPill("min-w-0 flex-1")
-        : showsHeaderTitle(width, !!chrome.center) && <h2 className="truncate text-display font-medium text-label">{pageName(info)}</h2>}
+        : (titleRoom || !chrome.center) && <h2 className="truncate text-display font-medium text-label">{pageName(info)}</h2>}
       {chrome.center && !(compact && fieldShown) && <div className="absolute left-1/2 -translate-x-1/2">{chrome.center}</div>}
       <button
         aria-label={t("Schließen")}
@@ -583,6 +592,9 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
       </button>
     </header>
   );
+
+  // The same element until the results change, so a key's own render does not draw the list again.
+  const found = useMemo(() => rows && <SearchResults hits={searchSettings(rows, sought)} pages={pages} onOpen={openHit} />, [rows, sought, indexIds, lang]);
 
   const pageArea = (
     // Ref on the stable container: popLayout doesn't pass refs to the child. A container only under Material: it also contains
@@ -600,23 +612,16 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
             : { initial: { opacity: 0 }, animate: { opacity: 1, transition: content.enter } })}
           exit={{ opacity: 0, transition: content.exit }}
         >
-          {searching ? <SearchResults hits={results} pages={pages} onOpen={openHit} /> : <PageContent page={page} />}
+          {searching ? found : <PageContent page={page} lang={lang} />}
         </motion.div>
       </AnimatePresence>
     </div>
   );
 
-  const hiddenIndex = searching && (
-    // Every page, never shown: only read for the index. The LayoutGroup keeps their layoutIds apart from the visible ones.
-    <div ref={hidden} hidden inert>
-      <LayoutGroup id="settings-search">
-        {indexed.map((p) => (
-          <div key={p.id} data-page={p.id}>
-            <PageContent page={p.id} />
-          </div>
-        ))}
-      </LayoutGroup>
-    </div>
+  const hiddenIndex = indexOn && (
+    <SearchedContext value={searched}>
+      <SearchIndex ids={indexIds} lang={lang} onRows={setRows} />
+    </SearchedContext>
   );
 
   if (material)
@@ -765,8 +770,61 @@ function NavMark({ id, size }: { id: string; size: 40 | 54 }) {
   );
 }
 
-/** One settings page's groups; also rendered hidden for the search index. */
-function PageContent({ page }: { page: PageId }) {
+/**
+ * Every page, never shown: only read for the search's rows. A memo of the page ids and the language, so a keystroke does not render
+ * it. The rows are read once all the pages are there and again when their text changes (rows that wait for data, a hint that changes),
+ * and handed on only when they differ. The LayoutGroup keeps its layoutIds apart from the visible ones.
+ */
+const SearchIndex = memo(function SearchIndex({ ids, lang, onRows }: { ids: string; lang: string; onRows: (rows: Hit[]) => void }) {
+  const hidden = useRef<HTMLDivElement>(null);
+  const pageIds = ids.split("\n") as PageId[];
+  // One page after another in the background: no frame waits for all of them, and a key pressed meanwhile costs only the page under way.
+  const [built, setBuilt] = useState(1);
+  const ready = built >= pageIds.length;
+  useEffect(() => {
+    if (!ready) startTransition(() => setBuilt(built + 1));
+  }, [ready, built]);
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const root = hidden.current!;
+    let last: string | null = null;
+    const read = () => {
+      const rows = readRows(root);
+      const key = rows.map((r) => `${r.page}|${r.groupId}|${r.group}|${r.label}|${r.hint}`).join("\n");
+      if (key === last) return;
+      last = key;
+      startTransition(() => onRows(rows));
+    };
+    read();
+    let frame = 0;
+    const observer = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(read);
+    });
+    // characterData too: React changes a text in place (a hint, a figure).
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [ready, ids, lang, onRows]);
+  return (
+    <div ref={hidden} hidden inert>
+      <SearchIndexContext value={true}>
+        <LayoutGroup id="settings-search">
+          {pageIds.slice(0, built).map((id) => (
+            <div key={id} data-page={id}>
+              <PageContent page={id} lang={lang} />
+            </div>
+          ))}
+        </LayoutGroup>
+      </SearchIndexContext>
+    </div>
+  );
+});
+
+/** One settings page's groups; also rendered hidden for the search index. A memo: `lang`, from the roots, brings a new language in. */
+const PageContent = memo(function PageContent({ page }: { page: PageId; lang: string }) {
   return (
     <>
       {page === "general" && (
@@ -843,7 +901,7 @@ function PageContent({ page }: { page: PageId }) {
       {page.startsWith("pomelo-") && <PomeloSchemaPage id={page.slice("pomelo-".length)} />}
     </>
   );
-}
+});
 
 /** Version, update check and install on click. Nothing downloads unasked. */
 function Updates() {
@@ -1287,16 +1345,27 @@ const statusAlerts: [keyof ClosedSettings["statusAlerts"], string, string, RowSy
   ["everywhere", "Überall anzeigen", "Lautstärke, Helligkeit, die Sperrtasten, das Mikrofon und das Kopieren auch über Vollbild-Apps und wenn Crest ausgeblendet ist; mit Windows-Anzeige ausblenden erscheint die von Windows nie", "all_inclusive"],
 ];
 
+/** The monitors last read: Display starts from them, so its rows are there from its first frame and nothing below them jumps. */
+let knownMonitors: MonitorInfo[] = [];
+const readMonitors = async () => {
+  const read = await display.monitors();
+  // The same list stays the same object, so a page that already shows it does not render again.
+  if (JSON.stringify(read) !== JSON.stringify(knownMonitors)) knownMonitors = read;
+  return knownMonitors;
+};
+
 /** Where and when the notch shows up. */
 function Display() {
   const s = settings.use();
   const d = s.display;
   const fpsError = fps.use().error;
-  // The unlock row shows once the counter has answered "no-admin", so ask while gaming mode is on, not only when a game is up.
-  useFpsPolling(!noWinApis && s.gaming.mode !== "off");
-  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [unlocks, setUnlocks] = useState(0);
+  // The unlock row shows once the counter has answered "no-admin", so ask while gaming mode is on, not only when a game is up, and
+  // again for a new mode or after an unlock.
+  useFpsPolling(!noWinApis && s.gaming.mode !== "off", true, `${s.gaming.mode} ${unlocks}`);
+  const [monitors, setMonitors] = useState(knownMonitors);
   useEffect(() => {
-    void display.monitors().then(setMonitors);
+    void readMonitors().then(setMonitors);
   }, []);
   const label = (m: MonitorInfo, i: number) => `${m.primary ? t("Hauptbildschirm") : t("Bildschirm {n}", { n: i + 1 })} · ${Math.floor(m.width)}×${Math.floor(m.height)}`;
 
@@ -1494,7 +1563,7 @@ function Display() {
               />
             </Row>
           )}
-          {fpsError === "no-admin" && <FpsUnlockRow />}
+          {fpsError === "no-admin" && <FpsUnlockRow onDone={() => setUnlocks((n) => n + 1)} />}
           {fpsError === "relogin" && (
             <Row icon="speed" label={t("FPS freischalten")} hint={t("Fertig: einmal ab- und wieder anmelden, dann laufen die FPS")}>
               <SignOut size={18} weight="bold" className="text-orange" />
@@ -1854,7 +1923,7 @@ function FocusSoundSettings() {
 }
 
 /** FPS without admin: unlock once instead of running the notch as administrator every time. */
-function FpsUnlockRow() {
+function FpsUnlockRow({ onDone }: { onDone: () => void }) {
   const [state, setState] = useState<"idle" | "busy" | "ok" | "relogin" | "cancelled" | "failed">("idle");
   const hint = {
     idle: t("Einmalige Windows-Abfrage, danach nie wieder Administratorrechte"),
@@ -1873,7 +1942,11 @@ function FpsUnlockRow() {
           disabled={state === "busy"}
           onClick={() => {
             setState("busy");
-            void unlockFps().then(setState);
+            void unlockFps().then((next) => {
+              setState(next);
+              // The row goes with the next answer: its check mark shows for a moment first.
+              window.setTimeout(onDone, 1000);
+            });
           }}
         >
           {t("Freischalten")}

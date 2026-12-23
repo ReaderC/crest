@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { filesEngine } from "../../platform/services";
 import { Button, Row, TextField } from "../../ui/controls";
 import { ArrowSquareOut } from "../../ui/iconset";
 import { locale, t } from "../../i18n";
+import { SearchedContext } from "../settings/searchIndex";
 import { priceShown, type License, type Price } from "./model";
 
 type Activation = { ok: boolean; state?: string; error?: string; message?: string };
@@ -76,9 +77,11 @@ export function LicenseRows({ installed, refresh = 0, takesLink = false }: { ins
   const [linked, setLinked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const searched = useContext(SearchedContext);
 
   const load = () => (installed ? filesEngine.license("status").then(setLicense) : Promise.resolve(setLicense(null))).catch(() => setLicense(null));
-  useEffect(() => void load(), [installed, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Each question starts the engine, so the settings search's hidden copy asks only once something is typed.
+  useEffect(() => void (searched && load()), [installed, refresh, searched]); // eslint-disable-line react-hooks/exhaustive-deps
   // A link's key, when the panel opens and while it stays open. Kept without the package, for once its download is done.
   useEffect(() => {
     const take = () =>

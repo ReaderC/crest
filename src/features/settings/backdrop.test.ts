@@ -13,7 +13,7 @@ const crestBranch = view.slice(crestAt, view.indexOf("\nfunction SearchResults")
 test("the backdrop is on only for the settings window with the switch on, first inside the Material root", () => {
   assert.ok(materialAt > 0 && crestAt > materialAt, "both branches found");
   // Read into a variable first: a hook behind && would run on some renders only.
-  assert.match(view, /const contours = settings\.use\(\)\.themes\.contours;\n\s*const backdrop = !!chrome && contours;/);
+  assert.match(view, /const contours = useSyncExternalStore\(settings\.subscribe, \(\) => settings\.get\(\)\.themes\.contours\);\n\s*const backdrop = !!chrome && contours;/);
   assert.match(view, /const \[contoursFailed, setContoursFailed\] = useState\(false\);/);
   const root = materialBranch.lastIndexOf("<div", materialBranch.indexOf("ref={root}"));
   const rootTag = materialBranch.slice(root, materialBranch.indexOf(">", materialBranch.indexOf("data-contours", root)) + 1);
@@ -93,7 +93,7 @@ test("the navigation's mark morphs per page in the settings window's list and ra
   }
   // Each of the two functions keeps its own doc comment right above it.
   assert.match(view, /\n\/\*\* The settings window's mark[^\n]*\*\/\nfunction NavMark\(/);
-  assert.match(view, /\n\/\*\* One settings page's groups[^\n]*\*\/\nfunction PageContent\(/);
+  assert.match(view, /\n\/\*\* One settings page's groups[^\n]*\*\/\nconst PageContent = memo\(function PageContent\(/);
 });
 
 test("the Material navigation's pill slides under the items it crosses, inside the navigation only", () => {

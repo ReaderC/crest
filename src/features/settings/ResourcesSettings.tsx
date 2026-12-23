@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { t } from "../../i18n";
 import { resources, type ResourcesNow } from "../../platform/services";
 import { settings, updateSettings } from "../../settings/store";
@@ -9,6 +9,7 @@ import { setTaskbar } from "../taskbar/store";
 import { useTaskbarShown } from "../taskbar/TaskbarSettings";
 import { GlassFps } from "../themes/ThemeSettings";
 import { formatNow, resourceRows, type ResourceId } from "./resources";
+import { SearchIndexContext } from "./searchIndex";
 
 /** How often the live figures are read, only while the page is open. */
 const EVERY_MS = 2000;
@@ -32,19 +33,20 @@ export function ResourcesSettings() {
   );
 }
 
-/** The live figures, read every 2 s while this page is open and never otherwise. */
+/** The live figures, read every 2 s while this page is open and never otherwise; once in the search's hidden copy, for the hint's words. */
 function Now() {
   const [now, setNow] = useState<ResourcesNow | null>(null);
+  const indexed = useContext(SearchIndexContext);
   useEffect(() => {
     let alive = true;
     const read = () => void resources.now().then((n) => alive && setNow(n)).catch(() => {});
     read();
-    const id = window.setInterval(read, EVERY_MS);
+    const id = indexed ? 0 : window.setInterval(read, EVERY_MS);
     return () => {
       alive = false;
       window.clearInterval(id);
     };
-  }, []);
+  }, [indexed]);
   const f = now && formatNow(now);
   const dash = "–";
   return (

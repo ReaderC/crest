@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { formatBytes } from "../../lib/format";
 import { isNative } from "../../platform/native";
 import { windowKind } from "../../lib/windowKind";
@@ -9,6 +9,7 @@ import { language, t } from "../../i18n";
 import { engineLang } from "../files/model";
 import { LicenseRows, PomeloSite } from "../files/LicenseRows";
 import { cancelDownload, download, downloadFailed, downloading, engine, loadEngine } from "../files/store";
+import { SearchIndexContext } from "../settings/searchIndex";
 import { groupTitle, keyOf, listText, packageNeed, parseList, parseWhole, RETRY_PHASES, rowSymbol, selectWidth, shortPath, shownRows, valueOf, type Control, type SchemaRow, type WheelState } from "./model";
 import { followWheel, forgetSchema, pomeloValues, reloadPomeloValues, schema, setPomeloValue, wheelState } from "./store";
 
@@ -48,6 +49,7 @@ export function PomeloMain() {
   const [store, setStore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const indexed = useContext(SearchIndexContext);
   useEffect(() => {
     void loadEngine();
     followWheel();
@@ -145,7 +147,8 @@ export function PomeloMain() {
         </Row>
       </Group>
       <Group title={t("Lizenz")} id="settings-pomelo-license">
-        <LicenseRows installed={!!status?.version} refresh={wheel.locked ? 1 : 0} takesLink={windowKind === "settings"} />
+        {/* The search's hidden copy leaves a link's key to the page on screen: it is given once. */}
+        <LicenseRows installed={!!status?.version} refresh={wheel.locked ? 1 : 0} takesLink={windowKind === "settings" && !indexed} />
         <Row icon="receipt_long" label={t("Gratis-Dateien")} hint={t("Die ersten 20 Dateien sind gratis, danach 2 pro Tag. Das Rad und das Tool Dateien zählen zusammen.")} />
       </Group>
     </>
@@ -158,11 +161,15 @@ export function PomeloSchemaPage({ id }: { id: string }) {
   const values = pomeloValues.use();
   const ready = wheelState.use().phase === "ready";
   useEffect(followWheel, []);
-  // Pomelo's own window (Open on a row) may change any setting: read again when this window comes back to the front.
+  // Pomelo's own window (Open on a row) may change any setting: read again when this window comes back to the front. A page on screen
+  // does it with a function of its own, which no other page takes along as it goes. The settings search's hidden copies come and go
+  // together and share one, as each read starts the engine.
+  const indexed = useContext(SearchIndexContext);
   useEffect(() => {
-    window.addEventListener("focus", reloadPomeloValues);
-    return () => window.removeEventListener("focus", reloadPomeloValues);
-  }, []);
+    const read = indexed ? reloadPomeloValues : () => void reloadPomeloValues();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, [indexed]);
   if (!loaded) return <div className="px-3 pt-2 text-caption text-label-3">{t("Wird geladen …")}</div>;
   const page = loaded.pages.find((p) => p.id === id);
   if (!page) return <div className="px-3 pt-2 text-caption text-label-3">{t("Fehlgeschlagen")}</div>;

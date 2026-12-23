@@ -32,11 +32,13 @@ export function NoticeSwitches() {
   const status = sourceStatus.use();
   const failed = requestFailed.use();
   const store = update.use().store;
-  // Access may have changed in Windows Settings while Crest ran: read again when the page opens and when its window comes back.
+  // Access may have changed in Windows Settings while Crest ran: read again when the page opens and when its window comes back. With a
+  // function of its own: the settings search's hidden copy goes while the page stays, and would take a shared one along.
   useEffect(() => {
-    refreshStatus();
-    window.addEventListener("focus", refreshStatus);
-    return () => window.removeEventListener("focus", refreshStatus);
+    const read = () => refreshStatus();
+    read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
   }, []);
 
   // On Linux the source is the desktop's notifications, and there is nothing of Windows' to say about it.

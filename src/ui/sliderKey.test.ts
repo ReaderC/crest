@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { sliderKey, wheelAmount, wheelStep, wheelTakes } from "./sliderKey.ts";
+import { handOn, sliderKey, wheelAmount, wheelStep, wheelTakes } from "./sliderKey.ts";
 
 test("arrows move by a step and stop at the ends, Home and End jump, other keys do nothing", () => {
   assert.equal(sliderKey("ArrowRight", 40, 5, 0, 100), 45);
@@ -12,6 +12,17 @@ test("arrows move by a step and stop at the ends, Home and End jump, other keys 
   assert.equal(sliderKey("Home", 40, 5, 10, 90), 10);
   assert.equal(sliderKey("End", 40, 5, 10, 90), 90);
   assert.equal(sliderKey("Tab", 40, 5, 0, 100), undefined);
+});
+
+test("a drag hands each step on once, also when the next move comes before the slider has rendered the last one", () => {
+  const got: number[] = [];
+  const slider = { value: 40, onChange: (v: number) => void got.push(v) };
+  // Pointer moves of a drag with no render in between.
+  for (const v of [40, 40, 45, 45, 45, 50]) handOn(slider, v);
+  assert.deepEqual(got, [45, 50]);
+  // Back to where the drag started, which the slider still draws.
+  handOn(slider, 40);
+  assert.deepEqual(got, [45, 50, 40]);
 });
 
 test("the wheel moves one notch once 40 px have gathered, up raises, a line counts 16 px", () => {

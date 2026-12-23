@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useContext, useEffect, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { AnimatePresence } from "motion/react";
 import { Check, Plus, X } from "../../ui/iconset";
 import { t } from "../../i18n";
@@ -12,6 +12,7 @@ import type { RowSymbol } from "../../ui/materialNames";
 import { Button, Group, Row, Segmented, Select, Switch } from "../../ui/controls";
 import { clocks } from "../clocks/store";
 import { normalizeZones } from "../clocks/zones";
+import { SearchIndexContext } from "../settings/searchIndex";
 import { liveSupport } from "../../notch/glass/live";
 import { darkInk, useClosedInk } from "../themes/store";
 import { barLook } from "./look";
@@ -170,6 +171,8 @@ export function WidgetsPage() {
   fontEpoch.use();
   const s = settings.use();
   const zones = normalizeZones(clocks.use());
+  // The settings search reads only the rows of its hidden copy: the versions, each drawn as on the bar, are most of this page's work.
+  const indexed = useContext(SearchIndexContext);
   return (
     <>
       <Group id="settings-taskbar-widgets">
@@ -177,7 +180,7 @@ export function WidgetsPage() {
         {PART_IDS.map((id) => (
           <div key={id}>
             <WidgetRow id={id} s={s} zoned={zones.length > 0} />
-            <Versions id={id} s={s} zones={zones} />
+            {!indexed && <Versions id={id} s={s} zones={zones} />}
             {id === "unread" && <UnreadPicks />}
           </div>
         ))}

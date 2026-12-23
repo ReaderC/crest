@@ -4,6 +4,16 @@ export function sliderKey(key: string, value: number, step: number, min: number,
   return to === undefined ? undefined : Math.min(max, Math.max(min, to));
 }
 
+/**
+ * Hands `v` on to the slider's owner; one the slider already has is dropped (most pointer moves of a drag), so it writes and renders
+ * nothing. The value counts from here on: the next move can come before this one's render.
+ */
+export function handOn(slider: { value: number; onChange: (v: number) => void }, v: number) {
+  if (v === slider.value) return;
+  slider.value = v;
+  slider.onChange(v);
+}
+
 /** A wheel event on a slider: one notch once 40 px have gathered (a line counts 16 px), then the count starts again from 0. */
 export function wheelStep(acc: number, deltaY: number, deltaMode: number): { dir: -1 | 0 | 1; acc: number } {
   // A touchpad sends many small events; the count holds them together, and one mouse notch (100 px in Chromium) is one step. Up raises.
