@@ -68,7 +68,7 @@ import { lang, t, type Language } from "../i18n";
 import { timer, useSecondTick } from "../features/timer/store";
 import { dueTasks } from "../features/todos/store";
 import { asks, popping } from "../features/notices/store";
-import { powerWarning } from "../features/overview/store";
+import { powerTimer, powerWarning } from "../features/overview/store";
 import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedInk, useThemedAccent } from "../features/themes/store";
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL, plusInk } from "../features/themes/themes";
@@ -128,7 +128,9 @@ export function Notch() {
   const alert = idleLine && (urgent || statusOn || popped);
   // Plugin tools exist once their list has been read (findTab reads it). The same array while neither changes, for the memo'd Dock.
   const installed = plugins.use();
-  const visible = useMemo(() => toolSettings.filter((t) => t.enabled).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t), [toolSettings, installed]);
+  // A scheduled action counts down in Overview and is cancelled there, so the tool stays until then, also when switched off meanwhile.
+  const scheduled = powerTimer.use() !== null;
+  const visible = useMemo(() => toolSettings.filter((t) => t.enabled || (scheduled && t.id === "overview")).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t), [toolSettings, installed, scheduled]);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
   const tab = pageTabs.find((t) => t.id === tabId) ?? visible.find((t) => t.id === tabId) ?? visible[0] ?? tabs[0];
@@ -469,10 +471,13 @@ export function Notch() {
     reveal("power", true);
     return () => reveal("power", false);
   }, [powerWarnOn, behavior.behind, windowHidden, hiddenForFullscreen]);
+  // The last ten seconds: the closed notch counts down in its card, with Cancel; the open panel only in Overview.
   useEffect(() => {
-    // A hidden window can show a notice but cannot show or dismiss an open panel.
-    if (powerWarningNow?.final && !windowHidden && !hiddenForFullscreen) openOn("overview");
-  }, [powerWarningNow?.final, windowHidden, hiddenForFullscreen]);
+    if (!powerWarningNow?.final) return;
+    // The resize mode shows no card.
+    if (editing) closedEdit.set(false);
+    if (status === "open") navigate("overview");
+  }, [powerWarningNow?.final, status, editing]);
 
   // Right click on the notch opens the settings; text fields keep their menu.
   const onContextMenu = (e: React.MouseEvent) => {
