@@ -1144,7 +1144,7 @@ pub fn emit_level(app: &AppHandle, kind: &str, level: u8, muted: bool) {
     crate::osd::after_change();
 }
 
-/// From the settings: external monitors are read over DDC/CI only while the Brightness alert is on, Caps Lock and Num Lock only
+/// From the settings: external monitors are read over DDC/CI only while the frontend says so (status.ts ddcRead), Caps Lock and Num Lock only
 /// while theirs is on and can show, Insert likewise with its own, Do Not Disturb likewise, the Bluetooth watcher and the volume and
 /// microphone callbacks only while their alerts are, other screens follow an outside brightness change with `brightness_all`, and the Windows indicator is hidden only while the frontend says Crest's HUD
 /// replaces it (`osd_armed`: the option is on, even if it is not hiding just now).

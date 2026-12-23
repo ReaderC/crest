@@ -223,6 +223,13 @@ export const INDICATORS: ReadonlySet<StatusAlert["kind"]> = new Set(["volume", "
 /** Whether an alert is dropped for a fullscreen app on the notch's monitor: every one is, but an indicator with `everywhere` on. */
 export const heldBack = (kind: StatusAlert["kind"], now: { fullscreen: boolean; everywhere: boolean }): boolean => now.fullscreen && !(now.everywhere && INDICATORS.has(kind));
 
+/**
+ * Whether external monitors are read over DDC/CI for a brightness change made outside Crest (brightness.rs): while its alert is on and would
+ * not be dropped, and with the same brightness on every screen (`all`) also when it would, for the others to follow a monitor's own buttons.
+ */
+export const ddcRead = (alerts: { brightness: boolean; everywhere: boolean }, now: { focus: boolean; fullscreen: boolean; all: boolean }): boolean =>
+  alerts.brightness && (now.all || (!now.focus && !heldBack("brightness", { fullscreen: now.fullscreen, everywhere: alerts.everywhere })));
+
 type OsdAlerts = { volume: boolean; brightness: boolean; hideOsd: boolean; everywhere?: boolean };
 
 /** Whether the option to hide the Windows indicator is in force: Crest's HUD stands in for both volume and brightness (Windows draws them in one flyout). */

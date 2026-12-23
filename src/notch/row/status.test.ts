@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STATUS, airplaneAlert, btAlert, btIcon, chargedAlert, clipAlert, displayAlert, focusAlert, heldBack, levelAlert, lockAlert, mergeSeed, micAlert, modeAlert, netAlert, osdArmed, osdHidden, outputAlert, powerAlert, saverAlert, upgradePlugAlert } from "./status.ts";
+import { STATUS, airplaneAlert, btAlert, btIcon, chargedAlert, clipAlert, ddcRead, displayAlert, focusAlert, heldBack, levelAlert, lockAlert, mergeSeed, micAlert, modeAlert, netAlert, osdArmed, osdHidden, outputAlert, powerAlert, saverAlert, upgradePlugAlert } from "./status.ts";
 
 const tr = (k: string, v: Record<string, string | number> = {}) => k.replace(/\{(\w+)\}/g, (_, x) => String(v[x]));
 const s = (ac: boolean, percent: number | null, battery = true, charging = ac) => ({ ac, percent, battery, charging });
@@ -166,6 +166,19 @@ test("fullscreen: alerts wait it out, the indicators not when shown everywhere",
   assert.equal(heldBack("bt", { fullscreen: true, everywhere: true }), true);
   assert.equal(heldBack("power", { fullscreen: true, everywhere: true }), true);
   assert.equal(heldBack("brightness", { fullscreen: false, everywhere: false }), false);
+});
+test("external monitors are read for the brightness alert only while it can show, or for the other screens to follow", () => {
+  const on = { brightness: true, everywhere: false }, now = { focus: false, fullscreen: false, all: false };
+  assert.equal(ddcRead(on, now), true);
+  assert.equal(ddcRead({ ...on, brightness: false }, { ...now, all: true }), false);
+  // A game or a film drops the alert, so the monitors are left alone meanwhile; not with the indicators everywhere.
+  assert.equal(ddcRead(on, { ...now, fullscreen: true }), false);
+  assert.equal(ddcRead({ ...on, everywhere: true }, { ...now, fullscreen: true }), true);
+  // Focus mode drops it either way.
+  assert.equal(ddcRead(on, { ...now, focus: true }), false);
+  assert.equal(ddcRead({ ...on, everywhere: true }, { ...now, focus: true }), false);
+  // The same brightness on every screen: a monitor's own buttons move the others then too.
+  assert.equal(ddcRead(on, { focus: true, fullscreen: true, all: true }), true);
 });
 test("lock: Caps Lock and Num Lock", () => {
   // Caps Lock switched on is a red padlock, switched off an open one in the text's colour.

@@ -11,7 +11,7 @@ import { screen } from "../window/store";
 import { presentingNow } from "../privacy/store";
 import { t } from "../../i18n";
 import {
-  INDICATORS, STATUS, airplaneAlert, btAlert, chargedAlert, clipAlert, displayAlert, focusAlert, heldBack, levelAlert, lockAlert, micAlert, modeAlert, netAlert, osdArmed, osdHidden,
+  INDICATORS, STATUS, airplaneAlert, btAlert, chargedAlert, clipAlert, ddcRead, displayAlert, focusAlert, heldBack, levelAlert, lockAlert, micAlert, modeAlert, netAlert, osdArmed, osdHidden,
   outputAlert, powerAlert, saverAlert, upgradePlugAlert, mergeSeed, type Charge, type LowBattery, type PowerState, type StatusAlert,
 } from "../../notch/row/status";
 
@@ -151,11 +151,12 @@ export function startStatusWatch() {
     const quiet = inFocus || fullscreen.get();
     // Alerts are dropped while quiet, so the key poll rests too (over a fullscreen app not when the indicators show everywhere, in focus mode
     // always), and so does the Do not disturb poll: Windows can switch it on for a game or a fullscreen app, and its end would alert as the game
-    // closes. Bluetooth, volume and microphone run while their own alerts are on.
+    // closes. The external monitors' poll rests like the keys' (ddcRead). Bluetooth, volume and microphone run while their own alerts are on.
     // Off, the watcher forgets the devices; the next scan is a new baseline, so the ones remembered here would hide a reconnect.
     if (!alerts.bt) devices.clear();
     const keys = !inFocus && (!fullscreen.get() || alerts.everywhere);
-    const c = { ddc: alerts.brightness, locks: alerts.lock && keys, insert: alerts.insert && keys, bt: alerts.bt, volume: alerts.volume, mic: alerts.mic, focus: alerts.focus && !quiet, hideOsd: osdHidden(alerts, { focus: inFocus, fullscreen: fullscreen.get(), hidden: screen.get() === "hide" || windowHidden }), osdArmed: osdArmed(alerts), brightnessAll: settings.get().display.brightnessAll };
+    const all = settings.get().display.brightnessAll;
+    const c = { ddc: ddcRead(alerts, { focus: inFocus, fullscreen: fullscreen.get(), all }), locks: alerts.lock && keys, insert: alerts.insert && keys, bt: alerts.bt, volume: alerts.volume, mic: alerts.mic, focus: alerts.focus && !quiet, hideOsd: osdHidden(alerts, { focus: inFocus, fullscreen: fullscreen.get(), hidden: screen.get() === "hide" || windowHidden }), osdArmed: osdArmed(alerts), brightnessAll: all };
     if (JSON.stringify(c) === sent) return;
     sent = JSON.stringify(c);
     status.configure(c);

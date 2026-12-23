@@ -173,7 +173,7 @@ static VOLUME: AtomicBool = AtomicBool::new(false);
 static BRIGHTNESS: AtomicBool = AtomicBool::new(false);
 static STARTED: Once = Once::new();
 
-/// What the page wants watched: `ddc` is its brightness setting, `locks` the Caps and Num Lock notices (off in a full-screen app),
+/// What the page wants watched: `ddc` the brightness notices, `locks` the Caps and Num Lock ones (both off in a full-screen app),
 /// `bt` the Bluetooth ones, `volume` the volume ones. The rest of the arguments are Windows' (hiding its own flyout).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -339,6 +339,9 @@ fn watch(app: AppHandle, events: Receiver<Event>) {
             *volume.0.lock().unwrap() = None;
         } else if volume.0.lock().unwrap().is_none() {
             let _ = volume.changed(controls::volume_percent().unwrap_or((0, false)));
+        }
+        if !BRIGHTNESS.load(Ordering::Relaxed) {
+            *brightness.0.lock().unwrap() = None;
         }
     }
 }
