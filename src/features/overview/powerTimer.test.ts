@@ -93,7 +93,7 @@ test("powerTimerAfterGap: waking near or within a minute past due restarts a fre
   // Waking 30 s after due (within 60 s stale window) restarts a fresh 10 s countdown.
   const wakeAfter = timer.endsAt + 30_000;
   const restarted = powerTimerAfterGap(timer, wakeAfter, 60_000);
-  assert.deepEqual(restarted, { ...timer, endsAt: wakeAfter + POWER_TIMER_FINAL_S * 1000 });
+  assert.deepEqual(restarted, { ...timer, endsAt: wakeAfter + POWER_TIMER_FINAL_S * 1000, restarted: true });
   // Waking more than 60 s past due is stale and does not restart.
   assert.equal(powerTimerAfterGap(timer, timer.endsAt + POWER_TIMER_STALE_MS + 1, 120_000), null);
 });
@@ -102,4 +102,30 @@ test("defaultTimeValue formats 24h HH:MM with zero padding", () => {
   const now = new Date(2026, 11, 17, 8, 5, 0, 0).getTime();
   assert.equal(defaultTimeValue(now, 30), "08:35");
   assert.equal(defaultTimeValue(now, 60), "09:05");
+});
+
+test("a second sleep inside the fresh countdown gets its own ten seconds", () => {
+  let timer = scheduleAfter("shutdown", 15, 1_000_000)!;
+  const due = timer.endsAt;
+  let last = due - 1000, fired: number | null = null;
+  // Awake 30 s late, asleep again three seconds later for twenty.
+  for (const s of [30, 31, 32, 33, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63]) {
+    const at = due + s * 1000, next = powerTimerAfterGap(timer, at, at - last);
+    last = at;
+    if (next) timer = next;
+    else if (fired === null && powerTimerState(timer, at) === "fire") fired = s;
+  }
+  assert.equal(fired, 63);
+});
+
+test("a hidden page the browser slows to a tick a minute still runs the action", () => {
+  const now = new Date(2026, 11, 23, 23, 0).getTime();
+  let timer = scheduleAfter("shutdown", 15, now)!;
+  let fired: number | null = null;
+  for (let tick = now + 60_000; tick <= now + 30 * 60_000 && fired === null; tick += 60_000) {
+    const restarted = powerTimerAfterGap(timer, tick, 60_000);
+    if (restarted) timer = restarted;
+    else if (powerTimerState(timer, tick) === "fire") fired = tick;
+  }
+  assert.equal(fired, now + 16 * 60_000, "one fresh countdown, then it runs");
 });

@@ -24,6 +24,8 @@ export interface PowerTimer {
   /** When it was scheduled: the closed notch's ring empties from here to `endsAt`. */
   startedAt: number;
   endsAt: number;
+  /** Had its fresh countdown after a gap, with no tick on time since: the next late tick runs the action. */
+  restarted?: boolean;
 }
 
 /** Schedules `action` after `minutes` (1..1440). */
@@ -101,13 +103,14 @@ export function powerTimerState(timer: PowerTimer | null, now: number): "none" |
 /**
  * If a tick arrives after a sleep/pause gap (`gapMs > POWER_TIMER_GAP_MS`) when the timer is already inside the final
  * countdown or within `POWER_TIMER_STALE_MS` past `endsAt`, extend `endsAt` to give a fresh 10 s countdown with Cancel.
+ * Once, until a tick comes on time again: a hidden page may get one tick a minute, and each would put the action off again.
  */
 export function powerTimerAfterGap(timer: PowerTimer, now: number, gapMs: number): PowerTimer | null {
-  if (gapMs <= POWER_TIMER_GAP_MS) return null;
-  if (now - timer.endsAt > POWER_TIMER_STALE_MS) return null;
+  if (gapMs <= POWER_TIMER_GAP_MS) return timer.restarted ? { ...timer, restarted: false } : null;
+  if (timer.restarted || now - timer.endsAt > POWER_TIMER_STALE_MS) return null;
   const finalMs = POWER_TIMER_FINAL_S * 1000;
   if (timer.endsAt - now >= finalMs) return null;
-  return { ...timer, endsAt: now + finalMs };
+  return { ...timer, endsAt: now + finalMs, restarted: true };
 }
 
 /** Formats `now + offsetMinutes` as `HH:MM` (24h) for the time input's default value. */
