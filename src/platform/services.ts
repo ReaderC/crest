@@ -858,6 +858,8 @@ export interface DiscordMember {
   name: string;
   avatar: string;
   speaking: boolean;
+  /** Monotonic order of the most recent SPEAKING_START while speaking (0 when silent). */
+  speakingAt?: number;
   muted: boolean;
 }
 
@@ -868,6 +870,8 @@ export interface DiscordCall {
   guildIcon: string | null;
   mute: boolean;
   deaf: boolean;
+  /** Discord input mode is Push-to-Talk. */
+  pushToTalk?: boolean;
   /** You are speaking right now. */
   speaking: boolean;
   members: DiscordMember[];

@@ -23,7 +23,7 @@ import { RING, RING_GAP, Ring, ringProps, ringProviders } from "./parts/Rings";
 import { READING_GAP, ReadingView, readingWidth, useReadings } from "./parts/Readings";
 import { Clock, clockWidth } from "./parts/Clock";
 import { TimerPart, timerWidth } from "./parts/TimerPart";
-import { DISCORD_WIDTH, DiscordPart } from "./parts/DiscordPart";
+import { DiscordPart, discordWidth } from "./parts/DiscordPart";
 import { GithubPart, githubWidth, useGithubToday } from "./parts/GithubPart";
 import { LeetcodePart, leetcodeWidth, useLeetcodeToday } from "./parts/LeetcodePart";
 import { WeatherPart, useWeatherNow, weatherWidth } from "./parts/WeatherPart";
@@ -81,7 +81,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   useRowVisible();
   fontEpoch.use();
   // One subscription per part of the settings the row reads, so a change elsewhere (a slider in Settings) leaves it alone.
-  const closed = settings.use((s) => s.closed), music = settings.use((s) => s.music), h12 = settings.use((s) => s.units.clock === "12");
+  const closed = settings.use((s) => s.closed), music = settings.use((s) => s.music), h12 = settings.use((s) => s.units.clock === "12"), speakers = settings.use((s) => s.discord.closedSpeakers);
   const np = useNowPlaying();
   const playing = useHeld(!!np?.isPlaying, RELEASE_CAPTURE_MS);
   const running = timer.use().endsAt !== null;
@@ -134,7 +134,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     if (lyricOnly && !besideLyric(id, gaming)) continue;
     if (!lyricOnly && musicOnly && !shownWhileMusicOnly(id, gaming, !!titleLyric)) continue;
     if (id === "timer" && running) fixed(id, timerWidth(timer.get().duration), () => <TimerPart paused={covered} />);
-    else if (id === "discord" && call) fixed(id, DISCORD_WIDTH, () => <DiscordPart call={call} paused={covered} />);
+    else if (id === "discord" && call) fixed(id, discordWidth(speakers), () => <DiscordPart call={call} paused={covered} showSpeakers={speakers} />);
     else if (id === "equalizer" && np && playing) fixed(id, 16, () => <Equalizer playing={np.isPlaying && !covered} />);
     else if (id === "github" && gh) fixed(id, githubWidth(gh.count), () => <GithubPart count={gh.count} level={gh.level} />);
     else if (id === "leetcode" && lc) fixed(id, leetcodeWidth(lc.count), () => <LeetcodePart count={lc.count} level={lc.level} />);

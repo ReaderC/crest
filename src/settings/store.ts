@@ -109,7 +109,7 @@ export interface Settings {
   /** Dots like on iPhone: mic/camera (green) or screen recording (red) in use. */
   privacyDots: boolean;
   /** Discord call in the notch (local RPC, on = Discord tool enabled). The client secret is stored with the secrets. */
-  discord: { clientId: string };
+  discord: { clientId: string; closedSpeakers: boolean };
   alarm: { sound: AlarmSound; volume: number; duration: AlarmDuration };
   /** Interface language: "system" follows Windows (English when it is not one of src/i18n/core.ts). */
   lang: LanguageSetting;
@@ -257,7 +257,7 @@ const defaults: Settings = {
   closedSize: CLOSED_SIZE_DEFAULTS,
   gaming: { mode: "off", monitor: "fullscreen" },
   privacyDots: false,
-  discord: { clientId: "" },
+  discord: { clientId: "", closedSpeakers: false },
   alarm: { sound: "chime", volume: 0.7, duration: 5 },
   lang: "system",
   units: regionUnits(),
@@ -404,7 +404,7 @@ function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s 
       brightnessStep: normalizeBrightnessStep(s.display?.brightnessStep),
       y: fitCapsuleTop(s.display?.y), monitorMode: noWinApis ? "chosen" : normalizeMonitorMode(s.display?.monitorMode), monitorBehavior: normalizeMonitorBehavior(s.display?.monitorBehavior) },
     gaming: { ...defaults.gaming, ...s.gaming, monitor: normalizeGamingMonitor(s.gaming?.monitor) },
-    discord: { ...defaults.discord, ...s.discord },
+    discord: { ...defaults.discord, ...s.discord, closedSpeakers: s.discord?.closedSpeakers === true },
     alarm: { ...defaults.alarm, ...s.alarm },
     units: { ...defaults.units, ...s.units },
     rainRadius: normalizeRainRadius(s.rainRadius),
