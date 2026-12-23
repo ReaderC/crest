@@ -14,7 +14,7 @@ import { useGamingLive } from "../../features/system/gaming";
 import { usage } from "../../features/usage/store";
 import { Dots, dotsWidth, usePrivacyDots } from "../../features/privacy/PrivacyDots";
 import { naturalWidth, planVisible, type PlacedPart, type RowItem } from "./layout";
-import { besideLyric, lyricsButtonAllows, partTool, pausedMusicVisibility, shownWhileMusicOnly, trackCaption } from "./parts";
+import { besideLyric, closedLyricsActive, lyricsButtonAllows, partTool, pausedMusicVisibility, shownWhileMusicOnly, trackCaption } from "./parts";
 import { useRowVisible } from "./visibility";
 import { CAPTION_FONT, fontEpoch, measureText } from "./measure";
 import { Carousel } from "./Carousel";
@@ -107,7 +107,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const shown = pausedMusicVisibility(playing, music.hideWhenPaused);
   // With its switch on, the lyrics button in Music shows and hides them here too (#209).
   const lyricsOn = lyricsButtonAllows(music);
-  const lyricsEnabled = lyricsOn && ((closed.parts.title && music.titleLyrics) || music.notchLyrics);
+  const lyricsEnabled = lyricsOn && closedLyricsActive(closed, music);
   const lyric = useRememberedLyric(np, useClosedLyric(np, lyricsEnabled, { roman: music.closedRoman === true, translation: music.closedTranslation === true, both: music.closedTranslationOriginal === true }));
   // Lyric mode of the title part: the current line while shown; the title before the first line, in long pauses,
   // while paused (when lyrics are hidden on pause) and without lyrics.

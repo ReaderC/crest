@@ -4,6 +4,8 @@ import { CaretUp } from "../../ui/iconset";
 import { settings } from "../../settings/store";
 import { isMac, isNative } from "../../platform/native";
 import { Button, Group, Row, Segmented, Select, SubSwitch, Switch } from "../../ui/controls";
+import { across } from "../../notch/edge";
+import { closedLyricsActive } from "../../notch/row/parts";
 import { sourceName } from "./sources";
 import { LYRIC_SOURCES } from "./lyricSources";
 import { setMusic } from "./music";
@@ -22,6 +24,15 @@ export function MusicSettings() {
   const s = settings.use();
   const music = s.music;
   const sources = music.lyricSources;
+  const lyricsInClosed = closedLyricsActive(s.closed, music);
+  const lyricsAny = lyricsInClosed || music.titleLyrics;
+  const sideEdge = across(s.dock.edge);
+  const lineOnly = s.display.idleStyle === "line" && s.display.linePeek === "line";
+  const notchLyricsHint = sideEdge
+    ? t("Auf dem linken und rechten Bildschirmrand nicht verfügbar")
+    : lineOnly
+      ? t("Bei der dünnen Linie als geschlossenem Stil nicht sichtbar")
+      : t("Zeigt beim Abspielen nur Cover und die aktuelle Zeile, die Notch passt sich jeder Zeile an");
   const moveUp = (i: number) => setMusic({ lyricSources: [...sources.slice(0, i - 1), sources[i], sources[i - 1], ...sources.slice(i + 1)] });
   return (
     <>
@@ -29,30 +40,30 @@ export function MusicSettings() {
         <Row icon="wallpaper" label={t("Cover als Hintergrund")} hint={t("Zeigt das Albumcover verschwommen hinter dem ganzen Musik-Fenster")}>
           <Switch label={t("Cover als Hintergrund")} checked={music.coverBackground} onChange={(coverBackground) => setMusic({ coverBackground })} />
         </Row>
-        <Row icon="lyrics" label={t("Songtext in der geschlossenen Notch")} hint={t("Zeigt beim Abspielen nur Cover und die aktuelle Zeile, die Notch passt sich jeder Zeile an")}>
+        <Row icon="lyrics" label={t("Songtext in der geschlossenen Notch")} hint={notchLyricsHint}>
           <Switch label={t("Songtext in der geschlossenen Notch")} checked={music.notchLyrics} onChange={(notchLyrics) => setMusic({ notchLyrics })} />
         </Row>
-        {(music.notchLyrics || music.titleLyrics) && (
+        {lyricsAny && (
           <Row icon="translate" label={t("Übersetzung in der geschlossenen Notch")} hint={t("Songs mit Übersetzung zeigen dort die übersetzte Zeile statt des Originals")}>
             <Switch label={t("Übersetzung in der geschlossenen Notch")} checked={music.closedTranslation} onChange={(closedTranslation) => setMusic({ closedTranslation })} />
           </Row>
         )}
-        {(music.notchLyrics || music.titleLyrics) && music.closedTranslation && (
+        {lyricsInClosed && music.closedTranslation && (
           <Row icon="translate" label={t("Original unter der Übersetzung")} hint={t("Zeigt die übersetzte Zeile normal und das Original kleiner direkt darunter in der geschlossenen Notch")}>
             <Switch label={t("Original unter der Übersetzung")} checked={music.closedTranslationOriginal} onChange={(closedTranslationOriginal) => setMusic({ closedTranslationOriginal })} />
           </Row>
         )}
-        {(music.notchLyrics || music.titleLyrics) && (
+        {lyricsAny && (
           <Row icon="record_voice_over" label={t("Lautschrift in der geschlossenen Notch")} hint={t("Japanisch, Chinesisch und Koreanisch in lateinischen Buchstaben statt der Zeile")}>
             <Switch label={t("Lautschrift in der geschlossenen Notch")} checked={music.closedRoman} onChange={(closedRoman) => setMusic({ closedRoman })} />
           </Row>
         )}
-        {(music.notchLyrics || music.titleLyrics) && (
+        {lyricsInClosed && (
           <Row icon="mic" label={t("Mit der Songtext-Taste")} hint={t("Die geschlossene Notch zeigt Songtext nur, solange die Songtext-Taste in Musik an ist")}>
             <Switch label={t("Mit der Songtext-Taste")} checked={music.closedFollowsButton} onChange={(closedFollowsButton) => setMusic({ closedFollowsButton })} />
           </Row>
         )}
-        {(music.notchLyrics || music.titleLyrics) && (
+        {lyricsInClosed && (
           <Row icon="visibility_off" label={t("Beim Abspielen nur Cover und Songtext")} hint={t("Lässt die übrige Zeile auch vor der ersten Zeile, in langen Pausen und bei Songs ohne Text ausgeblendet")}>
             <Switch label={t("Beim Abspielen nur Cover und Songtext")} checked={music.closedMusicOnly === true} onChange={(closedMusicOnly) => setMusic({ closedMusicOnly })} />
           </Row>
@@ -63,7 +74,7 @@ export function MusicSettings() {
             {s.closed.parts.title && (
               <SubSwitch label={t("Titel")} checked={music.hideWhenPaused.title} onChange={(title) => setMusic({ hideWhenPaused: { ...music.hideWhenPaused, title } })} />
             )}
-            {(music.notchLyrics || music.titleLyrics) && (
+            {lyricsInClosed && (
               <SubSwitch label={t("Songtext")} checked={music.hideWhenPaused.lyrics} onChange={(lyrics) => setMusic({ hideWhenPaused: { ...music.hideWhenPaused, lyrics } })} />
             )}
           </div>
