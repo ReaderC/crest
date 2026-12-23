@@ -2,7 +2,7 @@ import { followStores, type Shared, type Transport } from "../../../lib/bridge";
 import { OPEN_EVENT } from "../../../lib/bridgeRules";
 import { stopNotices } from "../../../lib/sound";
 import { nav, settingsQuery } from "../../../notch/nav";
-import { downloadFailed } from "../../files/store";
+import { downloadFailed, engine } from "../../files/store";
 import { requestFailed, soundFileError } from "../../notices/store";
 import { install } from "../../plugins/store";
 import { forgetSchema } from "../../pomelo/store";
@@ -12,7 +12,7 @@ import { forgetLinkedPage, savedPage } from "../SettingsView";
 import { sharedStores } from "./shared";
 
 /** What the pages keep in this window's memory only, and what a new window starts with. */
-const own: Shared[] = [nav, settingsQuery, savedPage, install, soundFileError, requestFailed, downloadFailed, fps];
+const own: Shared[] = [nav, settingsQuery, savedPage, install, soundFileError, requestFailed, downloadFailed, engine, fps];
 const fresh = own.map((store) => store.get());
 
 function startOver() {
