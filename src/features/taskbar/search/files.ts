@@ -24,22 +24,44 @@ export function fileHits(found: readonly FoundFile[], query: string): Hit[] {
     }));
 }
 
+/** How long a search holds up the next one, in ms. Most end sooner; one that takes seconds must not keep the next waiting. */
+const QUICK = 400;
+
 /**
- * A search that asks `find` only for the last text, `delay` ms after the typing pauses, and hands `deliver` only the answer
- * for the text asked last: an older search that answers late never shows. No text empties the files at once.
+ * How long the typing pauses before a text is asked, in ms. When none of its parts between spaces and digits is over two letters
+ * ("ho", "mp4", "2025"), Windows reads many names or all of them, for seconds, even once the text has changed (file_search.rs): it
+ * waits longer for the next key. A Chinese, Japanese or Korean character is a word already.
  */
-export function latestSearch(find: (q: string) => Promise<FoundFile[]>, deliver: (q: string, found: FoundFile[]) => void, delay = 120): (q: string) => void {
+export function pause(q: string): number {
+  const longest = q.split(/[\s\d]+/).reduce((most, part) => Math.max(most, /[\u2e80-\uffff]/.test(part) ? 3 : part.length), 0);
+  return longest > 2 ? 120 : longest > 1 ? 250 : 400;
+}
+
+/**
+ * A search that asks `find` only for the last text, once the typing pauses and the search before it has ended (or had QUICK ms:
+ * the index answers one at a time soonest), and hands `deliver` only the answer for the text asked last: an older search that
+ * answers late never shows. No text empties the files at once, and a text still waiting once the panel is `closed` is dropped. The
+ * same text given again is asked only if it was dropped.
+ */
+export function latestSearch(find: (q: string) => Promise<FoundFile[]>, deliver: (q: string, found: FoundFile[]) => void, closed: () => boolean): (q: string) => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let latest = 0;
+  let latest: { q: string } | undefined;
+  let before: Promise<unknown> = Promise.resolve();
   return (q) => {
+    if (q === latest?.q) return;
     clearTimeout(timer);
-    const ask = ++latest;
+    const ask = (latest = { q });
     if (!q.trim()) return deliver(q, []);
-    timer = setTimeout(() => {
-      find(q).then(
+    timer = setTimeout(async () => {
+      await before;
+      if (ask !== latest) return;
+      if (closed()) return void (latest = undefined);
+      const search = find(q);
+      before = Promise.race([search.catch(() => {}), new Promise((done) => setTimeout(done, QUICK))]);
+      search.then(
         (found) => ask === latest && deliver(q, found),
         () => ask === latest && deliver(q, []),
       );
-    }, delay);
+    }, pause(q));
   };
 }

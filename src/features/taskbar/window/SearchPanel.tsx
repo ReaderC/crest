@@ -17,7 +17,7 @@ import { barEngine } from "../../overview/search";
 import { allThemes } from "../../themes/store";
 import { effectiveBase } from "../../trading/base";
 import type { Rates } from "../../trading/portfolio";
-import { closePanel } from "../panel";
+import { closePanel, panel } from "../panel";
 import { answerHit, needsRates } from "../search/answers";
 import { appHits, toolHits, toolLabel, widgetHits } from "../search/catalog";
 import { fileHits, latestSearch } from "../search/files";
@@ -120,11 +120,13 @@ export function SearchPanel() {
     };
   }, [wantRates, rates, base]);
 
-  // Files from the index, for the last text only and once the typing pauses (search/files.ts).
-  const searchFiles = useMemo(() => latestSearch((q) => fileSearch.find(q), (q, found) => setFiles({ q, found })), []);
+  // Files from the index, for the last text only and once the typing pauses (search/files.ts). A panel opened again while it still
+  // closes keeps its text, which is given again: its search may have been dropped.
+  const open = panel.use()?.content.kind === "search";
+  const searchFiles = useMemo(() => latestSearch((q) => fileSearch.find(q), (q, found) => setFiles({ q, found }), () => panel.get()?.content.kind !== "search"), []);
   useEffect(() => {
-    searchFiles(query);
-  }, [query, searchFiles]);
+    if (open) searchFiles(query);
+  }, [query, open, searchFiles]);
 
   // Once a panel: the names of the settings, their options, the colours, the tools and the widgets, in every language.
   useEffect(() => {

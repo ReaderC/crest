@@ -3,16 +3,17 @@
 //! never keeps the disk busy.
 
 use std::os::windows::fs::MetadataExt;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use base64::Engine as _;
 use serde::Serialize;
-use windows::core::{Interface, HSTRING};
+use windows::core::{AgileReference, Interface, HSTRING};
 use windows::Storage::Search::{FolderDepth, IndexerOption, QueryOptions, SortEntry};
 use windows::Storage::{StorageFolder, StorageItemTypes};
-use windows::Win32::Foundation::SIZE;
+use windows::Win32::Foundation::{E_FAIL, SIZE};
 use windows::Win32::Graphics::Gdi::DeleteObject;
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT};
 
 /// A file or folder the index found.
@@ -24,23 +25,74 @@ pub struct Found {
     pub folder: bool,
 }
 
-/// How long a search may take before the page gets nothing; a healthy index answers in a few ms.
+/// How long a query may take before the page gets nothing. On an index of 210 000 items it takes 0.2 s and up to 0.1 ms for each
+/// name its first word matches, or 15 s and more when that word has a digit. Windows runs it to its end even when nobody waits for
+/// it any more (Cancel only drops the answer), and other searches can wait behind it meanwhile.
 const DEADLINE: Duration = Duration::from_millis(1500);
 const MAX_RESULTS: u32 = 50;
 
-/// The words typed as an AQS filter on the file's name, each word somewhere in it. An AQS phrase cannot escape a quote, so
-/// quotes go. None for nothing left to look for.
+/// File types of more than two letters, which a PC can hold by the ten thousand.
+const FILE_TYPES: [&str; 30] = [
+    "avi", "bmp", "css", "csv", "dll", "doc", "docx", "exe", "gif", "heic", "htm", "html", "ico", "jpeg", "jpg", "json", "log", "mkv",
+    "mov", "pdf", "png", "ppt", "pptx", "svg", "txt", "webp", "xls", "xlsx", "xml", "zip",
+];
+
+/// The words typed as an AQS filter on the file's name, each word somewhere in it. An AQS phrase cannot escape a quote, so quotes
+/// go. None for nothing left to look for, and for a sum or a path ("12*8"), with a character no name holds.
+///
+/// Windows finds the names the first word matches and looks for the others in those, but reads every name for a word with a digit.
+/// So the longest part without one goes first, a whole word or a piece of one ("mp" before "mp4"): every name looked for holds it.
+/// A file type counts as two letters: "run json" goes through the names with "run", as those with "json" can be 40 000.
 pub(crate) fn aqs_name_filter(query: &str) -> Option<String> {
-    let words: Vec<String> = query.split_whitespace().map(|w| w.replace('"', "")).filter(|w| !w.is_empty()).collect();
-    (!words.is_empty()).then(|| words.iter().map(|w| format!("System.FileName:~=\"{w}\"")).collect::<Vec<_>>().join(" "))
+    if query.contains(['\\', '/', ':', '*', '?', '<', '>', '|']) {
+        return None;
+    }
+    let query = query.replace('"', "");
+    // From the right, as max_by_key keeps the last of equals: of two parts as long, the one typed first leads.
+    let parts = query.rsplit(|c: char| c.is_whitespace() || c.is_ascii_digit());
+    // Not dots, dashes and underscores alone, as most names have them, nor the marks a digit leaves behind (a keycap emoji).
+    let leads = |p: &&str| p.trim_start_matches(['.', '-', '_']).starts_with(|c: char| c.is_ascii() || c.is_alphabetic());
+    let length = |p: &&str| if FILE_TYPES.contains(&p.trim_start_matches('.').to_lowercase().as_str()) { 2 } else { p.len() };
+    let first = parts.filter(leads).max_by_key(length);
+    let words = first.into_iter().chain(query.split_whitespace().filter(|w| Some(*w) != first));
+    let terms: Vec<String> = words.map(|w| format!("System.FileName:~=\"{w}\"")).collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
 }
 
-/// The index's matches under the user's folder, newest first.
-fn find(filter: &str, limit: u32) -> windows::core::Result<Vec<Found>> {
-    let Ok(home) = std::env::var("USERPROFILE") else { return Ok(Vec::new()) };
-    let folder = StorageFolder::GetFolderFromPathAsync(&HSTRING::from(home))?.join()?;
+/// The user's folder, kept from the first search on: Windows takes 240 ms to hand it over the first time, 10 ms after that.
+static HOME: Mutex<Option<AgileReference<StorageFolder>>> = Mutex::new(None);
+
+/// Runs `work` on the value kept in `slot`, fetched first while none is; a failure forgets it, so the next call fetches it again.
+fn with_kept<T: Clone, R>(
+    slot: &Mutex<Option<T>>,
+    fetch: impl FnOnce() -> windows::core::Result<T>,
+    work: impl FnOnce(&T) -> windows::core::Result<R>,
+) -> windows::core::Result<R> {
+    let slot = || slot.lock().unwrap_or_else(|e| e.into_inner());
+    let value = {
+        let mut kept = slot();
+        match &*kept {
+            Some(value) => value.clone(),
+            None => kept.insert(fetch()?).clone(),
+        }
+    };
+    let done = work(&value);
+    if done.is_err() {
+        *slot() = None;
+    }
+    done
+}
+
+fn user_folder() -> windows::core::Result<AgileReference<StorageFolder>> {
+    let home = std::env::var("USERPROFILE").map_err(|_| E_FAIL)?;
+    AgileReference::new(&StorageFolder::GetFolderFromPathAsync(&HSTRING::from(home))?.join()?)
+}
+
+/// The index's matches under `folder`, newest first.
+fn find(folder: &StorageFolder, filter: &str, limit: u32) -> windows::core::Result<Vec<Found>> {
     let options = QueryOptions::new()?;
     options.SetFolderDepth(FolderDepth::Deep)?;
+    // Not ...AndOptimizeForIndexedProperties: up to 30 ms quicker, but one match indexed without its attributes fails the search.
     options.SetIndexerOption(IndexerOption::OnlyUseIndexer)?;
     options.SetUserSearchFilter(&HSTRING::from(filter))?;
     options.SortOrder()?.Append(&SortEntry { PropertyName: HSTRING::from("System.DateModified"), AscendingOrder: false })?;
@@ -52,19 +104,13 @@ fn find(filter: &str, limit: u32) -> windows::core::Result<Vec<Found>> {
     Ok(found)
 }
 
-/// Files and folders whose name holds every word typed. On a thread of its own with COM for WinRT; a search that outlasts
-/// DEADLINE gives nothing and its late answer is dropped.
+/// Files and folders whose name holds every word typed; a search that outlasts DEADLINE gives nothing and its late answer is
+/// dropped. Each has a thread while it runs, so one that takes seconds does not hold up the next.
 #[tauri::command]
 pub async fn search_files(query: String, limit: u32) -> Vec<Found> {
     let Some(filter) = aqs_name_filter(&query) else { return Vec::new() };
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    std::thread::spawn(move || {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        }
-        let _ = tx.send(find(&filter, limit.min(MAX_RESULTS)).unwrap_or_default());
-    });
-    tokio::time::timeout(DEADLINE, rx).await.ok().and_then(Result::ok).unwrap_or_default()
+    let search = crate::quick::blocking(move || with_kept(&HOME, user_folder, |home| find(&home.resolve()?, &filter, limit.min(MAX_RESULTS))));
+    tokio::time::timeout(DEADLINE, search).await.ok().and_then(Result::ok).and_then(Result::ok).unwrap_or_default()
 }
 
 /// Whether attributes mark a file that lives only in the cloud: reading it, even opening it, would download it.
@@ -123,9 +169,60 @@ mod tests {
     #[test]
     fn a_name_filter_keeps_each_word_and_drops_the_quotes_aqs_cannot_escape() {
         assert_eq!(aqs_name_filter("holiday").as_deref(), Some("System.FileName:~=\"holiday\""));
-        assert_eq!(aqs_name_filter("my \"file\"").as_deref(), Some("System.FileName:~=\"my\" System.FileName:~=\"file\""));
-        assert_eq!(aqs_name_filter("a:b (c)*").as_deref(), Some("System.FileName:~=\"a:b\" System.FileName:~=\"(c)*\""));
+        assert_eq!(aqs_name_filter("my \"tax\"").as_deref(), Some("System.FileName:~=\"tax\" System.FileName:~=\"my\""));
+        assert_eq!(aqs_name_filter("(c) a&b").as_deref(), Some("System.FileName:~=\"(c)\" System.FileName:~=\"a&b\""));
         assert_eq!(aqs_name_filter("  \"\" "), None);
+    }
+
+    #[test]
+    fn the_longest_part_without_a_digit_goes_first() {
+        let order = |q: &str| aqs_name_filter(q).unwrap().replace("System.FileName:~=", "").replace('"', "");
+        assert_eq!(order("my old report"), "report my old");
+        assert_eq!(order("2025 cv"), "cv 2025");
+        // A piece of a word leads the word itself, the first of two as long.
+        assert_eq!(order("mp4"), "mp mp4");
+        assert_eq!(order("my img_2025.jpg"), "img_ my img_2025.jpg");
+        assert_eq!(order("(1)"), "( (1)");
+        // Digits with nothing but dots, dashes and underscores between them stay as typed, and so does a keycap emoji.
+        assert_eq!(order("2025-12 1.5"), "2025-12 1.5");
+        assert_eq!(order("1\u{fe0f}\u{20e3} cv"), "cv 1\u{fe0f}\u{20e3}");
+        assert_eq!(order("1\u{fe0f}\u{20e3}cv"), "1\u{fe0f}\u{20e3}cv");
+    }
+
+    #[test]
+    fn a_file_type_counts_as_two_letters() {
+        let order = |q: &str| aqs_name_filter(q).unwrap().replace("System.FileName:~=", "").replace('"', "");
+        assert_eq!(order("run json"), "run json");
+        assert_eq!(order("holiday jpeg"), "holiday jpeg");
+        assert_eq!(order("cv .PNG"), "cv .PNG");
+        // As long as a word of two letters, which can be in more names still: the first typed leads.
+        assert_eq!(order("csv no"), "csv no");
+        assert_eq!(order("png json"), "png json");
+        // Longer than a letter alone, shorter than a Chinese character, a word already.
+        assert_eq!(order("a json"), "json a");
+        assert_eq!(order("1.pdf"), ".pdf 1.pdf");
+        assert_eq!(order("json \u{5199}"), "\u{5199} json");
+    }
+
+    #[test]
+    fn a_text_no_name_can_hold_asks_nothing() {
+        for q in ["12*8.5", "10:30", "km/h", r"C:\Users", "what?", "a|b", "<b>", "report *"] {
+            assert_eq!(aqs_name_filter(q), None, "{q}");
+        }
+    }
+
+    #[test]
+    fn the_folder_is_fetched_once_and_again_after_a_failed_search() {
+        let slot = Mutex::new(None);
+        let search = |fetched: u8, answer: windows::core::Result<()>| with_kept(&slot, || Ok(fetched), |&folder| answer.map(|()| folder));
+        assert_eq!(search(1, Ok(())), Ok(1));
+        assert_eq!(search(2, Ok(())), Ok(1));
+        assert!(search(3, Err(E_FAIL.into())).is_err());
+        assert_eq!(search(4, Ok(())), Ok(4));
+        // A folder Windows did not hand over is asked for again.
+        let empty = Mutex::new(None::<u8>);
+        assert!(with_kept(&empty, || Err(E_FAIL.into()), |&folder| Ok(folder)).is_err());
+        assert_eq!(with_kept(&empty, || Ok(5), |&folder| Ok(folder)), Ok(5));
     }
 
     #[test]
