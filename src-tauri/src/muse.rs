@@ -23,6 +23,64 @@ pub async fn muse_status() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(status).await.map_err(|_| "failed".to_string())?.map_err(String::from)
 }
 
+/// Brings the Muse app forward, or starts it: clicking its Agents row. Windows knows a packaged app by its family
+/// name, and Explorer opens `shell:AppsFolder\<family>!App` the way a Start-menu tile does — an already running app
+/// is focused, not started twice. The family name comes from the package folder's own name, checked character by
+/// character before it is used; nothing the page sends reaches the command.
+#[tauri::command]
+pub async fn muse_open() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(open).await.map_err(|_| "failed".to_string())?.map_err(String::from)
+}
+
+fn open() -> Result<(), &'static str> {
+    #[cfg(windows)]
+    {
+        let family = package_family().ok_or("not-found")?;
+        let target = apps_folder_target(&family).ok_or("not-found")?;
+        let mut cmd = crate::opener();
+        cmd.arg(target);
+        crate::spawn_and_reap(cmd).map_err(|_| "failed")
+    }
+    #[cfg(not(windows))]
+    Err("not-found")
+}
+
+/// The Muse package's family name (its folder under Packages), for opening the app. When several folders linger, the
+/// one whose run.json was written last is the install that runs; a folder without one still names an installed app.
+#[cfg(windows)]
+fn package_family() -> Option<String> {
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+    let mut best: Option<(std::time::SystemTime, String)> = None;
+    let mut any: Option<String> = None;
+    for entry in std::fs::read_dir(local.join("Packages")).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if apps_folder_target(&name).is_none() {
+            continue;
+        }
+        if any.is_none() {
+            any = Some(name.clone());
+        }
+        let run = entry.path().join("LocalState").join("run.json");
+        if let Ok(modified) = std::fs::metadata(&run).and_then(|m| m.modified()) {
+            if best.as_ref().is_none_or(|(t, _)| modified > *t) {
+                best = Some((modified, name));
+            }
+        }
+    }
+    best.map(|(_, name)| name).or(any)
+}
+
+/// `shell:AppsFolder\Facebook.Muse_<hash>!App` for a package folder name, or None for anything that is not exactly
+/// that shape: the name is about to become a command argument, so no separator, quote or space may ride along.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn apps_folder_target(folder: &str) -> Option<String> {
+    let suffix = folder.strip_prefix("Facebook.Muse_")?;
+    if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')) {
+        return None;
+    }
+    Some(format!("shell:AppsFolder\\{folder}!App"))
+}
+
 fn status() -> Result<String, &'static str> {
     #[cfg(windows)]
     {
@@ -159,6 +217,18 @@ mod tests {
         assert!(extract(r#"{"context":{"agent_activity":3}}"#).is_none());
         // Missing side fields are the page's to judge, not a reason to drop the row here.
         assert!(extract(r#"{"context":{"agent_activity":"idle"}}"#).is_some());
+    }
+
+    #[test]
+    fn the_apps_folder_target_is_exactly_the_package() {
+        assert_eq!(
+            apps_folder_target("Facebook.Muse_8xx8rvfyw5nnt").as_deref(),
+            Some("shell:AppsFolder\\Facebook.Muse_8xx8rvfyw5nnt!App")
+        );
+        // Anything that could bend the argument into another path or command is refused, as is another app's folder.
+        for bad in ["Facebook.Muse_", "Facebook.Muse_..\\evil", "Facebook.Muse_a b", "Facebook.Muse_a\"b", "Facebook.Other_8xx8rvfyw5nnt", "Muse_8xx8rvfyw5nnt", ""] {
+            assert!(apps_folder_target(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]

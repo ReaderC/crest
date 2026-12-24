@@ -1787,6 +1787,7 @@
  "Keine Sitzungen": "لا توجد جلسات",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "شغّل claude في طرفية أو افتح Muse لتظهر الجلسة هنا",
  "Desktop-App": "تطبيق سطح المكتب",
+ "Muse öffnen": "فتح Muse",
  "Claude Code wurde auf diesem PC nicht gefunden": "لم يُعثر على Claude Code على هذا الكمبيوتر",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "ثبّت Claude Code، أو أعد تشغيل Crest إن كنت قد ثبّته للتو",
  "Dafür braucht es ein neueres Claude Code": "يتطلب هذا إصدارًا أحدث من Claude Code",

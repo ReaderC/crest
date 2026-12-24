@@ -1788,6 +1788,7 @@
  "Keine Sitzungen": "No sessions",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "Start claude in a terminal or open Muse, and the session shows up here",
  "Desktop-App": "Desktop app",
+ "Muse öffnen": "Open Muse",
  "Claude Code wurde auf diesem PC nicht gefunden": "Claude Code not found on this PC",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "Install Claude Code, or restart Crest if you just installed it",
  "Dafür braucht es ein neueres Claude Code": "This needs a newer Claude Code",

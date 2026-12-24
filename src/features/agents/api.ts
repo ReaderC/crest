@@ -19,3 +19,12 @@ export function fetchMuseText(): Promise<string> {
   if (isNative) return invoke<string>("muse_status");
   return import("../../dev/agents-sample").then((m) => m.sampleMuseText());
 }
+
+/**
+ * Brings the Muse desktop app forward, or starts it (src-tauri/src/muse.rs). Rejects with not-found where there is
+ * no Muse package to open; the row click takes that as silence. The browser demo has no app to open.
+ */
+export function openMuseApp(): Promise<void> {
+  if (isNative) return invoke<void>("muse_open");
+  return Promise.resolve();
+}

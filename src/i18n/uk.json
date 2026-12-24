@@ -1788,6 +1788,7 @@
  "Keine Sitzungen": "Немає сеансів",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "Запустіть claude у терміналі або відкрийте Muse — сесія з’явиться тут",
  "Desktop-App": "Настільний застосунок",
+ "Muse öffnen": "Відкрити Muse",
  "Claude Code wurde auf diesem PC nicht gefunden": "Claude Code не знайдено на цьому ПК",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "Установіть Claude Code або перезапустіть Crest, якщо ви щойно його встановили",
  "Dafür braucht es ein neueres Claude Code": "Для цього потрібна новіша версія Claude Code",

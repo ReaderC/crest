@@ -1787,6 +1787,7 @@
  "Keine Sitzungen": "कोई सत्र नहीं",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "टर्मिनल में claude शुरू करें या Muse खोलें, सत्र यहाँ दिखाई देगा",
  "Desktop-App": "डेस्कटॉप ऐप",
+ "Muse öffnen": "Muse खोलें",
  "Claude Code wurde auf diesem PC nicht gefunden": "इस PC पर Claude Code नहीं मिला",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "Claude Code इंस्टॉल करें, या अभी इंस्टॉल किया हो तो Crest फिर से शुरू करें",
  "Dafür braucht es ein neueres Claude Code": "इसके लिए Claude Code का नया संस्करण चाहिए",

@@ -1787,6 +1787,7 @@
  "Keine Sitzungen": "没有会话",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "在终端启动 claude 或打开 Muse，会话就会出现在这里",
  "Desktop-App": "桌面应用",
+ "Muse öffnen": "打开 Muse",
  "Claude Code wurde auf diesem PC nicht gefunden": "在此电脑上未找到 Claude Code",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "请安装 Claude Code；如果刚刚安装，请重启 Crest",
  "Dafür braucht es ein neueres Claude Code": "需要更新版本的 Claude Code",

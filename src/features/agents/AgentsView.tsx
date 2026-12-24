@@ -7,6 +7,7 @@ import { HeaderActions, HeaderButton } from "../../notch/header";
 import { Button, Empty, Skeleton } from "../../ui/controls";
 import { t } from "../../i18n";
 import { agents, refreshAgentsNow, useAgentsViewer, type AgentsError } from "./store";
+import { openMuseApp } from "./api";
 import { displaySessions, resumeCommand, spanParts, waitedMs, type AgentSession, type Phase } from "./sessions";
 
 /** Rows drawn; the order puts the sessions that need the user first, so what is cut is the least urgent. */
@@ -171,8 +172,16 @@ function Row({ s, now, wait, copied, source, onCopy }: { s: AgentSession; now: n
   const waitText = (s.phase === "waiting" || s.downgraded) && wait >= SHOW_WAIT_MS ? t("Wartet seit {time}", { time: span(wait) }) : "";
   const details = [s.phase === "waiting" || s.downgraded ? reasonText(s) : "", s.detail ?? "", waitText, KIND[s.kind] ? t(KIND[s.kind]) : s.kind].filter(Boolean).join(" · ");
   const copyLabel = copied === null ? t("Befehl zum Fortsetzen kopieren") : copied ? t("Kopiert") : t("Kopieren fehlgeschlagen");
+  // Muse's row is the app itself, so it opens the app; a Claude Code row is a session in some terminal, and there is
+  // nothing here that could bring that terminal forward, so it keeps only its copy button. A failed open is silent:
+  // the row stays, and the state it shows is still true.
+  const opensApp = s.provider === "muse";
   return (
-    <li className="flex shrink-0 items-center gap-2.5 rounded-md bg-fill-1 py-1.5 pe-1.5 ps-2.5">
+    <li
+      className={`flex shrink-0 items-center gap-2.5 rounded-md bg-fill-1 py-1.5 pe-1.5 ps-2.5 ${opensApp ? "cursor-pointer" : ""}`}
+      title={opensApp ? t("Muse öffnen") : undefined}
+      onClick={opensApp ? () => void openMuseApp().catch(() => {}) : undefined}
+    >
       <span className={`size-2 shrink-0 rounded-full ${tone.dot}`} aria-hidden />
       <span className={`w-24 shrink-0 truncate text-caption font-medium ${tone.text}`} title={phaseText(s)}>
         {phaseText(s)}
