@@ -1787,7 +1787,6 @@
  "Keine Sitzungen": "कोई सत्र नहीं",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "टर्मिनल में claude शुरू करें या Muse खोलें, सत्र यहाँ दिखाई देगा",
  "Desktop-App": "डेस्कटॉप ऐप",
- "Muse öffnen": "Muse खोलें",
  "Claude Code wurde auf diesem PC nicht gefunden": "इस PC पर Claude Code नहीं मिला",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "Claude Code इंस्टॉल करें, या अभी इंस्टॉल किया हो तो Crest फिर से शुरू करें",
  "Dafür braucht es ein neueres Claude Code": "इसके लिए Claude Code का नया संस्करण चाहिए",
@@ -2526,5 +2525,16 @@
  "Alle GPUs zeigen": "सभी GPU दिखाएँ",
  "Eine Zeile pro GPU im Tool, statt per Klick zu wechseln": "क्लिक से बदलने के बजाय टूल में हर GPU की एक पंक्ति",
  "Schalte die Leiste aus, bevor du Crest deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus": "Crest अनइंस्टॉल करने से पहले बार बंद करें। वरना Windows टास्कबार अगली बार साइन इन करने पर ही लौटेगा, और अगर वह फिर अपने-आप छिपने लगे, तो उसे Windows सेटिंग्स में टास्कबार के तहत बंद करें",
- "Sprechende": "बोलने वाले"
+ "Sprechende": "बोलने वाले",
+ "Muse öffnen": "Muse खोलें",
+ "Gezeiten": "ज्वार-भाटा",
+ "Flut": "ज्वार आ रहा है",
+ "Ebbe": "भाटा जा रहा है",
+ "Stillwasser": "ठहरा पानी",
+ "Hochwasser": "उच्च ज्वार",
+ "Niedrigwasser": "निम्न ज्वार",
+ "Für welchen Ort sollen die Gezeiten angezeigt werden?": "ज्वार-भाटा किस स्थान के लिए दिखाया जाए?",
+ "Gezeiten gerade nicht erreichbar": "ज्वार-भाटा अभी उपलब्ध नहीं",
+ "Kein Meer an diesem Ort": "इस स्थान पर समुद्र नहीं है",
+ "Für {name} gibt das Modell keine Gezeiten her.": "मॉडल में {name} के लिए ज्वार-भाटा नहीं है।"
 }

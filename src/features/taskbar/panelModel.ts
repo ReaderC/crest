@@ -34,7 +34,7 @@ export interface OpenPanel {
 }
 
 /** The tools the closed row's parts open (partTool in src/notch/row/parts.ts): the same parts on the bar open them in its panel. */
-export const BAR_TOOLS: readonly string[] = ["media", "timer", "usage", "system", "notices", "overview", "shelf", "weather", "discord", "github", "leetcode", "calendar", "screentime", "agents"];
+export const BAR_TOOLS: readonly string[] = ["media", "timer", "usage", "system", "notices", "overview", "shelf", "weather", "discord", "github", "leetcode", "calendar", "screentime", "agents", "tides"];
 /**
  * The tools that open in the bar's panel: the widgets' (BAR_TOOLS), six that keep their data in the saved stores every window shares
  * (storeCore.ts), which work there as they are, the Converter, which reads the public rates itself, and the pinned tools that run whole

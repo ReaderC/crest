@@ -1788,7 +1788,6 @@
  "Keine Sitzungen": "No sessions",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "Start claude in a terminal or open Muse, and the session shows up here",
  "Desktop-App": "Desktop app",
- "Muse öffnen": "Open Muse",
  "Claude Code wurde auf diesem PC nicht gefunden": "Claude Code not found on this PC",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "Install Claude Code, or restart Crest if you just installed it",
  "Dafür braucht es ein neueres Claude Code": "This needs a newer Claude Code",
@@ -2526,5 +2525,16 @@
  "Alle GPUs zeigen": "Show every GPU",
  "Eine Zeile pro GPU im Tool, statt per Klick zu wechseln": "One line per GPU in the tool, instead of switching with a click",
  "Schalte die Leiste aus, bevor du Crest deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus": "Turn the bar off before you uninstall Crest. Otherwise the Windows taskbar only comes back at your next sign-in, and if it then hides by itself, turn that off in Windows Settings under Taskbar",
- "Sprechende": "Speakers"
+ "Sprechende": "Speakers",
+ "Muse öffnen": "Open Muse",
+ "Gezeiten": "Tides",
+ "Flut": "Rising tide",
+ "Ebbe": "Falling tide",
+ "Stillwasser": "Slack water",
+ "Hochwasser": "High tide",
+ "Niedrigwasser": "Low tide",
+ "Für welchen Ort sollen die Gezeiten angezeigt werden?": "Which place should the tides be shown for?",
+ "Gezeiten gerade nicht erreichbar": "Tides unreachable right now",
+ "Kein Meer an diesem Ort": "No sea at this place",
+ "Für {name} gibt das Modell keine Gezeiten her.": "The model has no tides for {name}."
 }

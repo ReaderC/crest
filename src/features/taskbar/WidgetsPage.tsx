@@ -125,6 +125,7 @@ const SYMBOL: Record<PartId, RowSymbol> = {
   script: "terminal",
   downloads: "download",
   weather: "partly_cloudy_day",
+  tides: "water_drop",
   disk: "storage",
   processes: "web_asset",
   battery: "battery_full",

@@ -19,7 +19,7 @@ test("a widget opens its tool; the clock, the disk widget, the time progress, th
   // stopwatch's starts and pauses, Keep awake's turns it on or off, Unread's opens an app, Revenue's and Cloudflare's their dashboards.
   const none: readonly PartId[] = ["clock", "disk", "progress", "date", "crypto", "mic", "stopwatch", "bluetooth", "keepawake", "unread", "revenue", "cloudflare"];
   const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "crypto" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread" | "revenue" | "cloudflare">, string> = {
-    title: "media", equalizer: "media", timer: "timer", rings: "usage", agents: "agents", readings: "system", script: "notices", downloads: "shelf", weather: "weather", calendar: "calendar", discord: "discord", github: "github", leetcode: "leetcode",
+    title: "media", equalizer: "media", timer: "timer", rings: "usage", agents: "agents", readings: "system", script: "notices", downloads: "shelf", weather: "weather", tides: "tides", calendar: "calendar", discord: "discord", github: "github", leetcode: "leetcode",
     processes: "system", battery: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks",
     temps: "system", screentime: "screentime", timeline: "screentime", wallpaper: "wallpapers",
   };

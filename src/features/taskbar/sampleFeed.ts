@@ -130,6 +130,7 @@ export function sampleFeed(on: ClosedSettings["readings"]): BarFeed {
     ],
     script: [{ id: "deploy", source: "deploy.sh", text: "Deploy 3/5", icon: "rocket", progress: 60, open: null, expires: null, at: Date.now() }],
     agents: { phase: "waiting", title: "Muse", count: 1 },
+    tides: { state: "rising", next: { kind: "high", at: Date.now() + 2 * 3_600_000, height: 1.31 } },
     netSpark: { down: NET_DOWN, up: NET_UP },
     topApps: [
       { id: "code.exe", name: "Visual Studio Code", path: null, share: 12, mem: 1536 * 1024 ** 2 },

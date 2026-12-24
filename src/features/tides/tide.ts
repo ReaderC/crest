@@ -1,0 +1,90 @@
+// The tide from hourly sea-level heights (Open-Meteo's marine model, store.ts): the high and low waters in the curve, the
+// height now, and whether it is coming in or going out. Pure, so tests can run it. The model is not a tide table: heights are
+// above mean sea level and the times are good to the hour, not the minute (docs/features.md says so where the user reads it).
+
+/** One hour of the model: when it starts (ms) and the sea level then, in metres above mean sea level. */
+export interface TidePoint {
+  at: number;
+  height: number;
+}
+
+export interface TideExtreme {
+  kind: "high" | "low";
+  at: number;
+  height: number;
+}
+
+/**
+ * The turning points of the curve. Hourly points alone would put every high water on the hour, so each is refined with the
+ * parabola through it and its neighbours: the vertex is the time and height shown. A flat stretch (a model cell far inland, or
+ * a still day) has no turning points at all, and a run of equal heights counts once, at its middle.
+ */
+export function extremes(points: readonly TidePoint[]): TideExtreme[] {
+  const out: TideExtreme[] = [];
+  for (let i = 1; i < points.length - 1; i++) {
+    const [a, b, c] = [points[i - 1], points[i], points[i + 1]];
+    const high = b.height > a.height && b.height >= c.height;
+    const low = b.height < a.height && b.height <= c.height;
+    if (!high && !low) continue;
+    // The vertex of the parabola through the three points, in hours from b; kept inside the hour either side.
+    const bend = a.height - 2 * b.height + c.height;
+    const shift = bend === 0 ? 0 : Math.max(-1, Math.min(1, (a.height - c.height) / (2 * bend)));
+    const step = (c.at - a.at) / 2;
+    out.push({
+      kind: high ? "high" : "low",
+      at: Math.round(b.at + shift * step),
+      height: b.height - ((a.height - c.height) ** 2) / (8 * bend || 1),
+    });
+  }
+  // Two neighbours of one flat top can both pass the test; the higher (or lower) of a same-kind pair is the one turning point.
+  return out.filter((e, i) => {
+    const next = out[i + 1];
+    if (!next || next.kind !== e.kind) return true;
+    return e.kind === "high" ? e.height >= next.height : e.height <= next.height;
+  });
+}
+
+/**
+ * The height at `now`, eased between the hours around it with a cosine, as the tide itself moves: fast at mid-tide, still at
+ * the turn. Null outside the points' span.
+ */
+export function heightAt(points: readonly TidePoint[], now: number): number | null {
+  if (points.length < 2 || now < points[0].at || now > points[points.length - 1].at) return null;
+  const i = points.findIndex((p) => p.at > now);
+  const [a, b] = i === -1 ? [points[points.length - 2], points[points.length - 1]] : [points[i - 1], points[i]];
+  if (!a || !b || b.at === a.at) return b?.height ?? null;
+  const share = (now - a.at) / (b.at - a.at);
+  return a.height + (b.height - a.height) * ((1 - Math.cos(share * Math.PI)) / 2);
+}
+
+/** Coming in, going out, or still at the turn (within a few minutes of it, or no movement worth naming). */
+export function tideState(points: readonly TidePoint[], now: number): "rising" | "falling" | "still" | null {
+  const here = heightAt(points, now);
+  if (here === null) return null;
+  // Within the half hour around a turning point the water is still, whatever the eased curve says either side of it.
+  if (extremes(points).some((e) => Math.abs(e.at - now) <= 30 * 60_000)) return "still";
+  const soon = heightAt(points, Math.min(now + 30 * 60_000, points[points.length - 1].at));
+  const before = heightAt(points, Math.max(now - 30 * 60_000, points[0].at));
+  if (soon === null || before === null) return null;
+  const move = soon - before;
+  // Under a centimetre in the hour around now is the turn, or a flat model cell.
+  return Math.abs(move) < 0.01 ? "still" : move > 0 ? "rising" : "falling";
+}
+
+/** The next high or low water after `now`, for the countdown and the closed row. */
+export function nextExtreme(points: readonly TidePoint[], now: number): TideExtreme | null {
+  return extremes(points).find((e) => e.at > now) ?? null;
+}
+
+/** The points of one local day (0 = the day `now` falls in at the place, by its UTC offset), for the curve. */
+export function dayPoints(points: readonly TidePoint[], offsetSec: number, now: number, day: number): TidePoint[] {
+  const local = new Date(now + offsetSec * 1000);
+  const start = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + day) - offsetSec * 1000;
+  return points.filter((p) => p.at >= start && p.at < start + 86_400_000);
+}
+
+/** "in 2 h 14 min" parts: whole hours and minutes until `at`, never negative. */
+export function untilParts(now: number, at: number): { hours: number; minutes: number } {
+  const mins = Math.max(0, Math.round((at - now) / 60_000));
+  return { hours: Math.floor(mins / 60), minutes: mins % 60 };
+}

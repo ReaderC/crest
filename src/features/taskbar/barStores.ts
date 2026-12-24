@@ -9,6 +9,7 @@ import { hotkeysResting, shortcutResult } from "../launcher/store";
 import { leetcode } from "../leetcode/store";
 import type { ScriptPart } from "../notices/scriptParts";
 import type { AgentsPartState } from "../../notch/row/parts/agents-part-state";
+import type { TidesPartState } from "../../notch/row/parts/TidesPart";
 import type { Market } from "./markets";
 import type { Revenue } from "../revenue/revenue";
 import type { CloudflareNow } from "../cloudflare/cloudflare";
@@ -51,6 +52,8 @@ export interface BarFeed {
   script: ScriptPart[];
   /** The most urgent agent session, as the closed row's agents part draws it; null while none is worth showing. */
   agents: AgentsPartState | null;
+  /** The tide now, as the closed row's tides part draws it; null inland or without a place. */
+  tides: TidesPartState | null;
   /** The drives, read every few minutes (feed.tsx DiskSource). */
   disks: DiskDrive[];
   /** Download and upload in bytes/s over the last 30 s, one a second, sent only while the hardware's version is "net"; null for a gap. */
@@ -97,6 +100,7 @@ export const EMPTY_FEED: BarFeed = {
   call: null,
   script: [],
   agents: null,
+  tides: null,
   disks: [],
   netSpark: { down: [], up: [] },
   topApps: [],

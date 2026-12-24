@@ -1787,7 +1787,6 @@
  "Keine Sitzungen": "Aucune session",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "Lancez claude dans un terminal ou ouvrez Muse, et la session apparaîtra ici",
  "Desktop-App": "Application de bureau",
- "Muse öffnen": "Ouvrir Muse",
  "Claude Code wurde auf diesem PC nicht gefunden": "Claude Code est introuvable sur ce PC",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "Installez Claude Code, ou redémarrez Crest s'il vient d'être installé",
  "Dafür braucht es ein neueres Claude Code": "Une version plus récente de Claude Code est nécessaire",
@@ -2526,5 +2525,16 @@
  "Alle GPUs zeigen": "Afficher tous les GPU",
  "Eine Zeile pro GPU im Tool, statt per Klick zu wechseln": "Une ligne par GPU dans l'outil, au lieu de changer d'un clic",
  "Schalte die Leiste aus, bevor du Crest deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus": "Désactive la barre avant de désinstaller Crest. Sinon, la barre des tâches de Windows ne revient qu'à la prochaine connexion, et si elle se masque ensuite toute seule, désactive-le dans les Paramètres de Windows, sous Barre des tâches",
- "Sprechende": "Interlocuteurs"
+ "Sprechende": "Interlocuteurs",
+ "Muse öffnen": "Ouvrir Muse",
+ "Gezeiten": "Marées",
+ "Flut": "Marée montante",
+ "Ebbe": "Marée descendante",
+ "Stillwasser": "Étale",
+ "Hochwasser": "Pleine mer",
+ "Niedrigwasser": "Basse mer",
+ "Für welchen Ort sollen die Gezeiten angezeigt werden?": "Pour quel lieu afficher les marées ?",
+ "Gezeiten gerade nicht erreichbar": "Marées injoignables pour le moment",
+ "Kein Meer an diesem Ort": "Pas de mer à cet endroit",
+ "Für {name} gibt das Modell keine Gezeiten her.": "Le modèle n'a pas de marées pour {name}."
 }

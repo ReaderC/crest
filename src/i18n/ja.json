@@ -1787,7 +1787,6 @@
  "Keine Sitzungen": "セッションはありません",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "ターミナルで claude を起動するか Muse を開くと、セッションがここに表示されます",
  "Desktop-App": "デスクトップアプリ",
- "Muse öffnen": "Muse を開く",
  "Claude Code wurde auf diesem PC nicht gefunden": "この PC に Claude Code が見つかりません",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "Claude Code をインストールしてください。インストールしたばかりなら Crest を再起動してください",
  "Dafür braucht es ein neueres Claude Code": "新しいバージョンの Claude Code が必要です",
@@ -2526,5 +2525,16 @@
  "Alle GPUs zeigen": "すべての GPU を表示",
  "Eine Zeile pro GPU im Tool, statt per Klick zu wechseln": "クリックで切り替える代わりに、ツールに GPU ごとの行を表示します",
  "Schalte die Leiste aus, bevor du Crest deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus": "Crest をアンインストールする前にバーをオフにしてください。そうしないと Windows のタスクバーは次のサインインまで戻らず、その後自動的に隠れる場合は Windows の設定の [タスクバー] でオフにしてください",
- "Sprechende": "話者"
+ "Sprechende": "話者",
+ "Muse öffnen": "Muse を開く",
+ "Gezeiten": "潮汐",
+ "Flut": "上げ潮",
+ "Ebbe": "下げ潮",
+ "Stillwasser": "潮止まり",
+ "Hochwasser": "満潮",
+ "Niedrigwasser": "干潮",
+ "Für welchen Ort sollen die Gezeiten angezeigt werden?": "どの場所の潮汐を表示しますか？",
+ "Gezeiten gerade nicht erreichbar": "潮汐データに接続できません",
+ "Kein Meer an diesem Ort": "この場所に海はありません",
+ "Für {name} gibt das Modell keine Gezeiten her.": "モデルに {name} の潮汐データはありません。"
 }

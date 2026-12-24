@@ -1787,7 +1787,6 @@
  "Keine Sitzungen": "لا توجد جلسات",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "شغّل claude في طرفية أو افتح Muse لتظهر الجلسة هنا",
  "Desktop-App": "تطبيق سطح المكتب",
- "Muse öffnen": "فتح Muse",
  "Claude Code wurde auf diesem PC nicht gefunden": "لم يُعثر على Claude Code على هذا الكمبيوتر",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "ثبّت Claude Code، أو أعد تشغيل Crest إن كنت قد ثبّته للتو",
  "Dafür braucht es ein neueres Claude Code": "يتطلب هذا إصدارًا أحدث من Claude Code",
@@ -2526,5 +2525,16 @@
  "Alle GPUs zeigen": "إظهار كل وحدات GPU",
  "Eine Zeile pro GPU im Tool, statt per Klick zu wechseln": "سطر لكل GPU في الأداة بدلًا من التبديل بنقرة",
  "Schalte die Leiste aus, bevor du Crest deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus": "أوقف الشريط قبل إلغاء تثبيت Crest. وإلا فلن يعود شريط مهام Windows إلا عند تسجيل الدخول التالي، وإذا صار يختفي تلقائيًا بعدها فأوقف ذلك من إعدادات Windows ضمن شريط المهام",
- "Sprechende": "المتحدثون"
+ "Sprechende": "المتحدثون",
+ "Muse öffnen": "فتح Muse",
+ "Gezeiten": "المد والجزر",
+ "Flut": "مدّ صاعد",
+ "Ebbe": "جزر هابط",
+ "Stillwasser": "ركود الماء",
+ "Hochwasser": "المد العالي",
+ "Niedrigwasser": "الجزر المنخفض",
+ "Für welchen Ort sollen die Gezeiten angezeigt werden?": "لأي مكان تُعرض حالة المد والجزر؟",
+ "Gezeiten gerade nicht erreichbar": "تعذر الوصول إلى بيانات المد والجزر الآن",
+ "Kein Meer an diesem Ort": "لا بحر في هذا المكان",
+ "Für {name} gibt das Modell keine Gezeiten her.": "لا توجد بيانات مد وجزر في النموذج لـ {name}."
 }

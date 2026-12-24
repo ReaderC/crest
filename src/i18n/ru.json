@@ -1787,7 +1787,6 @@
  "Keine Sitzungen": "Нет сессий",
  "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "Запустите claude в терминале или откройте Muse — сессия появится здесь",
  "Desktop-App": "Десктопное приложение",
- "Muse öffnen": "Открыть Muse",
  "Claude Code wurde auf diesem PC nicht gefunden": "Claude Code не найден на этом ПК",
  "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "Установите Claude Code или перезапустите Crest, если он только что установлен",
  "Dafür braucht es ein neueres Claude Code": "Для этого нужна более новая версия Claude Code",
@@ -2526,5 +2525,16 @@
  "Alle GPUs zeigen": "Показывать все GPU",
  "Eine Zeile pro GPU im Tool, statt per Klick zu wechseln": "По строке на каждый GPU в инструменте вместо переключения щелчком",
  "Schalte die Leiste aus, bevor du Crest deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus": "Выключите панель перед удалением Crest. Иначе панель задач Windows вернётся только при следующем входе в систему, а если она затем будет скрываться сама, отключите это в Параметрах Windows в разделе «Панель задач»",
- "Sprechende": "Говорящие"
+ "Sprechende": "Говорящие",
+ "Muse öffnen": "Открыть Muse",
+ "Gezeiten": "Приливы",
+ "Flut": "Прилив",
+ "Ebbe": "Отлив",
+ "Stillwasser": "Стоячая вода",
+ "Hochwasser": "Полная вода",
+ "Niedrigwasser": "Малая вода",
+ "Für welchen Ort sollen die Gezeiten angezeigt werden?": "Для какого места показывать приливы?",
+ "Gezeiten gerade nicht erreichbar": "Приливы сейчас недоступны",
+ "Kein Meer an diesem Ort": "Здесь нет моря",
+ "Für {name} gibt das Modell keine Gezeiten her.": "У модели нет приливов для {name}."
 }

@@ -30,6 +30,7 @@ import { DiscordPart, discordWidth } from "./parts/DiscordPart";
 import { GithubPart, githubWidth, useGithubToday } from "./parts/GithubPart";
 import { LeetcodePart, leetcodeWidth, useLeetcodeToday } from "./parts/LeetcodePart";
 import { WeatherPart, useWeatherNow, weatherWidth } from "./parts/WeatherPart";
+import { TidesPart, tidesCaption, tidesWidth, useTideNow } from "./parts/TidesPart";
 import { NextEventPart, nextEventWidth, useNextEvent } from "./parts/NextEventPart";
 import { ScriptParts, scriptPartsWidth } from "./parts/ScriptPart";
 import { scriptParts } from "../../features/notices/store";
@@ -101,6 +102,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const gh = useGithubToday();
   const lc = useLeetcodeToday();
   const weather = useWeatherNow(closed.parts.weather);
+  const tide = useTideNow(closed.parts.tides);
   const next = useNextEvent();
   const scripted = scriptParts.use();
   const dl = downloads.use();
@@ -146,6 +148,10 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     else if (id === "github" && gh) fixed(id, githubWidth(gh.count), () => <GithubPart count={gh.count} level={gh.level} />);
     else if (id === "leetcode" && lc) fixed(id, leetcodeWidth(lc.count), () => <LeetcodePart count={lc.count} level={lc.level} />);
     else if (id === "weather" && weather) fixed(id, weatherWidth(), () => <WeatherPart now={weather} />);
+    else if (id === "tides" && tide) {
+      const caption = tidesCaption(tide);
+      fixed(id, tidesWidth(caption), () => <TidesPart state={tide} caption={caption} />);
+    }
     else if (id === "calendar" && next) fixed(id, nextEventWidth(next.text), () => <NextEventPart text={next.text} color={next.color} />);
     else if (id === "script" && scripted.length) fixed(id, scriptPartsWidth(scripted), () => <ScriptParts parts={scripted} />);
     else if (id === "agents" && agentPart) {

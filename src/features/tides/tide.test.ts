@@ -1,0 +1,72 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { dayPoints, extremes, heightAt, nextExtreme, tideState, untilParts, type TidePoint } from "./tide.ts";
+
+const H = 3_600_000;
+const T0 = Date.UTC(2026, 11, 25);
+/** A semidiurnal tide: a cosine of 12.4 h, amplitude 1.2 m, sampled hourly for three days. */
+const semi: TidePoint[] = Array.from({ length: 73 }, (_, i) => ({
+  at: T0 + i * H,
+  height: 1.2 * Math.cos((i / 12.4) * 2 * Math.PI),
+}));
+
+test("a semidiurnal tide turns about every 6.2 hours, alternating", () => {
+  const ex = extremes(semi);
+  assert.ok(ex.length >= 10 && ex.length <= 12, `got ${ex.length}`);
+  for (let i = 1; i < ex.length; i++) {
+    assert.notEqual(ex[i].kind, ex[i - 1].kind);
+    const gap = (ex[i].at - ex[i - 1].at) / H;
+    assert.ok(gap > 5.5 && gap < 7, `gap ${gap}`);
+  }
+  for (const e of ex) assert.ok(Math.abs(Math.abs(e.height) - 1.2) < 0.05, `height ${e.height}`);
+});
+
+test("the vertex sits between the hours, not on them", () => {
+  // Peak between hour 0 and 1 of the cosine: the first high water is refined off the hour.
+  const ex = extremes(semi.slice(0, 20));
+  assert.equal(ex[0].kind, "low");
+  assert.ok(ex[0].at % H !== 0, "refined off the hour");
+});
+
+test("one peak, flat water, and nothing", () => {
+  const peak: TidePoint[] = [0, 0.5, 1, 0.5, 0].map((height, i) => ({ at: T0 + i * H, height }));
+  assert.deepEqual(extremes(peak).map((e) => e.kind), ["high"]);
+  const flat: TidePoint[] = Array.from({ length: 25 }, (_, i) => ({ at: T0 + i * H, height: 0.3 }));
+  assert.deepEqual(extremes(flat), []);
+  assert.deepEqual(extremes([]), []);
+  assert.equal(nextExtreme(flat, T0), null);
+});
+
+test("height now eases between hours and stops at the ends", () => {
+  assert.equal(heightAt(semi, T0), semi[0].height);
+  const mid = heightAt(semi, T0 + H / 2)!;
+  assert.ok(mid < semi[0].height && mid > semi[1].height);
+  assert.equal(heightAt(semi, T0 - 1), null);
+  assert.equal(heightAt([], T0), null);
+});
+
+test("rising after low water, falling after high, still at the turn", () => {
+  const ex = extremes(semi);
+  const low = ex.find((e) => e.kind === "low")!;
+  const high = ex.find((e) => e.kind === "high")!;
+  assert.equal(tideState(semi, low.at + 2 * H), "rising");
+  assert.equal(tideState(semi, high.at + 2 * H), "falling");
+  assert.equal(tideState(semi, high.at), "still");
+  const flat: TidePoint[] = Array.from({ length: 25 }, (_, i) => ({ at: T0 + i * H, height: 0.3 }));
+  assert.equal(tideState(flat, T0 + 12 * H), "still");
+});
+
+test("the next turning point and the countdown to it", () => {
+  const next = nextExtreme(semi, T0 + H)!;
+  assert.ok(next.at > T0 + H);
+  assert.deepEqual(untilParts(T0, T0 + 2 * H + 14 * 60_000), { hours: 2, minutes: 14 });
+  assert.deepEqual(untilParts(T0 + H, T0), { hours: 0, minutes: 0 });
+});
+
+test("a day's points follow the place's clock, not the PC's", () => {
+  // UTC+8: local midnight is 16:00 UTC the day before.
+  const day = dayPoints(semi, 8 * 3600, T0 + 20 * H, 0);
+  assert.equal(day.length, 24);
+  assert.equal(day[0].at, T0 + 16 * H);
+  assert.equal(dayPoints(semi, 8 * 3600, T0 + 20 * H, 1)[0].at, T0 + 40 * H);
+});

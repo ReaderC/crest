@@ -18,6 +18,7 @@ export const WIDGET_TOOLS: Record<string, string> = {
   calendar: "Kalender",
   screentime: "Bildschirmzeit",
   agents: "Agents",
+  tides: "Gezeiten",
 };
 
 /** A tool's name (a t() key): toolInfo's (handed in, it loads icons), else WIDGET_TOOLS'; undefined for a plugin's, which has its own. */

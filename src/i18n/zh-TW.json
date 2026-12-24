@@ -1788,7 +1788,6 @@
 "Keine Sitzungen": "沒有工作階段",
 "Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier": "在終端機啟動 claude 或開啟 Muse，工作階段就會出現在這裡",
 "Desktop-App": "桌面應用程式",
-"Muse öffnen":"開啟 Muse",
 "Claude Code wurde auf diesem PC nicht gefunden": "在此電腦上找不到 Claude Code",
 "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde": "請安裝 Claude Code；若剛安裝完成，請重新啟動 Crest",
 "Dafür braucht es ein neueres Claude Code": "此功能需要較新版本的 Claude Code",
@@ -2525,5 +2524,16 @@
  "Alle GPUs zeigen": "顯示所有 GPU",
  "Eine Zeile pro GPU im Tool, statt per Klick zu wechseln": "在工具中每個 GPU 一列，而不是點擊切換",
  "Schalte die Leiste aus, bevor du Crest deinstallierst. Sonst kommt die Windows-Taskleiste erst bei der nächsten Anmeldung zurück, und blendet sie sich dann automatisch aus, schaltest du das in den Windows-Einstellungen unter Taskleiste aus": "解除安裝 Crest 前請先關閉此列。否則 Windows 工作列要到下次登入時才會回來；如果之後它會自動隱藏，請在 Windows 設定的「工作列」中關閉該選項",
- "Sprechende": "說話者"
+ "Sprechende": "說話者",
+ "Muse öffnen": "開啟 Muse",
+ "Gezeiten": "潮汐",
+ "Flut": "漲潮",
+ "Ebbe": "落潮",
+ "Stillwasser": "平潮",
+ "Hochwasser": "滿潮",
+ "Niedrigwasser": "乾潮",
+ "Für welchen Ort sollen die Gezeiten angezeigt werden?": "要顯示哪個地點的潮汐？",
+ "Gezeiten gerade nicht erreichbar": "暫時取得不到潮汐資料",
+ "Kein Meer an diesem Ort": "此地沒有海",
+ "Für {name} gibt das Modell keine Gezeiten her.": "模型沒有 {name} 的潮汐資料。"
 }
