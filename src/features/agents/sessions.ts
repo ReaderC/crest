@@ -8,6 +8,8 @@ export type Phase = "waiting" | "failed" | "working" | "idle" | "done" | "stoppe
 export interface AgentSession {
   /** Unique in the list; the session's UUID when it has one. */
   key: string;
+  /** Where the row came from: a Claude Code session, or the Muse desktop app's one global state (muse.ts). */
+  provider: "claude" | "muse";
   /** The session's name, else the last folder of its working folder; "" when there is neither. */
   title: string;
   cwd: string;
@@ -20,7 +22,11 @@ export interface AgentSession {
   state: string | null;
   status: string | null;
   waitingFor: string | null;
+  /** A short extra for the row's second line (Muse: the command it last ran); null when there is none. */
+  detail: string | null;
   phase: Phase;
+  /** Set by displaySessions: waiting so long that the row shows as idle (see WAIT_DOWNGRADE_MS). */
+  downgraded?: boolean;
 }
 
 export type ParseResult = { ok: true; sessions: AgentSession[]; skipped: number } | { ok: false; reason: "too-old" | "invalid" };
@@ -107,6 +113,7 @@ export function parseAgents(raw: string): ParseResult {
     const startedAt = num(r.startedAt);
     sessions.push({
       key,
+      provider: "claude",
       title: text(r.name, 120) ?? (cwd ? lastFolder(cwd) : ""),
       cwd,
       kind: text(r.kind, 40) ?? "",
@@ -115,11 +122,17 @@ export function parseAgents(raw: string): ParseResult {
       state,
       status,
       waitingFor: text(r.waitingFor, 60),
+      detail: null,
       phase: phaseOf(state, status),
     });
   }
   skipped += Math.max(0, data.length - MAX_SESSIONS);
-  return { ok: true, sessions: sessions.sort(compare), skipped };
+  return { ok: true, sessions: sortSessions(sessions), skipped };
+}
+
+/** The sessions in the order to show them (see parseAgents), for merging the two sources in the store. */
+export function sortSessions(sessions: readonly AgentSession[]): AgentSession[] {
+  return [...sessions].sort(compare);
 }
 
 /** What the user pastes into a terminal to pick the session up again. */
@@ -157,4 +170,17 @@ export function waitedMs(waits: Waits, key: string, now: number): number {
 export function spanParts(ms: number): { d: number; h: number; m: number } {
   const min = Math.floor(Math.max(0, ms) / 60_000);
   return { d: Math.floor(min / 1440), h: Math.floor((min % 1440) / 60), m: min % 60 };
+}
+
+/**
+ * A wait longer than this stops asking for attention: the row and the closed-notch part show idle instead of waiting.
+ * Muse counts an unanswered choice card as needing approval, and one the user means to ignore would otherwise keep
+ * the notch orange for good; a real approval is answered long before this. The wait itself keeps counting (the panel
+ * still names it), and any change of state ends the downgrade with the wait.
+ */
+export const WAIT_DOWNGRADE_MS = 10 * 60_000;
+
+/** The sessions as shown: a wait past WAIT_DOWNGRADE_MS reads as idle, marked downgraded; everything else as it came. */
+export function displaySessions(sessions: readonly AgentSession[], waits: Waits, now: number): AgentSession[] {
+  return sortSessions(sessions.map((s) => (s.phase === "waiting" && waitedMs(waits, s.key, now) >= WAIT_DOWNGRADE_MS ? { ...s, phase: "idle" as Phase, downgraded: true } : s)));
 }

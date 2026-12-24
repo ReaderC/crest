@@ -17,6 +17,7 @@ export const WIDGET_TOOLS: Record<string, string> = {
   leetcode: "LeetCode",
   calendar: "Kalender",
   screentime: "Bildschirmzeit",
+  agents: "Agents",
 };
 
 /** A tool's name (a t() key): toolInfo's (handed in, it loads icons), else WIDGET_TOOLS'; undefined for a plugin's, which has its own. */

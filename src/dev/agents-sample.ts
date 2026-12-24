@@ -41,3 +41,13 @@ export function sampleAgentsText(): Promise<string> {
   ];
   return new Promise((done) => setTimeout(() => done(JSON.stringify(rows)), 250));
 }
+
+/** The Muse desktop app's status fields (src-tauri/src/muse.rs), waiting on an approval, heartbeat fresh. */
+export function sampleMuseText(): Promise<string> {
+  const status = {
+    phase: "running",
+    alive_at: Date.now() - 2_000,
+    context: { agent_activity: "needs_approval", last_node_command: "files.write", last_node_command_ended_at: null },
+  };
+  return new Promise((done) => setTimeout(() => done(JSON.stringify(status)), 120));
+}

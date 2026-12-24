@@ -19,7 +19,7 @@ test("a widget opens its tool; the clock, the disk widget, the time progress, th
   // stopwatch's starts and pauses, Keep awake's turns it on or off, Unread's opens an app, Revenue's and Cloudflare's their dashboards.
   const none: readonly PartId[] = ["clock", "disk", "progress", "date", "crypto", "mic", "stopwatch", "bluetooth", "keepawake", "unread", "revenue", "cloudflare"];
   const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "crypto" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread" | "revenue" | "cloudflare">, string> = {
-    title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", downloads: "shelf", weather: "weather", calendar: "calendar", discord: "discord", github: "github", leetcode: "leetcode",
+    title: "media", equalizer: "media", timer: "timer", rings: "usage", agents: "agents", readings: "system", script: "notices", downloads: "shelf", weather: "weather", calendar: "calendar", discord: "discord", github: "github", leetcode: "leetcode",
     processes: "system", battery: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks",
     temps: "system", screentime: "screentime", timeline: "screentime", wallpaper: "wallpapers",
   };
@@ -187,7 +187,7 @@ test("Add tool offers the tools not on the bar, those of the notch only while on
   assert.ok(offered.includes("notes") && offered.includes("media") && offered.includes("find"));
   const factory = TOOL_IDS.map((id) => ({ id, enabled: !DEFAULT_OFF.has(id) }));
   // Wallpapers, off in the notch by default, opens in the panel all the same.
-  assert.equal(addableTools(TASKBAR_DEFAULTS.zones, factory).length, 25);
+  assert.equal(addableTools(TASKBAR_DEFAULTS.zones, factory).length, 24);
   assert.ok(addableTools(TASKBAR_DEFAULTS.zones, factory).includes("wallpapers"));
   assert.ok(addableTools(TASKBAR_DEFAULTS.zones, factory).every((id) => TOOL_BUTTONS.includes(id)));
 });

@@ -114,6 +114,7 @@ const SYMBOL: Record<PartId, RowSymbol> = {
   timer: "timer",
   discord: "record_voice_over",
   rings: "donut_large",
+  agents: "smart_toy",
   title: "music_note",
   readings: "memory",
   equalizer: "graphic_eq",

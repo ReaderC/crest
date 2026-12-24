@@ -8,6 +8,7 @@ import { github } from "../github/store";
 import { hotkeysResting, shortcutResult } from "../launcher/store";
 import { leetcode } from "../leetcode/store";
 import type { ScriptPart } from "../notices/scriptParts";
+import type { AgentsPartState } from "../../notch/row/parts/agentsPart";
 import type { Market } from "./markets";
 import type { Revenue } from "../revenue/revenue";
 import type { CloudflareNow } from "../cloudflare/cloudflare";
@@ -48,6 +49,8 @@ export interface BarFeed {
   downloads: DownloadProgress[];
   call: DiscordCall | null;
   script: ScriptPart[];
+  /** The most urgent agent session, as the closed row's agents part draws it; null while none is worth showing. */
+  agents: AgentsPartState | null;
   /** The drives, read every few minutes (feed.tsx DiskSource). */
   disks: DiskDrive[];
   /** Download and upload in bytes/s over the last 30 s, one a second, sent only while the hardware's version is "net"; null for a gap. */
@@ -93,6 +96,7 @@ export const EMPTY_FEED: BarFeed = {
   downloads: [],
   call: null,
   script: [],
+  agents: null,
   disks: [],
   netSpark: { down: [], up: [] },
   topApps: [],

@@ -161,7 +161,7 @@ test("texts lose control and direction characters and are cut", () => {
 });
 
 test("the wait counts from the first sighting and starts over after a gap", () => {
-  const waiting = (key: string): AgentSession => ({ key, title: key, cwd: "", kind: "", startedAt: null, sessionId: null, state: null, status: "waiting", waitingFor: null, phase: "waiting" });
+  const waiting = (key: string): AgentSession => ({ key, provider: "claude", title: key, cwd: "", kind: "", startedAt: null, sessionId: null, state: null, status: "waiting", waitingFor: null, detail: null, phase: "waiting" });
   const working = (key: string): AgentSession => ({ ...waiting(key), status: "busy", phase: "working" });
   let waits = trackWaits(new Map(), [waiting("a"), working("b")], NOW);
   assert.equal(waits.has("b"), false);

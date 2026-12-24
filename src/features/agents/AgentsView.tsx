@@ -7,7 +7,7 @@ import { HeaderActions, HeaderButton } from "../../notch/header";
 import { Button, Empty, Skeleton } from "../../ui/controls";
 import { t } from "../../i18n";
 import { agents, refreshAgentsNow, useAgentsViewer, type AgentsError } from "./store";
-import { resumeCommand, spanParts, waitedMs, type AgentSession, type Phase } from "./sessions";
+import { displaySessions, resumeCommand, spanParts, waitedMs, type AgentSession, type Phase } from "./sessions";
 
 /** Rows drawn; the order puts the sessions that need the user first, so what is cut is the least urgent. */
 const SHOWN = 200;
@@ -42,7 +42,7 @@ const REASON: Record<string, string> = {
   "dialog open": "Dialog offen",
 };
 
-const KIND: Record<string, string> = { interactive: "Interaktiv", background: "Hintergrund" };
+const KIND: Record<string, string> = { interactive: "Interaktiv", background: "Hintergrund", desktop: "Desktop-App" };
 
 const agentsError: Record<AgentsError, { title: string; hint?: string }> = {
   "not-found": { title: "Claude Code wurde auf diesem PC nicht gefunden", hint: "Installiere Claude Code oder starte Crest neu, falls es gerade erst installiert wurde" },
@@ -129,13 +129,16 @@ export function AgentsView() {
     return (
       <>
         {actions}
-        <Empty icon={Robot} title={t("Keine Sitzungen")} text={t("Starte claude in einem Terminal, dann erscheint die Sitzung hier")} />
+        <Empty icon={Robot} title={t("Keine Sitzungen")} text={t("Starte claude in einem Terminal oder öffne Muse, dann erscheint die Sitzung hier")} />
       </>
     );
   }
 
-  const waiting = sessions.filter((s) => s.phase === "waiting").length;
-  const shown = sessions.slice(0, SHOWN);
+  // A wait past ten minutes reads as idle here too (displaySessions); the row still names how long it has waited.
+  const shownSessions = displaySessions(sessions, waits, updatedAt);
+  const waiting = shownSessions.filter((s) => s.phase === "waiting").length;
+  const shown = shownSessions.slice(0, SHOWN);
+  const hasMuse = sessions.some((s) => s.provider === "muse");
   const more = sessions.length - shown.length + skipped;
   return (
     <motion.div className="flex h-full flex-col gap-2 px-4 pt-1 pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: content.enter }}>
@@ -144,7 +147,7 @@ export function AgentsView() {
         <span>{t(sessions.length === 1 ? "{n} Sitzung" : "{n} Sitzungen", { n: sessions.length })}</span>
         {waiting > 0 && <span className="font-medium text-orange">· {t(waiting === 1 ? "{n} braucht dich" : "{n} brauchen dich", { n: waiting })}</span>}
       </div>
-      {error && (
+      {error && !(hasMuse && (error === "not-found" || error === "too-old")) && (
         <div className="flex shrink-0 items-center gap-1.5 text-caption text-orange" role="status">
           <WarningCircle size={13} weight="bold" className="shrink-0" />
           <span className="truncate">
@@ -155,7 +158,7 @@ export function AgentsView() {
       )}
       <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-1 [scrollbar-width:none]" aria-label={t("Agents")}>
         {shown.map((s) => (
-          <Row key={s.key} s={s} now={updatedAt} wait={waitedMs(waits, s.key, updatedAt)} copied={copied?.key === s.key ? copied.ok : null} onCopy={() => void copy(s)} />
+          <Row key={s.key} s={s} now={updatedAt} wait={waitedMs(waits, s.key, updatedAt)} copied={copied?.key === s.key ? copied.ok : null} source={hasMuse && s.provider === "claude"} onCopy={() => void copy(s)} />
         ))}
         {more > 0 && <li className="px-2 py-1 text-caption text-label-3">{t("+{n} weitere", { n: more })}</li>}
       </ul>
@@ -163,10 +166,10 @@ export function AgentsView() {
   );
 }
 
-function Row({ s, now, wait, copied, onCopy }: { s: AgentSession; now: number; wait: number; copied: boolean | null; onCopy: () => void }) {
+function Row({ s, now, wait, copied, source, onCopy }: { s: AgentSession; now: number; wait: number; copied: boolean | null; source: boolean; onCopy: () => void }) {
   const tone = TONE[s.phase];
-  const waitText = s.phase === "waiting" && wait >= SHOW_WAIT_MS ? t("Wartet seit {time}", { time: span(wait) }) : "";
-  const details = [s.phase === "waiting" ? reasonText(s) : "", waitText, KIND[s.kind] ? t(KIND[s.kind]) : s.kind].filter(Boolean).join(" · ");
+  const waitText = (s.phase === "waiting" || s.downgraded) && wait >= SHOW_WAIT_MS ? t("Wartet seit {time}", { time: span(wait) }) : "";
+  const details = [s.phase === "waiting" || s.downgraded ? reasonText(s) : "", s.detail ?? "", waitText, KIND[s.kind] ? t(KIND[s.kind]) : s.kind].filter(Boolean).join(" · ");
   const copyLabel = copied === null ? t("Befehl zum Fortsetzen kopieren") : copied ? t("Kopiert") : t("Kopieren fehlgeschlagen");
   return (
     <li className="flex shrink-0 items-center gap-2.5 rounded-md bg-fill-1 py-1.5 pe-1.5 ps-2.5">
@@ -175,9 +178,13 @@ function Row({ s, now, wait, copied, onCopy }: { s: AgentSession; now: number; w
         {phaseText(s)}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-body font-medium text-label">{s.title || t("Sitzung")}</div>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {/* Muse's row is titled by its source already; Claude Code rows name theirs once both are in the list. */}
+          {source && <span className="shrink-0 rounded-full bg-fill-2 px-1.5 py-px text-caption text-label-2">Claude Code</span>}
+          <span className="truncate text-body font-medium text-label">{s.title || t("Sitzung")}</span>
+        </div>
         <div className="flex min-w-0 items-center text-caption text-label-3" title={[s.cwd, waitText && t("Ab dem Moment gezählt, in dem Crest die Sitzung zum ersten Mal wartend sah")].filter(Boolean).join("\n")}>
-          {details && <span className={`shrink-0 ${s.phase === "waiting" ? "text-label-2" : ""}`}>{details}</span>}
+          {details && <span className={`shrink-0 ${s.phase === "waiting" || s.downgraded ? "text-label-2" : ""}`}>{details}</span>}
           {details && s.cwd && <span className="shrink-0 px-1">·</span>}
           {s.cwd && (
             <span dir="ltr" className="min-w-0 truncate">

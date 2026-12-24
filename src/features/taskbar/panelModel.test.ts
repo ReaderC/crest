@@ -7,8 +7,8 @@ const tool = (id: string): PanelContent => ({ kind: "tool", tool: id });
 test("the thirteen widget tools open in the bar, and Wallpapers with the tools that run whole there", () => {
   for (const id of BAR_TOOLS) assert.equal(opensInBar(tool(id)), true, id);
   for (const id of ["vault", "terminal", "settings"]) assert.equal(opensInBar(tool(id)), false, id);
-  assert.equal(BAR_TOOLS.length, 13);
-  assert.equal(BAR_TOOLS.at(-1), "screentime");
+  assert.equal(BAR_TOOLS.length, 14);
+  assert.equal(BAR_TOOLS.at(-1), "agents");
   assert.ok(PANEL_TOOLS.includes("wallpapers") && opensInBar(tool("wallpapers")));
 });
 
@@ -182,7 +182,7 @@ test("the six tools on saved stores and the Converter open in the panel too, the
 });
 
 test("the pinned tools that work in the bar's window open in its panel too, with nothing of the notch's", () => {
-  const own = ["trading", "calc", "agents", "colour", "camera", "clipboard", "ask", "launcher", "recorder", "wallpapers"];
+  const own = ["trading", "calc", "colour", "camera", "clipboard", "ask", "launcher", "recorder", "wallpapers"];
   for (const id of own) assert.equal(opensInBar(tool(id)), true, id);
   for (const id of own) assert.equal(BAR_TOOLS.includes(id), false, id);
 });

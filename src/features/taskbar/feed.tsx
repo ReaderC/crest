@@ -22,6 +22,8 @@ import { downloads } from "../downloads/store";
 import { useGithubOverview, useGithubViewer } from "../github/store";
 import { useLeetcodeViewer } from "../leetcode/store";
 import { history, scriptParts } from "../notices/store";
+import { agents } from "../agents/store";
+import { agentsPartState } from "../../notch/row/parts/agentsPart";
 import { RELEASE_CAPTURE_MS } from "../now-playing/Equalizer";
 import { useLyricLine } from "../now-playing/lyrics";
 import { powerState } from "../status/store";
@@ -211,6 +213,12 @@ function ScriptSource() {
   return null;
 }
 
+function AgentsSource() {
+  const state = agents.use();
+  useSlice("agents", agentsPartState(state.sessions, state.waits, state.updatedAt ?? Date.now()));
+  return null;
+}
+
 /** How often the disk widget's drives are read: never a tight poll, so an idle disk is not kept awake. */
 const DISKS_EVERY = 5 * 60_000;
 
@@ -254,6 +262,7 @@ const SOURCES: Partial<Record<PartId, () => ReactNode>> = {
   github: GithubSource,
   leetcode: LeetcodeSource,
   script: ScriptSource,
+  agents: AgentsSource,
   disk: DiskSource,
   processes: ProcessesSource,
   battery: BatterySource,

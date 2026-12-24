@@ -1,5 +1,6 @@
 mod accent;
 mod agents;
+mod muse;
 pub mod ai;
 #[cfg(windows)]
 mod audio;
@@ -231,7 +232,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_disks", "taskbar_disk_open", "taskbar_disk_scan", "taskbar_disk_scan_stop", "taskbar_eject",
     "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_hotspot", "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set",
-    "secret_has", "portfolio_fetch", "portfolio_record", "agents_list", "colour_pick",
+    "secret_has", "portfolio_fetch", "portfolio_record", "agents_list", "muse_status", "colour_pick",
     "clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear",
     "clipboard_read", "clipboard_open_qr",
     "ai_chat", "ai_cancel", "launcher_apps", "launcher_add_file",
@@ -1043,6 +1044,7 @@ pub fn run() {
             wallpaper::wallpaper_pack_download,
             wallpaper::wallpaper_pack_remove,
             agents::agents_list,
+            muse::muse_status,
             mic::mic_mute,
             sharing::sharing_hide,
             ];
@@ -1683,7 +1685,7 @@ mod tests {
         assert!(!ok("taskbar", "secret_set") && !ok("taskbar", "portfolio_forget") && !ok("taskbar", "secret_get"));
         assert!(super::TASKBAR_ALLOWED.iter().all(|c| !c.starts_with("vault_") && !c.starts_with("terminal_")));
         // The bar's Agents lists the sessions, its Colour picks from the screen with the bar's window as the loupe's owner.
-        assert!(ok("taskbar", "agents_list") && ok("taskbar", "colour_pick"));
+        assert!(ok("taskbar", "agents_list") && ok("taskbar", "muse_status") && ok("taskbar", "colour_pick"));
         // Its Clipboard reads the history, copies, pastes and deletes from it; what the history records stays the notch's to set.
         assert!(["clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear", "clipboard_read", "clipboard_open_qr"].iter().all(|c| ok("taskbar", c)));
         assert!(!ok("taskbar", "clipboard_mode"));

@@ -12,6 +12,9 @@ import { timer } from "../../features/timer/store";
 import { useDiscordCall } from "../../features/discord/store";
 import { useGamingLive } from "../../features/system/gaming";
 import { usage } from "../../features/usage/store";
+import { agents } from "../../features/agents/store";
+import { agentsPartState } from "./parts/agentsPart";
+import { AgentsPart, agentsCaption, agentsWidth } from "./parts/AgentsPart";
 import { Dots, dotsWidth, usePrivacyDots } from "../../features/privacy/PrivacyDots";
 import { naturalWidth, planVisible, type PlacedPart, type RowItem } from "./layout";
 import { besideLyric, lyricsButtonAllows, partTool, pausedMusicVisibility, shownWhileMusicOnly, trackCaption } from "./parts";
@@ -88,6 +91,8 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const running = timer.use().endsAt !== null;
   const call = useDiscordCall();
   const rings = ringProviders(usage.use().providers);
+  const agentState = agents.use();
+  const agentPart = closed.parts.agents ? agentsPartState(agentState.sessions, agentState.waits, agentState.updatedAt ?? Date.now()) : null;
   const gaming = useGamingLive();
   const readings = useReadings(closed, gaming);
   const dots = usePrivacyDots();
@@ -143,6 +148,10 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     else if (id === "weather" && weather) fixed(id, weatherWidth(), () => <WeatherPart now={weather} />);
     else if (id === "calendar" && next) fixed(id, nextEventWidth(next.text), () => <NextEventPart text={next.text} color={next.color} />);
     else if (id === "script" && scripted.length) fixed(id, scriptPartsWidth(scripted), () => <ScriptParts parts={scripted} />);
+    else if (id === "agents" && agentPart) {
+      const caption = agentsCaption(agentPart);
+      fixed(id, agentsWidth(caption), () => <AgentsPart state={agentPart} caption={caption} />);
+    }
     else if (id === "screentime" && screen) fixed(id, screen.width, screen.draw);
     else if (id === "timeline" && day) fixed(id, day.width, day.draw);
     else if (id === "bluetooth" && bt) fixed(id, bt.width, bt.draw);
