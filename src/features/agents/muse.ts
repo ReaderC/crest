@@ -17,8 +17,10 @@ function text(v: unknown, max: number): string | null {
   return s ? s.slice(0, max) : null;
 }
 
-/** agent_activity in the list's words. `responding` is the final answer being written: still working. */
+/** agent_activity in the list's words. `responding` is the final answer being written: still working.
+ * `waiting_for_*` (a subagent, a browser task) is work still in flight, not the user being needed. */
 function phaseOf(activity: string): Phase {
+  if (activity.startsWith("waiting_for_")) return "working";
   switch (activity) {
     case "needs_approval":
       return "waiting";

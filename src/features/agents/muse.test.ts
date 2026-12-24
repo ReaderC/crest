@@ -21,6 +21,8 @@ test("the four activities become the list's phases, the command riding along", (
   assert.equal(parseMuse(status("working"), NOW)?.phase, "working");
   assert.equal(parseMuse(status("working"), NOW)?.detail, "files.write");
   assert.equal(parseMuse(status("responding"), NOW)?.phase, "working");
+  // Waiting on a subagent is work in flight, not the user being needed.
+  assert.equal(parseMuse(status("waiting_for_subagent"), NOW)?.phase, "working");
   const idle = parseMuse(status("idle"), NOW)!;
   assert.equal(idle.phase, "idle");
   // Idle names no command: the last one is over, and saying it would read as current work.
