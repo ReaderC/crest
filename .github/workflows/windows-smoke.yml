@@ -1,0 +1,54 @@
+name: Windows smoke build
+
+# Manual-only smoke build for Windows (main has no Windows CI yet).
+# Produces an unsigned NSIS installer + portable exe as artifacts.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows x64 (NSIS + portable)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build (NSIS installer)
+        run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist-win | Out-Null
+          Copy-Item "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe" dist-win/
+          Copy-Item "src-tauri/target/x86_64-pc-windows-msvc/release/crest.exe" "dist-win/crest-portable.exe"
+          Get-ChildItem dist-win
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crest-windows-x64
+          path: dist-win/
+          if-no-files-found: error
