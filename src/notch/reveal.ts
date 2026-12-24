@@ -17,9 +17,19 @@ export function alertsReveal(b: { island: boolean; islandAlerts: boolean }, barO
 }
 
 /**
- * Whether the notch draws nothing: hidden by Rust (a rule, the hotkey, the notch off) and out only for an alert, with none showing. Its
- * window keeps the last frame it drew while hidden and shows it for an instant at the next reveal, so that frame must be empty. Pure.
+ * Whether a scheduled power action brings the notch out (revealer.ts `revealPower`). Hidden by a rule, the hide shortcut or the notch
+ * off: only for its last ten seconds and a refusal, for the earlier warnings leave time to come back. Under the windows (Behind on): for
+ * every warning. Pure.
  */
-export function bare(hidden: boolean, status: string, notice: boolean): boolean {
-  return hidden && status === "closed" && !notice;
+export function powerReveal(warning: { final: boolean } | null, refused: boolean, hidden: boolean, behind: boolean): boolean {
+  return hidden ? refused || warning?.final === true : behind && (refused || warning !== null);
+}
+
+/**
+ * Whether the notch draws nothing: hidden by Rust (a rule, the hotkey, the notch off) and out only for an alert, with none showing. Its
+ * window keeps the last frame it drew while hidden and shows it for an instant at the next reveal, so that frame must be empty, also of a
+ * panel left open: opened on purpose, the notch is no longer hidden. Pure.
+ */
+export function bare(hidden: boolean, notice: boolean): boolean {
+  return hidden && !notice;
 }

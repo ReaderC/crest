@@ -826,6 +826,7 @@
  "Planen: {action}": "定时：{action}",
  "in {n} Sek.": "{n} 秒后",
  "Geplante Aktion": "计划的操作",
+ "Zum Abbrechen mit {keys} öffnen": "按 {keys} 展开即可取消",
  "Zum Bestätigen erneut klicken": "再次点击以确认",
  "Wind": "风",
  "Luftfeuchtigkeit": "湿度",

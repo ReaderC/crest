@@ -9,6 +9,7 @@ import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../
 import type { RowSymbol } from "../../ui/materialNames";
 import { t } from "../../i18n";
 import { altGrRisk, conflicts, keycaps, record, toolConflicts, type Holder, type HotkeyKind, type RecordError } from "./hotkeys";
+import { keyText } from "./keyText";
 import { CONTEXTS, MAX_APP_RULES, addRule, newRule, ruleKey, type AppRule, type Behavior, type ScreenContext } from "./model";
 import { PANEL_SCALES, currentQuick, quickSize, stepScale, type QuickSize } from "./panelSize";
 import { activeToolHotkeys, hotkeyStatus, pauseHotkeys, takenByLauncher, toolHotkeyStatus, updateBehavior, usableHotkeys } from "./store";
@@ -232,10 +233,6 @@ function Shortcuts() {
     </Group>
   );
 }
-
-/** A keycap in the interface language: Ctrl is "Strg" and Space "Leertaste" in German; on a Mac the Win key is Cmd and Alt is Option, on Linux it is Super. */
-export const keyText = (k: string) =>
-  k === "Space" ? t("Leertaste") : isMac ? (k === "Win" ? "Cmd" : k === "Alt" ? "Option" : k) : k === "Ctrl" ? t("Strg") : k === "Alt" ? t("Alt") : isLinux && k === "Win" ? "Super" : k;
 
 const toolName = (id: string) => {
   const tab = findTab(id);

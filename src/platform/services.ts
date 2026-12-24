@@ -581,16 +581,17 @@ export const display = {
   },
   fullscreen: (): Promise<boolean> => (isNative ? invoke<boolean>("display_fullscreen") : Promise.resolve(false)),
   fullscreenAny: (): Promise<boolean> => (isNative ? invoke<boolean>("display_fullscreen_any") : Promise.resolve(false)),
-  /**
-   * While an indicator shows everywhere (status alerts), brings out the window that a rule or the hide shortcut keeps hidden, without
-   * taking the focus or the pointer; false hides it again. Nothing happens while the window shows anyway.
-   */
   /** The notch on screen or off (#137, display.rs `display_island`): off, it shows only while opened on purpose or for an alert. */
   island: (on: boolean) => {
     if (isNative && !noWinApis) void invoke("display_island", { on }).catch(() => {});
   },
-  alert: (on: boolean) => {
-    if (isNative && !noWinApis) void invoke("display_alert", { on }).catch(() => {});
+  /**
+   * While an indicator shows everywhere (status alerts), brings out the window that a rule or the hide shortcut keeps hidden, without
+   * taking the focus or the pointer; false hides it again. A window in sight only comes on top for the moment, with Behind other windows on.
+   * `above`: a scheduled power action's, kept apart in Rust: a hidden one too, which with that setting on otherwise comes out under the windows.
+   */
+  alert: (on: boolean, above = false) => {
+    if (isNative && !noWinApis) void invoke("display_alert", { on, above }).catch(() => {});
   },
   /** true while an app covers the notch's monitor in fullscreen. */
   onFullscreen: (handler: (on: boolean) => void): (() => void) => {

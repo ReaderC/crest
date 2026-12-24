@@ -2,8 +2,8 @@ import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import { AnimatePresence, animate, frame, motion, useIsPresent, useMotionValue, useReducedMotion, useTransform, type AnimationPlaybackControls, type MotionValue, type Transition } from "motion/react";
 import { GearSix, PushPin } from "../ui/iconset";
 import { content, fade as nameFade, springs } from "../design/motion";
-import { reveal } from "./revealer";
-import { bare as bareNotch } from "./reveal";
+import { revealPower } from "./revealer";
+import { bare as bareNotch, powerReveal } from "./reveal";
 import { livePosition, useNowPlaying } from "../platform/media";
 import { isLinux, isMac, noWinApis, isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
 import { Dots, PrivacyDots, usePrivacyDots } from "../features/privacy/PrivacyDots";
@@ -68,7 +68,8 @@ import { lang, t, type Language } from "../i18n";
 import { timer, useSecondTick } from "../features/timer/store";
 import { dueTasks } from "../features/todos/store";
 import { asks, popping } from "../features/notices/store";
-import { powerTimer, powerWarning } from "../features/overview/store";
+import { powerRefused, powerTimer, powerWarning, refusalTold } from "../features/overview/store";
+import { POWER_TIMER_WARN_SHOW_MS } from "../features/overview/powerTimer";
 import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedInk, useThemedAccent } from "../features/themes/store";
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL, plusInk } from "../features/themes/themes";
@@ -120,7 +121,9 @@ export function Notch() {
   const asking = asks.use().length > 0;
   const powerWarningNow = powerWarning.use();
   const powerWarnOn = powerWarningNow !== null;
-  const urgent = timerFinished || tasksDue || recordingOn || asking || powerWarnOn;
+  // A power action the system refused: the PC is still on, which whoever scheduled it finds out only here.
+  const refusal = powerRefused.use(), refused = refusal !== null;
+  const urgent = timerFinished || tasksDue || recordingOn || asking || powerWarnOn || refused;
   const statusOn = statusAlert.use() !== null;
   const breakOn = breakShown.use() !== null;
   const pop = popping.use(), popped = pop !== null;
@@ -129,7 +132,8 @@ export function Notch() {
   // Plugin tools exist once their list has been read (findTab reads it). The same array while neither changes, for the memo'd Dock.
   const installed = plugins.use();
   // A scheduled action counts down in Overview and is cancelled there, so the tool stays until then, also when switched off meanwhile.
-  const scheduled = powerTimer.use() !== null;
+  // A refused one is told there too.
+  const scheduled = powerTimer.use() !== null || refused;
   const visible = useMemo(() => toolSettings.filter((t) => t.enabled || (scheduled && t.id === "overview")).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t), [toolSettings, installed, scheduled]);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
@@ -180,7 +184,8 @@ export function Notch() {
     const cur = settings.get();
     const holdMs = isFullscreenHold(cur.openMode, cur.fullscreenOpen, fullscreen.get()) ? cur.fullscreenHoldMs : 0;
     const pick = pointedOpen(pointed.current, Date.now(), POINTED_MS + holdMs, cur.behavior.hoverParts);
-    const asked = trayTab.current ?? takeOpenTarget();
+    // While a scheduled action warns, where it is cancelled, and after one was refused.
+    const asked = trayTab.current ?? takeOpenTarget() ?? (powerWarning.get() || powerRefused.get() ? "overview" : null);
     const target = asked ?? (pick && "tool" in pick ? pick.tool : null);
     // Opened by the pointer over a notice: what a click on it opens (What's new its page), not the tool open last.
     if (!asked && pick && "notice" in pick) pick.notice();
@@ -222,7 +227,7 @@ export function Notch() {
   // Content width of the closed row, as it last reported it (kept while open, so closing goes straight to it).
   const [rowWidth, setRowWidth] = useState(0);
   // Notices cover the row; on the idle line only urgent ones show (timer, reminder, a status alert, an app's notice), in dimmed focus mode only a
-  // finished timer, a due reminder, a question or the recording. While one shows the shape takes its width.
+  // finished timer, a due reminder, a question, a refused power action or the recording. While one shows the shape takes its width.
   // The capsule snaps with its closed shape, read when a drag moves (closedW and closedH are set below).
   const drag = useDragToMove(status, () => closedGeometry(surface, closedW, closedH));
   // The edge it hangs from (the capsule floats on the top frame); on a side edge the row stands as a column, which shows notices as an icon line.
@@ -251,6 +256,18 @@ export function Notch() {
   // The hide shortcut (or a rule) hides the window and may leave the panel open meanwhile.
   const [windowHidden, setWindowHidden] = useState(false);
   useEffect(() => windowShell.onHidden(setWindowHidden), []);
+  // Rust hides the window: out for a notice or not, no click reaches it.
+  const outOfSight = windowHidden || hiddenForFullscreen;
+  // In sight the refusal stays until Overview has told it; a hidden notch comes out for it, and shows it, only as long as a warning.
+  const [refusedOut, setRefusedOut] = useState(false);
+  useEffect(() => {
+    setRefusedOut(refusal !== null);
+    if (!refusal) return;
+    const id = window.setTimeout(() => setRefusedOut(false), POWER_TIMER_WARN_SHOW_MS);
+    return () => window.clearTimeout(id);
+  }, [refusal]);
+  const refusalShown = outOfSight && !refusedOut ? null : refusal;
+  const powerOut = powerReveal(powerWarningNow, refusedOut, outOfSight, behavior.behind);
   // What turns any glass off. The cover only on a light theme: its veil is light, and the panel takes light text over the cover. Focus mode
   // counts as hidden: a notch put aside keeps no live copy of the screen running for itself.
   const blocks = {
@@ -319,11 +336,12 @@ export function Notch() {
   // where the live glass can run: elsewhere (a Mac with a Windows backup restored) the row keeps global.css's fade of the accent.
   const closedGlass = useClosedGlassInk(closedInk?.["--accent"] ?? accent, glass === "shown" && closedLook);
   const inkFade = themes.glass && themes.glassLive && support?.supported === true && !reduced;
-  // Under a window rule that hides the window, a status alert still draws: an indicator shown everywhere brings the window out for it.
+  // Under a window rule that hides the window, a status alert still draws: an indicator shown everywhere brings the window out for it, as the
+  // last seconds before a scheduled power action do.
   // In dimmed focus mode only what cannot wait comes up, as a card that takes the pointer (setPassthrough below).
   // A break allowed over a fullscreen app (breaks/store.ts) draws in the hidden notch too: its store held it back otherwise.
   const breakOut = hiddenForFullscreen && breakOn;
-  const noticeTime = status !== "open" && (showRow || alert || (focus && !line && urgent && !hiddenForFullscreen) || (hiddenForFullscreen && statusOn) || breakOut);
+  const noticeTime = status !== "open" && (showRow || alert || (focus && !line && urgent && !hiddenForFullscreen) || (hiddenForFullscreen && (statusOn || powerOut)) || breakOut);
   const showNotices = !side && noticeTime && !editing;
   // On the idle line or dimmed, only an urgent notice brings the column up: its icon alone, so the shape always has something to click.
   const showColumn = side && noticeTime && !editing;
@@ -375,7 +393,7 @@ export function Notch() {
   // Hidden with nothing to show, the notch draws nothing (display.rs `sync` waits for that frame before hiding the window).
   // On a side edge an alert is a line of the column, never `notice`.
   const noticeOut = notice !== null || (showColumn && column.notice);
-  const bare = bareNotch(windowHidden, status, noticeOut);
+  const bare = bareNotch(windowHidden, noticeOut);
   const transition = useTransitionFor(status, shape, exact, bare);
   const topValue = useSpringTop(top, transition, drag.dragging);
   // The pet's nest stands beside the closed shape, its top a little below the shape's (topValue: as padding or margin, the shape's top).
@@ -411,7 +429,7 @@ export function Notch() {
   // take the card away first. Open, the enter still has to run: it cancels the close timer a leave started.
   const hoverOff = editing || focus || ((asking || pop?.source === "windows") && status !== "open");
   useNativeBridge(hitRef, topValue, hoverOff ? NOOP : onPointerEnter, onPointerLeave, edge);
-  // Focus mode is click-through, except while a card with buttons shows (a question, a finished timer, a reminder, the recording): its buttons need the pointer.
+  // Focus mode is click-through, except while a card to click shows (a question, a finished timer, a reminder, a refused power action, the recording): it needs the pointer.
   useEffect(() => setPassthrough(focus && !noticeTime), [focus, noticeTime]);
   // Starting the resize mode from the settings closes the panel onto the closed shape it changes.
   useEffect(() => {
@@ -468,18 +486,31 @@ export function Notch() {
     if (!powerWarnOn) return;
     if (focus) setFocusMode(false);
   }, [powerWarnOn, focus]);
+  const kept = pinned.use();
   useEffect(() => {
-    if (!powerWarnOn || !behavior.behind || windowHidden || hiddenForFullscreen) return;
-    reveal("power", true);
-    return () => reveal("power", false);
-  }, [powerWarnOn, behavior.behind, windowHidden, hiddenForFullscreen]);
+    if (powerOut) revealPower(true);
+    // With Behind on, the notch stays on top while the pointer is on it, and a panel opened from the card until it closes; one kept open goes back under.
+    else if (status === "closed" || windowHidden || kept) revealPower(false);
+    // A panel left open as the window was hidden would come out whole, with buttons no click reaches, and the open shortcut would only close it.
+    if (powerOut && windowHidden) close();
+  }, [powerOut, status, windowHidden, kept, close]);
   // The last ten seconds: the closed notch counts down in its card, with Cancel; the open panel only in Overview.
   useEffect(() => {
     if (!powerWarningNow?.final) return;
     // The resize mode shows no card.
     if (editing) closedEdit.set(false);
-    if (status === "open") navigate("overview");
-  }, [powerWarningNow?.final, status, editing]);
+    if (status === "open" && !windowHidden) navigate("overview");
+  }, [powerWarningNow?.final, status, editing, windowHidden]);
+  // Refused with the panel open: Overview says so. A panel opened later on another tool stays there.
+  useEffect(() => {
+    if (refusal && notchOpen.get()) navigate("overview");
+  }, [refusal]);
+  // Told once Overview showed it for a second: it ends as the panel closes or changes tool.
+  useLayoutEffect(() => {
+    if (!refusal || status !== "open" || tab.id !== "overview") return;
+    const from = Date.now();
+    return () => refusalTold(refusal, from);
+  }, [refusal, status, tab.id]);
 
   // Right click on the notch opens the settings; text fields keep their menu.
   const onContextMenu = (e: React.MouseEvent) => {
@@ -738,11 +769,11 @@ export function Notch() {
               {/* presenceAffectsLayout off, here and for the panel below: on, every render hands the motion elements inside a new context, which draws them all, memo or not. */}
               <AnimatePresence presenceAffectsLayout={false}>
                 {side
-                  ? showColumn && <CompactColumn key="column" parts={showRow && !windowHidden} room={columnRoom(scale, span)} onSize={setColumn} />
+                  ? showColumn && <CompactColumn key="column" parts={showRow && !windowHidden} room={columnRoom(scale, span)} onSize={setColumn} hidden={outOfSight} refusal={refusalShown} />
                   : showRow && <Row key="row" room={rowRoom(surface, scale, span)} scale={scale} covered={notice !== null} onWidth={setRowWidth} lang={language} dpr={view.dpr} />}
               </AnimatePresence>
               {/* The notch's insets are the larger ones, so a notice fits either surface. */}
-              <AnimatePresence presenceAffectsLayout={false}>{showNotices && <Notices key="notices" max={rowRoom("notch", scale, span)} scale={scale} onSize={setNoticeSize} urgentOnly={!showRow} breakAnyway={breakOut} mono={hud && hudGlass && liveAllowed} lang={language} dpr={view.dpr} />}</AnimatePresence>
+              <AnimatePresence presenceAffectsLayout={false}>{showNotices && <Notices key="notices" max={rowRoom("notch", scale, span)} scale={scale} onSize={setNoticeSize} urgentOnly={!showRow} breakAnyway={breakOut} mono={hud && hudGlass && liveAllowed} hidden={outOfSight} refusal={refusalShown} lang={language} dpr={view.dpr} />}</AnimatePresence>
               {/* Closed, the dots are the row's last part; dimmed for focus there is no row, and under a notice the row is faded out, so they stand on their own (beside the notice, in the shape's inset). */}
               {(focus || (showRow && notice)) && status !== "open" && !line && (
                 <PrivacyDots centered={side} beside={!focus && notice ? (notice.width / 2 + (surface === "capsule" ? ROW.insetCapsule : ROW.insetNotch) / 2) / (exact ? scale : 1) : undefined} />

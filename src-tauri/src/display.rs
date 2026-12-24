@@ -89,6 +89,8 @@ pub struct DisplayState {
     hidden: AtomicBool,
     /// Shown for an indicator while the rules or the hotkey keep it hidden (`display_alert`); `sync` drops it on any change.
     revealed: AtomicBool,
+    /// The same for a scheduled power action, kept apart as it also comes over the windows (`over_windows`) and either may end first.
+    lifted: AtomicBool,
     /// Last behaviour the rules called for (Behavior as u8), for `display_screen`.
     behavior: AtomicU8,
     /// An app covers the notch's monitor in fullscreen right now, for `display_fullscreen`.
@@ -115,6 +117,11 @@ impl DisplayState {
     fn hides(&self) -> bool {
         let read = |a: &AtomicBool| a.load(Ordering::Relaxed);
         hidden_now(read(&self.user_hidden), read(&self.rule_hide), read(&self.island_off), read(&self.opened))
+    }
+
+    /// Out for an alert, whatever keeps it hidden.
+    fn out(&self) -> bool {
+        self.revealed.load(Ordering::Relaxed) || self.lifted.load(Ordering::Relaxed)
     }
 }
 
@@ -415,39 +422,36 @@ pub fn display_island(app: AppHandle, on: bool) {
 /// While an indicator shows everywhere (status alerts), brings out the window that a rule or the hotkey keeps hidden, and hides it again
 /// after. It neither activates the window nor takes the pointer, so the app in front, a game or a video, keeps both: `hidden` stays true
 /// meanwhile, the hit-test thread rests and the window stays click-through. `sync` takes over whenever the reason to hide changes.
-/// With Behind on, a notch in sight but under the windows comes on top for the indicator the same way, and goes back under after.
+/// With Behind on, a notch in sight but under the windows comes on top for the indicator the same way, and goes back under after; a
+/// hidden one comes out under them, but for a scheduled power action (`above`).
 #[tauri::command]
-pub fn display_alert(app: AppHandle, on: bool) {
+pub fn display_alert(app: AppHandle, on: bool, above: bool) {
     let state = app.state::<DisplayState>();
     let Some(window) = app.get_webview_window("notch") else { return };
-    if on {
-        if state.revealed.load(Ordering::Relaxed) {
-            return;
-        }
-        if state.hidden.load(Ordering::Relaxed) {
-            state.revealed.store(true, Ordering::Relaxed);
-            show_quietly(&window);
-        } else if state.config.lock().unwrap().behind {
-            state.revealed.store(true, Ordering::Relaxed);
-            restack(&app);
-        }
-    } else if state.revealed.swap(false, Ordering::Relaxed) {
-        if state.hidden.load(Ordering::Relaxed) {
-            hide_quietly(&window);
-        } else {
-            restack(&app);
-        }
+    let was = on_screen(&app);
+    let alert = if above { &state.lifted } else { &state.revealed };
+    alert.store(on, Ordering::Relaxed);
+    // First, as `below_proc` goes by it when the notch shows.
+    if state.config.lock().unwrap().behind {
+        restack(&app);
+    }
+    match (was, on_screen(&app)) {
+        (false, true) => show_quietly(&window),
+        (true, false) => hide_quietly(&window),
+        _ => {}
     }
 }
 
 /// Hidden the way `show_quietly` showed it. tao keeps its own visible flag, which that raw show never set: its hide() would find the
 /// window already hidden and do nothing, leaving the notch over the game or the hidden state until the reason to hide changed.
+/// That hide() follows for a notch brought out before `sync` had hidden it: tao still thinks it visible, and its next show() would do nothing.
 #[cfg(windows)]
 fn hide_quietly(window: &WebviewWindow) {
     use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
     if let Ok(hwnd) = window.hwnd() {
         let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
     }
+    let _ = window.hide();
 }
 
 #[cfg(not(windows))]
@@ -501,17 +505,23 @@ pub(crate) fn rests_below(behind: bool, opened: bool, kept: bool, revealed: bool
     behind && !revealed && !(opened && !kept)
 }
 
+/// Whether an alert brings the notch over the windows with Behind on: any one in sight, a hidden one only for a scheduled power action
+/// (`lifted`). Pure.
+fn over_windows(hidden: bool, revealed: bool, lifted: bool) -> bool {
+    lifted || (revealed && !hidden)
+}
+
 /// Puts the notch where Behind wants it now (`rests_below`): at the bottom under every window, or on top of the topmost ones, and the
 /// copies with it. A hidden window is left alone: `sync` stacks it as it shows it.
 pub(crate) fn restack(app: &AppHandle) {
     let state = app.state::<DisplayState>();
     let behind = state.config.lock().unwrap().behind;
-    let revealed = state.revealed.load(Ordering::Relaxed);
-    let below = rests_below(behind, state.opened.load(Ordering::Relaxed), app.state::<HitState>().kept_open(), revealed);
+    let over = over_windows(state.hidden.load(Ordering::Relaxed), state.revealed.load(Ordering::Relaxed), state.lifted.load(Ordering::Relaxed));
+    let below = rests_below(behind, state.opened.load(Ordering::Relaxed), app.state::<HitState>().kept_open(), over);
     BEHIND.store(behind, Ordering::Relaxed);
     BOTTOM.store(below, Ordering::Relaxed);
     if let Some(window) = app.get_webview_window("notch") {
-        if !state.hidden.load(Ordering::Relaxed) || revealed {
+        if on_screen(app) {
             #[cfg(windows)]
             if below {
                 to_bottom(&window);
@@ -736,6 +746,12 @@ pub fn is_hidden(app: &AppHandle) -> bool {
     app.state::<DisplayState>().hidden.load(Ordering::Relaxed)
 }
 
+/// Whether the notch is on screen: in sight, or hidden and out for an alert (`display_alert`).
+pub(crate) fn on_screen(app: &AppHandle) -> bool {
+    let state = app.state::<DisplayState>();
+    !state.hidden.load(Ordering::Relaxed) || state.out()
+}
+
 /// Shows or hides the floating timer: hidden with the notch, and while a window on its own monitor calls for the line or
 /// hiding (`screen_policy::timer_hides`). Only acts on a change.
 fn sync_timer(app: &AppHandle) {
@@ -789,6 +805,7 @@ fn sync(app: &AppHandle) {
     }
     // Shown or hidden for good now: an indicator's reveal is over either way.
     state.revealed.store(false, Ordering::Relaxed);
+    state.lifted.store(false, Ordering::Relaxed);
     crate::mirror::wake(app);
     // Hiding the window does not hide the page, so the Camera tool learns it here.
     let _ = app.emit("notch://hidden", hide);
@@ -800,7 +817,7 @@ fn sync(app: &AppHandle) {
         thread::spawn(move || {
             thread::sleep(HIDE_AFTER);
             let state = app.state::<DisplayState>();
-            if hide_still(state.hidden.load(Ordering::Relaxed), state.revealed.load(Ordering::Relaxed)) {
+            if hide_still(state.hidden.load(Ordering::Relaxed), state.out()) {
                 let _ = window.hide();
             }
         });
@@ -1027,7 +1044,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             if foreground != last_foreground && !crate::taskbar::tray::menu_of(window_pid(foreground)) {
                 crate::taskbar::bar::raise(&app);
                 // Resting under the windows with Behind on, it stays there.
-                if !state.hidden.load(Ordering::Relaxed) && !BOTTOM.load(Ordering::Relaxed) {
+                if on_screen(&app) && !BOTTOM.load(Ordering::Relaxed) {
                     raise_topmost(&window);
                 }
             }
@@ -1484,6 +1501,47 @@ mod tests {
         let sync = &sync[..sync.find("
 }").unwrap()];
         assert!(sync.contains("thread::sleep(HIDE_AFTER)") && sync.contains("hide_still("), "{sync}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_notch_brought_out_as_it_was_hiding_can_be_shown_again_later() {
+        // Its hide was skipped (`hide_still`), so tao still thought it visible: with only the raw hide after the alert, tao's next
+        // show() found nothing to change and the notch stayed away.
+        let code = include_str!("display.rs");
+        let hide = &code[code.find("fn hide_quietly(window: &WebviewWindow)").unwrap()..];
+        let hide = &hide[..hide.find("\n}").unwrap()];
+        assert!(hide.contains("SW_HIDE") && hide.contains("window.hide()"), "{hide}");
+    }
+
+    #[test]
+    fn with_behind_on_a_hidden_notch_comes_over_the_windows_only_for_a_scheduled_power_action() {
+        // (hidden, revealed, lifted). In sight any alert brings it over them; hidden, a volume or Caps Lock stays under the apps.
+        assert!(over_windows(false, true, false));
+        assert!(over_windows(true, false, true));
+        assert!(!over_windows(true, true, false), "also once the power action it was out with has gone");
+        assert!(!over_windows(false, false, false) && !over_windows(true, false, false));
+        assert!(!rests_below(true, false, false, over_windows(true, true, true)));
+        assert!(rests_below(true, false, false, over_windows(true, true, false)));
+    }
+
+    #[test]
+    fn a_hidden_notch_is_stacked_before_an_alert_shows_it() {
+        // `below_proc` goes by what the last `restack` left in `BOTTOM`: shown first, the notch would come out where it rested before.
+        let code = include_str!("display.rs");
+        let alert = &code[code.find("pub fn display_alert(app: AppHandle, on: bool, above: bool)").unwrap()..];
+        let alert = &alert[..alert.find("\n}").unwrap()];
+        let at = |text: &str| alert.find(text).unwrap_or_else(|| panic!("{text}: {alert}"));
+        assert!(at(".store(on") < at("restack(&app)") && at("restack(&app)") < at("show_quietly(&window)"), "{alert}");
+    }
+
+    #[test]
+    fn hiding_the_notch_drops_every_alert_it_was_out_for() {
+        // Else a power action's would hold it out after the page has let it go, or keep the next one from showing.
+        let code = include_str!("display.rs");
+        let sync = &code[code.find("fn sync(app: &AppHandle)").unwrap()..];
+        let sync = &sync[..sync.find("\n}").unwrap()];
+        assert!(sync.contains("revealed.store(false") && sync.contains("lifted.store(false"), "{sync}");
     }
 
     #[cfg(windows)]

@@ -826,6 +826,7 @@
  "Planen: {action}": "Schedule: {action}",
  "in {n} Sek.": "in {n} sec",
  "Geplante Aktion": "Scheduled action",
+ "Zum Abbrechen mit {keys} öffnen": "Open with {keys} to cancel",
  "Zum Bestätigen erneut klicken": "Click again to confirm",
  "Wind": "Wind",
  "Luftfeuchtigkeit": "Humidity",

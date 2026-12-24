@@ -32,9 +32,9 @@ import { useDiscordCall } from "../../features/discord/store";
 import { useGamingLive } from "../../features/system/gaming";
 import { usage } from "../../features/usage/store";
 import { Dots, dotsWidth, usePrivacyDots } from "../../features/privacy/PrivacyDots";
-import { awake, cancelPowerTimer, powerTimer } from "../../features/overview/store";
+import { awake, cancelPowerTimer, powerTimer, type PowerRefusal } from "../../features/overview/store";
 import { POWER_RING, PowerTimerRing, usePowerWarning } from "../../features/overview/PowerNotice";
-import { powerButtonInfo } from "../../features/overview/powerButtonInfo";
+import { powerButtonInfo, refusedText } from "../../features/overview/powerButtonInfo";
 import { COLUMN, columnWidth, fitLines, ringLines, stack } from "../column";
 import { useHeld } from "./CompactRow";
 import { NOTICE_BUTTON, NoticeButton, useNoticeHover } from "./NoticeButton";
@@ -62,10 +62,11 @@ const TONE: Record<StatusAlert["tone"], string> = { normal: "var(--color-label)"
 
 /**
  * The notice as an icon on its own line (the notice text is too wide for a column), by the same priority as NoticeLayer: a finished
- * timer's alarm, which dismisses it (after a running recording: its dot, time, pause and stop); the status alert's icon; a live notice's app logo; a due to-do's alarm, which opens the To-dos.
+ * timer's alarm, which dismisses it (after a running recording: its dot, time, pause and stop); the status alert's icon; a live notice's app logo; a power action the system refused, in red; a due to-do's alarm, which opens the To-dos.
  * On the idle line and in dimmed focus mode (`urgentOnly`) it shows the same ones as on top, a live notice included. Saved, download, quota, track, calendar and water notices stay off the column.
+ * `hidden`: the notch is out only for its notice, and no click reaches it. `refusal`: the power action the system refused, while it may show.
  */
-function useNoticeLine(): Line | null {
+function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | null {
   const finished = timer.use().finished;
   const ring = ringing.use();
   const timerHover = useNoticeHover();
@@ -79,14 +80,14 @@ function useNoticeLine(): Line | null {
   const scheduledPower = powerTimer.use();
   const powerWarning = usePowerWarning();
   const line = (id: string, draw: () => ReactNode): Line => ({ id, w: NOTICE_ICON, h: 20, draw });
-  // Marks show the action icon. The final countdown gets a Cancel button and takes priority over a recording.
+  // Marks show the action icon. The final countdown gets a Cancel button (a hidden notch the action's icon) and takes priority over a recording.
   const powerFinal = !!scheduledPower && !!powerWarning?.final;
   if (scheduledPower && powerWarning && !powerWarning.final && rec.phase === "idle") {
     const info = powerButtonInfo(scheduledPower.action);
     const Icon = info.icon;
     return line("notice-power-mark", () => <button aria-label={t("Planen: {action}", { action: info.label })} className="pointer-events-auto flex items-center justify-center text-orange" onClick={() => openOn("overview")}><Icon size={NOTICE_ICON} weight="bold" /></button>);
   }
-  const kind = topNotice({ recording: rec.phase !== "idle", power: powerFinal, timer: finished, ask: !!ask, saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false }, powerFinal);
+  const kind = topNotice({ recording: rec.phase !== "idle", power: powerFinal, timer: finished, ask: !!ask, saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, refused: !!refusal, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false }, powerFinal, hidden);
   if (kind === "recording") {
     // Stacked: dot, time, pause or resume, stop. The width is the time's, measured with zeros so it only changes with a new digit.
     const label = formatElapsed(elapsedAt(rec, Date.now()));
@@ -109,7 +110,8 @@ function useNoticeLine(): Line | null {
       ),
     };
   }
-  if (kind === "power" && powerWarning)
+  if (kind === "power" && scheduledPower && powerWarning) {
+    const { icon: Icon, label } = powerButtonInfo(scheduledPower.action);
     return {
       id: "notice-power",
       w: NOTICE_BUTTON,
@@ -119,12 +121,19 @@ function useNoticeLine(): Line | null {
           <span className="tabular flex items-center justify-center text-footnote font-semibold text-red" style={{ width: NOTICE_BUTTON, height: NOTICE_BUTTON }} aria-live="assertive">
             {powerWarning.seconds}
           </span>
-          <NoticeButton label={t("Abbrechen")} onClick={cancelPowerTimer}>
-            <X size={12} weight="bold" />
-          </NoticeButton>
+          {hidden ? (
+            <span role="img" aria-label={label} className="flex items-center justify-center text-red" style={{ width: NOTICE_BUTTON, height: NOTICE_BUTTON }}>
+              <Icon size={NOTICE_ICON} weight="bold" />
+            </span>
+          ) : (
+            <NoticeButton label={t("Abbrechen")} onClick={cancelPowerTimer}>
+              <X size={12} weight="bold" />
+            </NoticeButton>
+          )}
         </span>
       ),
     };
+  }
   if (kind === "ask" && ask) return { id: `notice-ask-${ask.id}`, ...askColumn(ask) };
   if (kind === "timer")
     return line("notice-timer", () => (
@@ -168,6 +177,10 @@ function useNoticeLine(): Line | null {
     return line(`notice-${status.kind}-${status.icon}${status.off ? "-off" : ""}`, () => (
       <ColumnStatusBadge status={status} I={I} />
     ));
+  }
+  if (kind === "refused" && refusal) {
+    const Icon = powerButtonInfo(refusal.action).icon, text = refusedText(refusal);
+    return line("notice-refused", () => <button aria-label={text} title={text} className="pointer-events-auto flex items-center justify-center text-red" onClick={() => openOn("overview")}><Icon size={NOTICE_ICON} weight="bold" /></button>);
   }
   if (kind === "notice" && pop) return line(`notice-pop-${pop.id}`, () => <AppIcon n={pop} size={NOTICE_ICON} />);
   if (kind === "reminder") {
@@ -237,10 +250,10 @@ function ColumnStatusBadge({ status, I }: { status: StatusAlert; I: (typeof STAT
  * an urgent notice, or a hidden notch out for an alert) shows the notice line alone and keeps the row's polling off. Reports its length and width, and whether a notice line shows; the shape is that plus
  * its insets and pads. Drawn at the content scale like the row (Notch.tsx): `room` is the longest it gets at its designed size.
  */
-export function CompactColumn({ parts, room, onSize }: { parts: boolean; room: number; onSize: (size: { length: number; width: number; notice: boolean }) => void }) {
+export function CompactColumn({ parts, room, onSize, hidden, refusal }: { parts: boolean; room: number; onSize: (size: { length: number; width: number; notice: boolean }) => void; hidden: boolean; refusal: PowerRefusal | null }) {
   useRowVisible(parts);
   fontEpoch.use();
-  const notice = useNoticeLine();
+  const notice = useNoticeLine(hidden, refusal);
   const gh = useGithubToday();
   const lc = useLeetcodeToday();
   const s = settings.use(), closed = s.closed;

@@ -17,10 +17,10 @@ import { noWinApis } from "../../platform/native";
 import { useSecondTick } from "../timer/store";
 import { formatLeft } from "./awake";
 import { visibleOverviewPowerButtons, type OverviewPowerAction, type OverviewPowerButton } from "./powerActions";
-import { powerButtonInfo } from "./powerButtonInfo";
+import { failure, powerButtonInfo, refusedText } from "./powerButtonInfo";
 import { drawn, inOrder, runSwitch, sameAnswer, type SwitchTarget } from "../taskbar/quickMemory";
 import { POWER_TIMER_MINUTES, defaultTimeValue, powerTimerLeft, scheduleAfter, scheduleAt, type PowerTimer } from "./powerTimer";
-import { cancelPowerTimer, powerTimer, startPowerTimer } from "./store";
+import { cancelPowerTimer, powerRefused, powerTimer, powerWarning, startPowerTimer, type PowerRefusal } from "./store";
 
 /*
  * Overview's quick controls: Wi-Fi, Bluetooth, the dark theme, microphone mute and Night light, then the configured power
@@ -31,14 +31,6 @@ import { cancelPowerTimer, powerTimer, startPowerTimer } from "./store";
 export const CONTROLS_ROW = 54;
 const ARM_MS = 3000;
 const NOTE_MS = 4000;
-
-/** What a rejected command says, by the codes of services.ts and quick.rs. */
-function failure(e: unknown): string {
-  const code = String(e);
-  if (code === "denied") return t("Vom System nicht erlaubt");
-  if (code === "settings") return t("In den Windows-Einstellungen ändern");
-  return t("Das hat nicht geklappt");
-}
 
 /** The last read, across mounts: a view that shows again (the bar's quick panel mounts on each open) draws the switches in its first frame. */
 let lastQuick: QuickState | null = null;
@@ -115,9 +107,23 @@ export function PowerCountdown({ timer, wide = false }: { timer: PowerTimer; wid
   );
 }
 
+/** An error in the row, on two lines in the room the buttons leave it. */
+const NOTE = "line-clamp-2 text-center text-caption text-label-3";
+
+/** Why the system refused the action, after the action's name, which only a screen reader gets where there is no room for both (`wide`: there is). */
+export function PowerRefused({ refusal, wide = false }: { refusal: PowerRefusal; wide?: boolean }) {
+  return (
+    <span role="status" title={refusedText(refusal)} className={NOTE}>
+      <span className={wide ? undefined : "@max-[600px]:sr-only"}>{powerButtonInfo(refusal.action).label}: </span>
+      {failure(refusal.error)}
+    </span>
+  );
+}
+
 export function QuickControls({ state, reload, powerButtons }: { state: QuickState; reload: () => Promise<void>; powerButtons: OverviewPowerButton[] }) {
   const job = useSwitchJob(reload);
   const scheduled = powerTimer.use();
+  const refused = powerRefused.use(), final = powerWarning.use()?.final;
   const [menu, setMenu] = useState<{ action: OverviewPowerAction; mode: "confirm" | "schedule"; anchor: HTMLElement } | null>(null);
   const { nightLight } = state;
 
@@ -130,7 +136,11 @@ export function QuickControls({ state, reload, powerButtons }: { state: QuickSta
   const runAction = (action: OverviewPowerAction) => {
     setMenu(null);
     if (scheduled?.action === action) cancelPowerTimer();
-    void systemControls.power(action).catch(job.fail);
+    // The notch keeps a refusal, and Overview in its tool bar with it, until it is told; the bar's panel notes it for a moment.
+    void systemControls.power(action).then(
+      () => powerRefused.set(null),
+      (error) => (isNotchWindow ? powerRefused.set({ action, error }) : job.fail(error)),
+    );
   };
 
   const openMenu = (action: OverviewPowerAction, mode: "confirm" | "schedule", anchor: HTMLElement) => {
@@ -138,22 +148,26 @@ export function QuickControls({ state, reload, powerButtons }: { state: QuickSta
   };
 
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1.5 rounded-[12px] bg-fill-1 px-1.5 material:rounded-full @max-[440px]:gap-1 @max-[440px]:[&>button]:size-7">
+    // The buttons give way to what has to be read between them: all eleven leave it too little at the panel's usual width.
+    <div className="flex h-11 shrink-0 items-center gap-1.5 rounded-[12px] bg-fill-1 px-1.5 material:rounded-full [&>button]:aspect-square [&>button]:h-auto [&>button]:shrink @max-[440px]:gap-1 @max-[440px]:[&>button]:w-7">
       {state.wifi !== null && <RadioSwitch kind="wifi" on={state.wifi} job={job} />}
       {state.bluetooth !== null && <RadioSwitch kind="bluetooth" on={state.bluetooth} job={job} />}
       <Switch icon={MoonStars} hue="violet" label={t("Dunkles Design")} on={state.dark} busy={job.busy} onToggle={() => job.run(systemControls.setDark(!state.dark))} />
       {/* Lit while muted, like the mute button of a call. */}
       {state.micMuted !== null && <Switch icon={state.micMuted ? MicrophoneSlash : Microphone} hue="red" label={t("Mikrofon stummschalten")} on={state.micMuted} busy={job.busy} onToggle={() => job.run(systemControls.setMicMuted(!state.micMuted))} />}
       {typeof nightLight === "boolean" && <Switch icon={SunDim} hue="amber" label={t("Nachtmodus")} on={nightLight} busy={job.busy} onToggle={() => job.run(systemControls.setNightLight(!nightLight))} />}
-      {/* Switches on one end, the power actions on the other; between them, an error note or the active power timer. */}
-      <div className="flex min-w-0 flex-1 items-center justify-center ps-1">
-        {job.note && !scheduled ? (
-          <span role="status" className="min-w-0 truncate text-caption text-label-3">
+      {/* Switches on one end, the power actions on the other; between them, an error note or the active power timer. A refusal beside a timer is newer
+          (scheduling clears it), so it is told first, but for the last ten seconds. */}
+      <div className={`flex flex-1 items-center justify-center ps-1 ${scheduled || job.note || refused ? "min-w-26" : "min-w-0"}`}>
+        {scheduled && (final || !refused) ? (
+          <PowerCountdown timer={scheduled} />
+        ) : job.note ? (
+          <span role="status" title={job.note} className={NOTE}>
             {job.note}
           </span>
-        ) : scheduled ? (
-          <PowerCountdown timer={scheduled} />
-        ) : null}
+        ) : (
+          refused && <PowerRefused refusal={refused} />
+        )}
       </div>
       {visibleOverviewPowerButtons(powerButtons, !noWinApis, state.hibernate).map(({ id }) => (
         <PowerButton
@@ -171,7 +185,7 @@ export function QuickControls({ state, reload, powerButtons }: { state: QuickSta
         onClose={() => setMenu(null)}
         onRun={runAction}
         onSchedule={(next) => {
-          startPowerTimer(next, job.fail);
+          startPowerTimer(next);
           setMenu(null);
         }}
         onCancel={() => {

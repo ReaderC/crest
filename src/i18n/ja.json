@@ -826,6 +826,7 @@
  "Planen: {action}": "スケジュール: {action}",
  "in {n} Sek.": "{n}秒後",
  "Geplante Aktion": "予約された操作",
+ "Zum Abbrechen mit {keys} öffnen": "{keys} で開いてキャンセル",
  "Zum Bestätigen erneut klicken": "もう一度クリックして確定",
  "Wind": "風",
  "Luftfeuchtigkeit": "湿度",

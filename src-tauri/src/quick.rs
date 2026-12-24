@@ -140,6 +140,16 @@ fn display_off() -> Result<(), String> {
     unsafe { PostMessageW(Some(HWND_BROADCAST), WM_SYSCOMMAND, WPARAM(SC_MONITORPOWER as usize), LPARAM(2)) }.map_err(|e| e.to_string())
 }
 
+/// shutdown.exe asks Windows and ends at once, with the Windows error as its exit code when it was refused: 5 when a policy keeps this
+/// user from shutting down, 1190 when another shutdown is already scheduled. Pure.
+fn shutdown_answer(code: Option<i32>) -> Result<(), String> {
+    match code {
+        Some(0) => Ok(()),
+        Some(5) => Err("denied".into()),
+        _ => Err("failed".into()),
+    }
+}
+
 /// "lock", "sleep", "hibernate", "displayOff", "restart" or "shutdown". The frontend asks for a second click before all but lock and displayOff.
 #[tauri::command(async)]
 pub fn quick_power(action: String) -> Result<(), String> {
@@ -155,14 +165,28 @@ pub fn quick_power(action: String) -> Result<(), String> {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-            std::process::Command::new(format!(r"{root}\System32\shutdown.exe"))
+            let status = std::process::Command::new(format!(r"{root}\System32\shutdown.exe"))
                 .args([if action == "restart" { "/r" } else { "/s" }, "/t", "0"])
                 .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-                .map(drop)
-                .map_err(|e| e.to_string())
+                .status()
+                .map_err(|e| e.to_string())?;
+            shutdown_answer(status.code())
         }
         _ => Err("unknown".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shutdown_windows_refused_is_told_apart_from_one_it_took() {
+        assert_eq!(shutdown_answer(Some(0)), Ok(()));
+        // The codes the page has words for (powerButtonInfo.ts `failure`).
+        assert_eq!(shutdown_answer(Some(5)), Err("denied".into()), "access denied: a policy");
+        assert_eq!(shutdown_answer(Some(1190)), Err("failed".into()), "another shutdown is already scheduled");
+        assert_eq!(shutdown_answer(None), Err("failed".into()));
     }
 }
 

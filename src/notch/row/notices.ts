@@ -39,13 +39,16 @@ export function observeTrack(gate: TrackGate, playing: boolean, now: number): bo
 /** A saved screenshot or recording shows this long. */
 export const SAVED = { showMs: 4000 } as const;
 
-// A running recording outranks everything except the final power countdown: its stop button must stay reachable. A capture the user just took comes right after the timer, a finished download after it.
+// A running recording outranks everything except the final power countdown: its stop button must stay reachable. On a hidden notch, where no click reaches it, a refused power action comes first too. A capture the user just took comes right after the timer, a finished download after it.
 // Transient notices (status, live notice, quota, track) rank above the persistent ones (an event about to start, reminder, water): they would expire unseen, while a reminder comes back after them.
+// A power action Windows refused stays until Overview has told it: after an event and a break, which end by themselves, before a to-do, which may stay due for days. A break never meets a due to-do (breaks/store.ts, held).
 // A question from crest-notify ask comes right after the timer: a coding agent waits on it.
 // A new version or what it changed waits the longest: it is news, never urgent.
-export type NoticeKind = "recording" | "power" | "timer" | "ask" | "saved" | "download" | "status" | "notice" | "quota" | "track" | "calendar" | "reminder" | "breaks" | "water" | "whatsnew";
-const ORDER: NoticeKind[] = ["recording", "power", "timer", "ask", "saved", "download", "status", "notice", "quota", "track", "calendar", "reminder", "breaks", "water", "whatsnew"];
-export function topNotice(active: Record<NoticeKind, boolean>, powerFinal = false): NoticeKind | null {
+export type NoticeKind = "recording" | "power" | "timer" | "ask" | "saved" | "download" | "status" | "notice" | "quota" | "track" | "calendar" | "breaks" | "refused" | "reminder" | "water" | "whatsnew";
+const ORDER: NoticeKind[] = ["recording", "power", "timer", "ask", "saved", "download", "status", "notice", "quota", "track", "calendar", "breaks", "refused", "reminder", "water", "whatsnew"];
+/** `hidden`: the notch is out only for its notice, and for a refused power action only a moment. */
+export function topNotice(active: Record<NoticeKind, boolean>, powerFinal = false, hidden = false): NoticeKind | null {
   if (active.power && powerFinal) return "power";
+  if (active.refused && hidden) return "refused";
   return ORDER.find((k) => active[k]) ?? null;
 }

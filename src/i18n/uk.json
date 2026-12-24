@@ -826,6 +826,7 @@
  "Planen: {action}": "Запланувати: {action}",
  "in {n} Sek.": "через {n} с",
  "Geplante Aktion": "Запланована дія",
+ "Zum Abbrechen mit {keys} öffnen": "Відкрийте ({keys}), щоб скасувати",
  "Zum Bestätigen erneut klicken": "Натисніть ще раз для підтвердження",
  "Wind": "Вітер",
  "Luftfeuchtigkeit": "Вологість",

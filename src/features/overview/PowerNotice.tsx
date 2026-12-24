@@ -3,10 +3,14 @@ import { noticeCard } from "../../notch/row/NoticeCard";
 import { measureText } from "../../notch/row/measure";
 import { openOn } from "../../notch/nav";
 import { t } from "../../i18n";
+import { settings } from "../../settings/store";
 import { useSecondTick } from "../timer/store";
-import { powerButtonInfo } from "./powerButtonInfo";
+import { keycaps } from "../window/hotkeys";
+import { keyText } from "../window/keyText";
+import { hotkeyStatus } from "../window/store";
+import { failure, powerButtonInfo } from "./powerButtonInfo";
 import { powerTimerFraction, type PowerTimer, type PowerWarning } from "./powerTimer";
-import { cancelPowerTimer, powerWarning } from "./store";
+import { cancelPowerTimer, powerWarning, type PowerRefusal } from "./store";
 
 /** Width of the closed row's ring part (#159). */
 export const POWER_RING = 16;
@@ -51,14 +55,17 @@ export function usePowerWarning(): PowerWarning | null {
 
 /**
  * A scheduled power action about to run, as a card in the closed notch: at each mark (5 min, 2 min, 1 min, 30 s) for a few
- * seconds, then for the last 10 s a countdown that stays until it runs. Cancel stops it in one click.
+ * seconds, then for the last 10 s a countdown that stays until it runs. Cancel stops it in one click; a `hidden` notch, out only for the
+ * card, lets every click through to the app under it (display.rs `display_alert`), so there it names the shortcut that opens Crest.
  */
-export function powerNotice(timer: PowerTimer, w: PowerWarning, max: number) {
+export function powerNotice(timer: PowerTimer, w: PowerWarning, max: number, hidden: boolean) {
   const info = powerButtonInfo(timer.action);
   const I = info.icon;
   const cancel = t("Abbrechen");
   const when = w.seconds >= 60 ? t("in {m} Min.", { m: Math.round(w.seconds / 60) }) : t("in {n} Sek.", { n: w.seconds });
   const pill = Math.min(110, measureText(cancel)) + 2 * NOTICE_BUTTON_PAD;
+  // Not one another app holds: it would not open Crest.
+  const keys = hidden && hotkeyStatus.get().open === "active" ? keycaps(settings.get().behavior.hotkeys.open).map(keyText).join("+") : "";
   return noticeCard(
     {
       // The countdown keeps one key, so its seconds change in place; each mark is a card of its own.
@@ -66,10 +73,11 @@ export function powerNotice(timer: PowerTimer, w: PowerWarning, max: number) {
       icon: <I size={16} weight="fill" />,
       hue: w.final ? "red" : "orange",
       title: w.final ? info.label : `${info.label} · ${when}`,
-      text: t("Geplante Aktion"),
+      // The keys as an isolate: they stand left to right within an Arabic sentence and would swap its two halves.
+      text: keys ? t("Zum Abbrechen mit {keys} öffnen", { keys: "\u2066" + keys + "\u2069" }) : t("Geplante Aktion"),
       onOpen: () => openOn("overview"),
-      actionsWidth: (w.final ? NOTICE_BUTTON + 6 : 0) + pill,
-      actions: (
+      actionsWidth: (w.final ? NOTICE_BUTTON : 0) + (w.final && !hidden ? 6 : 0) + (hidden ? 0 : pill),
+      actions: (w.final || !hidden) && (
         <>
           {w.final && (
             <span
@@ -81,12 +89,20 @@ export function powerNotice(timer: PowerTimer, w: PowerWarning, max: number) {
               {w.seconds}
             </span>
           )}
-          <NoticeButton wide label={cancel} onClick={cancelPowerTimer}>
-            <span className="truncate text-footnote font-medium" style={{ maxWidth: 110 }}>{cancel}</span>
-          </NoticeButton>
+          {!hidden && (
+            <NoticeButton wide label={cancel} onClick={cancelPowerTimer}>
+              <span className="truncate text-footnote font-medium" style={{ maxWidth: 110 }}>{cancel}</span>
+            </NoticeButton>
+          )}
         </>
       ),
     },
     max,
   );
+}
+
+/** A power action the system refused: the PC is still on, and nobody may have been there to see why. A click opens Overview. */
+export function powerRefusedNotice({ action, error }: PowerRefusal, max: number) {
+  const { icon: I, label } = powerButtonInfo(action);
+  return noticeCard({ key: "power:refused", icon: <I size={16} weight="fill" />, hue: "red", title: label, text: failure(error), onOpen: () => openOn("overview") }, max);
 }

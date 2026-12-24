@@ -3,7 +3,9 @@ import { isNotchWindow } from "../../lib/windowKind";
 import { createStore } from "../../lib/store";
 import { isMac } from "../../platform/native";
 import { keepAwake, systemControls } from "../../platform/services";
+import { notchOpen } from "../../notch/useNotchState";
 import { awakeStart, type Awake } from "./awake";
+import type { OverviewPowerAction } from "./powerActions";
 import { powerTimerAfterGap, powerTimerState, powerTimerWarning, type PowerTimer, type PowerWarning } from "./powerTimer";
 
 /** Keep awake; never saved, so Crest always starts with it off. */
@@ -37,9 +39,26 @@ if (!isMac && isNotchWindow) void keepAwake(false, null).catch(() => {});
 export const powerTimer = createStore<PowerTimer | null>(null);
 /** Current warning mark or 10 s countdown published by the 1 s interval (immune to long-timeout sleep drift). */
 export const powerWarning = createStore<PowerWarning | null>(null);
+/** A power action the system refused, kept until Overview has told it (Notch.tsx): whoever scheduled it may be away. */
+export interface PowerRefusal {
+  action: OverviewPowerAction;
+  error: unknown;
+  /** A scheduled one that came to an open panel, perhaps left open with nobody there. */
+  left?: boolean;
+}
+export const powerRefused = createStore<PowerRefusal | null>(null);
+
+/** Overview showed `refusal` since `from` and goes. After less than a second it stays: it came as the panel was closing, or the pointer only crossed the notch. */
+export function refusalTold(refusal: PowerRefusal, from: number) {
+  if (powerRefused.get() === refusal && Date.now() - from > 1000) powerRefused.set(null);
+}
+// The close of the panel it came to tells nothing: from there it waits as one that came to the closed notch.
+notchOpen.subscribe(() => {
+  const refusal = powerRefused.get();
+  if (refusal?.left && !notchOpen.get()) powerRefused.set({ ...refusal, left: false });
+});
 
 let powerTick: number | undefined;
-let powerError: ((e: unknown) => void) | undefined;
 
 function publishWarning(next: PowerWarning | null) {
   const prev = powerWarning.get();
@@ -50,17 +69,16 @@ function publishWarning(next: PowerWarning | null) {
 export function cancelPowerTimer() {
   window.clearInterval(powerTick);
   powerTick = undefined;
-  powerError = undefined;
   powerTimer.set(null);
   publishWarning(null);
 }
 
 /** Starts a scheduled power action; replaces any previous one. Cancels silently if the PC slept past the due time. */
-export function startPowerTimer(next: PowerTimer, onError?: (e: unknown) => void) {
+export function startPowerTimer(next: PowerTimer) {
   // The taskbar has its own stores and cannot show the notch's warnings.
   if (!isNotchWindow) return;
   window.clearInterval(powerTick);
-  powerError = onError;
+  powerRefused.set(null);
   powerTimer.set(next);
   let lastTick = Date.now();
   publishWarning(powerTimerWarning(next, lastTick));
@@ -82,8 +100,7 @@ export function startPowerTimer(next: PowerTimer, onError?: (e: unknown) => void
       publishWarning(powerTimerWarning(cur, now));
       return;
     }
-    const err = powerError;
     cancelPowerTimer();
-    if (state === "fire") void systemControls.power(cur.action).catch((e) => err?.(e));
+    if (state === "fire") void systemControls.power(cur.action).catch((error) => powerRefused.set({ action: cur.action, error, left: notchOpen.get() }));
   }, 1000);
 }

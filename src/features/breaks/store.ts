@@ -76,6 +76,7 @@ function held(): boolean {
     timer.get().finished ||
     asks.get().length > 0 ||
     !!calendarDue.get() ||
+    // Below the break on the row, but the two never share it.
     dueTasks.get().length > 0 ||
     // On a side edge the notch is a column: it has no room for a card.
     (display.idleStyle !== "capsule" && across(dock.edge)) ||

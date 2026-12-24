@@ -29,9 +29,9 @@ import { QuoteLine } from "../quotes/QuoteLine";
 import { SearchLine } from "./SearchLine";
 import { Select } from "../../ui/controls";
 import { AWAKE_MINUTES, awakeLeft, awakeOn, formatLeft } from "./awake";
-import { CONTROLS_ROW, PowerCountdown, QuickControls, useQuick } from "./QuickControls";
+import { CONTROLS_ROW, PowerCountdown, PowerRefused, QuickControls, useQuick } from "./QuickControls";
 import { BRIGHTNESS_ROW, BrightnessTile, OutputList, VolumeTile, useBrightness, useOutputs } from "./QuickTiles";
-import { awake, powerTimer, startAwake, stopAwake } from "./store";
+import { awake, powerRefused, powerTimer, powerWarning, startAwake, stopAwake } from "./store";
 import { TILES } from "./parts";
 import { RecycleRow, useRecycle } from "./RecycleRow";
 
@@ -58,11 +58,12 @@ export function OverviewView() {
   // The open list grows the notch by its rows, like the player menu in Now Playing; the brightness row by its height and gap.
   const [quick, reloadQuick] = useQuick(parts.controls);
   const scheduled = powerTimer.use();
+  const refused = powerRefused.use(), final = powerWarning.use()?.final;
   // Windows only (taskbar/recycle.rs); its row is counted in the tab's size (parts.ts overviewHeight), as it shows before the count is in.
   const recycleOn = parts.recycle && !noWinApis;
   const [bin, reloadBin] = useRecycle(recycleOn);
   // The list gets the rows left under the window's maximum (it scrolls past them).
-  const others = (bright !== null ? BRIGHTNESS_ROW : 0) + (quick || scheduled ? CONTROLS_ROW : 0);
+  const others = (bright !== null ? BRIGHTNESS_ROW : 0) + (quick || scheduled || refused ? CONTROLS_ROW : 0);
   const rows = listOpen ? Math.max(1, Math.min(MIXER_MAX_ROWS, outputs.length, Math.floor((MAX_SIZE.h - findTab("overview")!.size.h - others - 14) / MIXER_ROW))) : 0;
   const extra = (rows ? rows * MIXER_ROW + 14 : 0) + others;
   useEffect(() => {
@@ -92,9 +93,10 @@ export function OverviewView() {
       {listOpen && <OutputList outputs={outputs} rows={rows} onPick={pick} />}
       {bright !== null && <BrightnessTile level={bright} busy={busy} hold={hold} onLevel={setBright} />}
       {quick && <QuickControls state={quick} reload={reloadQuick} powerButtons={overviewPowerButtons} />}
-      {!quick && scheduled && (
+      {!quick && (scheduled || refused) && (
         <div className="flex h-11 shrink-0 items-center justify-center">
-          <PowerCountdown timer={scheduled} wide />
+          {/* The refusal first, as in Quick controls. */}
+          {scheduled && (final || !refused) ? <PowerCountdown timer={scheduled} wide /> : refused && <PowerRefused refusal={refused} wide />}
         </div>
       )}
       {recycleOn && <RecycleRow bin={bin} reload={reloadBin} />}

@@ -45,8 +45,8 @@ import { detectReset, newResetTracker, resetAlertAllowed } from "../../features/
 import { finishedDownload } from "../../features/downloads/store";
 import { downloadNotice } from "../../features/downloads/DownloadNotice";
 import { noticeCard } from "./NoticeCard";
-import { powerTimer } from "../../features/overview/store";
-import { powerNotice, usePowerWarning } from "../../features/overview/PowerNotice";
+import { powerTimer, type PowerRefusal } from "../../features/overview/store";
+import { powerNotice, powerRefusedNotice, usePowerWarning } from "../../features/overview/PowerNotice";
 import { alertsRevealNow, reveal as revealNotch } from "../revealer";
 
 const ICON = 17, GAP = 6, QUOTA_RING = 14, NAME_MAX = 76, REC_DOT = 8, THUMB_W = 56, THUMB_H = 32, LEVEL_BAR = 56, ROW_H = 30;
@@ -127,13 +127,14 @@ function useTrackCaption(on: boolean): string | null {
  * Covers the closed row with the most important notice: a running recording (time, pause and stop, until it ends),
  * a finished timer (until dismissed by a click), a screenshot or recording just saved, a status alert
  * (charger, network, headphones, the volume and brightness HUD), a live notice from Windows or crest-notify (features/notices), a quota that crossed a level,
- * a new track while the title part is off, an event about to start, a due to-do, the water reminder or a new version.
+ * a new track while the title part is off, an event about to start, a power action the system refused, a due to-do, the water reminder or a new version.
  * Reports its content size while one shows, null otherwise; the shape takes that width, and a card's height. Mounted with the row, and on the idle line
  * while a finished timer, a recording, a status alert, an app's notice or a due to-do opens it into the notch, and in dimmed focus mode while one
- * of those waits (`urgentOnly`: the others wait).
+ * of those waits (`urgentOnly`: the others wait). `hidden`: the notch is out only for its notice, and no click reaches it.
+ * `refusal`: the power action the system refused, while it may show (Notch.tsx).
  * Drawn `scale` times its designed size like the row; `max` is the widest it gets at that size.
  */
-export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = false, mono = false }: { max: number; scale: number; onSize: (content: { width: number; height: number; exact: boolean } | null) => void; urgentOnly: boolean; breakAnyway?: boolean; mono?: boolean }) {
+export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = false, mono = false, hidden = false, refusal }: { max: number; scale: number; onSize: (content: { width: number; height: number; exact: boolean } | null) => void; urgentOnly: boolean; breakAnyway?: boolean; mono?: boolean; hidden?: boolean; refusal: PowerRefusal | null }) {
   fontEpoch.use();
   const still = useStill();
   const timerHover = useNoticeHover();
@@ -159,7 +160,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const powerWarning = usePowerWarning();
   // The thumbnail can show anything that was on screen, and a file name can be private: not while presenting.
   const presenting = usePresenting();
-  // On the idle line and in focus mode only what cannot wait: a recording, the finished timer, a status alert (its store skips focus mode), an app's notice and a due reminder.
+  // On the idle line and in focus mode only what cannot wait: a recording, the finished timer, a status alert (its store skips focus mode), an app's notice, a refused power action and a due reminder.
   const kind = topNotice({
     recording: rec.phase !== "idle",
     // Shows on the idle line and in focus mode too: the PC is about to shut down.
@@ -173,13 +174,14 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     notice: !!pop,
     quota: !urgentOnly && !!rise && (closed.quotaAlerts || !!rise.reset),
     track: !urgentOnly && !!track,
+    refused: !!refusal,
     calendar: !urgentOnly && !!meeting,
     reminder: due.length > 0,
     // `breakAnyway`: a break shown over a fullscreen app, in the notch hidden for it (#177).
     breaks: (!urgentOnly || breakAnyway) && !!brk,
     water: !urgentOnly && drink,
     whatsnew: !urgentOnly && !!news,
-  }, powerWarning?.final);
+  }, powerWarning?.final, hidden);
 
   // Notices on one line keep the row's 30; a card (NoticeCard.tsx) is taller and the notch grows to it.
   let width = 0, height = ROW_H, key = "", body: ReactNode = null;
@@ -209,7 +211,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
       </span>
     );
   } else if (kind === "power" && scheduledPower && powerWarning) {
-    ({ width, height, key, body } = powerNotice(scheduledPower, powerWarning, max));
+    ({ width, height, key, body } = powerNotice(scheduledPower, powerWarning, max, hidden));
   } else if (kind === "saved" && shot) {
     const label = shot.cut ? t("Aufnahme vorzeitig beendet") : shot.kind === "shot" ? t("Bildschirmfoto gespeichert") : shot.kind === "audio" ? t("Tonaufnahme gespeichert") : t("Aufnahme gespeichert");
     const Icon = shot.kind === "audio" ? Waveform : shot.kind === "shot" ? ImageSquare : FilmStrip;
@@ -344,7 +346,8 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
         <Marquee text={track} textWidth={textW} width={width} paused={false} once />
       </span>
     );
-  } else if (kind === "calendar" && meeting) ({ width, height, key, body } = calendarNotice(meeting, max));
+  } else if (kind === "refused" && refusal) ({ width, height, key, body } = powerRefusedNotice(refusal, max));
+  else if (kind === "calendar" && meeting) ({ width, height, key, body } = calendarNotice(meeting, max));
   else if (kind === "reminder") ({ width, height, key, body } = reminderNotice(due, max));
   else if (kind === "breaks" && brk) ({ width, height, key, body } = breaksNotice(brk, max));
   else if (kind === "water") ({ width, height, key, body } = waterNotice(productivity.water.goalMl, max));

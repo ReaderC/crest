@@ -322,7 +322,7 @@ pub(super) fn reveal(app: &AppHandle, window: WebviewWindow) {
         let _ = window.set_ignore_cursor_events(true);
         display::raise_topmost(&window);
         // The notch goes back above the bar.
-        if !display::is_hidden(&handle) {
+        if display::on_screen(&handle) {
             if let Some(notch) = handle.get_webview_window("notch") {
                 display::raise_topmost(&notch);
             }

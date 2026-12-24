@@ -826,6 +826,7 @@
  "Planen: {action}": "शेड्यूल करें: {action}",
  "in {n} Sek.": "{n} सेकंड में",
  "Geplante Aktion": "निर्धारित कार्रवाई",
+ "Zum Abbrechen mit {keys} öffnen": "रद्द करने के लिए {keys} से खोलें",
  "Zum Bestätigen erneut klicken": "पुष्टि के लिए फिर से क्लिक करें",
  "Wind": "हवा",
  "Luftfeuchtigkeit": "नमी",
