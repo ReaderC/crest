@@ -8,7 +8,7 @@ import { github } from "../github/store";
 import { hotkeysResting, shortcutResult } from "../launcher/store";
 import { leetcode } from "../leetcode/store";
 import type { ScriptPart } from "../notices/scriptParts";
-import type { AgentsPartState } from "../../notch/row/parts/agentsPart";
+import type { AgentsPartState } from "../../notch/row/parts/agents-part-state";
 import type { Market } from "./markets";
 import type { Revenue } from "../revenue/revenue";
 import type { CloudflareNow } from "../cloudflare/cloudflare";

@@ -1,7 +1,7 @@
 import { Robot } from "../../../ui/iconset";
 import { t } from "../../../i18n";
 import { measureText } from "../measure";
-import type { AgentsPartState } from "./agentsPart";
+import type { AgentsPartState } from "./agents-part-state";
 import type { Phase } from "../../../features/agents/sessions";
 
 const ICON = 14, GAP = 4, MAX = 150;

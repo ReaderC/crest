@@ -23,7 +23,7 @@ import { useGithubOverview, useGithubViewer } from "../github/store";
 import { useLeetcodeViewer } from "../leetcode/store";
 import { history, scriptParts } from "../notices/store";
 import { agents } from "../agents/store";
-import { agentsPartState } from "../../notch/row/parts/agentsPart";
+import { agentsPartState } from "../../notch/row/parts/agents-part-state";
 import { RELEASE_CAPTURE_MS } from "../now-playing/Equalizer";
 import { useLyricLine } from "../now-playing/lyrics";
 import { powerState } from "../status/store";

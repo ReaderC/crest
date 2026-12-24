@@ -13,7 +13,7 @@ import { useDiscordCall } from "../../features/discord/store";
 import { useGamingLive } from "../../features/system/gaming";
 import { usage } from "../../features/usage/store";
 import { agents } from "../../features/agents/store";
-import { agentsPartState } from "./parts/agentsPart";
+import { agentsPartState } from "./parts/agents-part-state";
 import { AgentsPart, agentsCaption, agentsWidth } from "./parts/AgentsPart";
 import { Dots, dotsWidth, usePrivacyDots } from "../../features/privacy/PrivacyDots";
 import { naturalWidth, planVisible, type PlacedPart, type RowItem } from "./layout";
