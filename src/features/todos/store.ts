@@ -1,7 +1,7 @@
 import { createStore } from "../../lib/store";
 import { alarmRinging, playAlarm } from "../../lib/sound";
 import { settings } from "../../settings/store";
-import { DEFAULT_PROJECT, completeNextTask, migrate, type Task, type TodoState } from "./model";
+import { DEFAULT_PROJECT, completeNextTask, migrate, moveTask, type Task, type TodoState } from "./model";
 import { MAX_WAIT_MS, dueReminders, nextAlert, snoozeAt, wait } from "./schedule";
 
 const KEY = "notch:todo-projects";
@@ -37,6 +37,7 @@ export const todoActions = {
   },
   patch: (id: string, p: Partial<Pick<Task, "text" | "starred" | "color">>) => patchTask(id, p),
   remove: (id: string) => todos.set((s) => ({ ...s, tasks: s.tasks.filter((t) => t.id !== id) })),
+  move: (id: string, projectId: string) => todos.set((s) => moveTask(s, id, projectId)),
   /** A new due time also re-arms the reminder; null removes both. */
   setDue: (id: string, due: number | null) => patchTask(id, { due, alertAt: due }),
   toggleDone: (id: string) =>
