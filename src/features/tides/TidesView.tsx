@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowDown, ArrowUp, CaretLeft, CaretRight, Drop, MagnifyingGlass, MapPin, Plus, X } from "../../ui/iconset";
 import { content, fade } from "../../design/motion";
@@ -11,6 +11,9 @@ import { useTides, type TideData } from "./store";
 import { addTidePlace, mainTidePlace, placeKey, removeTidePlace, MAX_TIDE_PLACES, type TidePlace } from "./places";
 import { searchPlaces, type Place } from "../weather/store";
 import { openMeetingLink } from "../../platform/services";
+import { Marquee } from "../../notch/row/Marquee";
+import { CAPTION_FONT, fontEpoch, measureText } from "../../notch/row/measure";
+import { useStill } from "../../design/still";
 import { availableDays, dayPoints, dayRange, extremes, heightAt, nextExtreme, rateAt, scaleTicks, tideState, turnProgress, turnStanding, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide";
 
 /*
@@ -266,6 +269,34 @@ function DaySwitch({ day, days, onDay, now, offset }: { day: number; days: numbe
   );
 }
 
+
+/**
+ * One line of card text that never wraps or truncates: wider than its room it scrolls (the row's Marquee, endless,
+ * pausing under the pointer and when motion stands still), so a long language's label stays whole at any panel width.
+ */
+function ScrollLine({ text, className, font = CAPTION_FONT, h = 14, color }: { text: string; className?: string; font?: string; h?: number; color?: string }) {
+  fontEpoch.use();
+  const still = useStill();
+  const ref = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(0);
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setRoom(el.clientWidth));
+    ro.observe(el);
+    setRoom(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  // Measured a touch wide: the canvas font is the medium weight, semibold badges draw a little broader.
+  const textWidth = measureText(text, font) * 1.05;
+  return (
+    <div ref={ref} className="min-w-0 flex-1 overflow-clip" style={{ height: h, color }} onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
+      {room > 0 && <Marquee key={text} text={text} textWidth={textWidth} width={Math.min(room, Math.ceil(textWidth))} paused={hovered || still} endless className={className} />}
+    </div>
+  );
+}
+
 /**
  * The Crest layout, after the user's Stitch sketch: place chips and the day switch on top, three stat cards (the height
  * now with its rate, the wait for the next turn as a progress bar, the day's range), the curve (solid to now, dashed
@@ -290,7 +321,7 @@ function CrestTides(props: Shown) {
       <div className="mt-1 grid grid-cols-[1.1fr_1.4fr_1.05fr] gap-1.5">
         <div className={card}>
           <div className="flex items-center justify-between gap-2">
-            <span className={label}>{t("Aktueller Wasserstand")}</span>
+            <ScrollLine text={t("Aktueller Wasserstand")} className={label} />
             {state && (
               <span className={`${badge} text-link`}>
                 {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
@@ -311,28 +342,24 @@ function CrestTides(props: Shown) {
         </div>
         <div className={card}>
           <div className="flex items-baseline justify-between gap-2">
-            <span className={label}>{next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTime(next.at) }) : "–"}</span>
+            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTime(next.at) }) : "–"} className={label} />
             {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
           </div>
           <div className="mt-2.5">
             <Meter percent={prog.percent} height={6} color="var(--hue-blue)" />
           </div>
           <div className="tabular mt-2 flex items-baseline justify-between gap-2 text-caption whitespace-nowrap text-label-3">
-            <span>{next ? t("Ziel {height}", { height: signed(next.height) }) : ""}</span>
-            <span>{t("{percent} % geschafft", { percent: prog.percent })}</span>
+            <ScrollLine text={next ? t("Ziel {height}", { height: signed(next.height) }) : ""} className="text-caption text-label-3" />
+            <span className="shrink-0">{t("{percent} % geschafft", { percent: prog.percent })}</span>
           </div>
         </div>
         <div className={card}>
-          <div className={label}>{t("Tageshub")}</div>
+          <ScrollLine text={t("Tageshub")} className={label} />
           <div className="tabular mt-0.5 text-[19px] leading-6 font-semibold whitespace-nowrap text-label">{range ? metres(range.range) : "–"}</div>
           {range && (
             <div className="tabular mt-0.5 flex items-baseline gap-2 text-caption whitespace-nowrap">
-              <span style={{ color: "var(--color-green)" }}>
-                {t("Hochwasser")} {signed(range.high.height)}
-              </span>
-              <span style={{ color: "var(--color-orange)" }}>
-                {t("Niedrigwasser")} {signed(range.low.height)}
-              </span>
+              <ScrollLine text={`${t("Hochwasser")} ${signed(range.high.height)}`} className="text-caption" color="var(--color-green)" />
+              <ScrollLine text={`${t("Niedrigwasser")} ${signed(range.low.height)}`} className="text-caption" color="var(--color-orange)" />
             </div>
           )}
         </div>
@@ -355,13 +382,13 @@ function CrestTides(props: Shown) {
                   {high ? <ArrowUp size={10} weight="bold" /> : <ArrowDown size={10} weight="bold" />}
                   {turnWord(e.kind)}
                 </span>
-                <span className={`${badge} ${standing === "next" ? "text-link" : "text-label-3"}`}>
-                  {standing === "past" ? t("Vorbei") : standing === "next" ? t("Nächste Gezeit") : waitWord(e, props.now)}
+                <span className={`${badge} max-w-[55%] ${standing === "next" ? "text-link" : "text-label-3"}`}>
+                  <ScrollLine text={standing === "past" ? t("Vorbei") : standing === "next" ? t("Nächste Gezeit") : waitWord(e, props.now)} className="text-caption font-semibold" />
                 </span>
               </div>
               <div className="tabular mt-1 flex items-baseline justify-between gap-1">
                 <span className="text-[14px] leading-5 font-semibold whitespace-nowrap text-label">{formatTime(e.at)}</span>
-                <span className="text-footnote text-label-2">{signed(e.height)}</span>
+                <span className="text-footnote whitespace-nowrap text-label-2">{signed(e.height)}</span>
               </div>
             </div>
           );
@@ -406,7 +433,7 @@ function MaterialTides(props: Shown) {
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <span className={label}>{t("Aktueller Wasserstand")}</span>
+                <ScrollLine text={t("Aktueller Wasserstand")} className={label} />
                 {state && (
                   <span className={badge}>
                     {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
@@ -420,7 +447,7 @@ function MaterialTides(props: Shown) {
           <div className="tabular mt-1.5 flex items-baseline justify-between text-caption text-label-3">
             <span>{formatTime(props.now)}</span>
             {rate !== null && (
-              <span className="font-semibold" style={{ color: rate >= 0 ? "var(--color-green)" : "var(--color-orange)" }}>
+              <span className="font-semibold" style={{ color: rate >= 0 ? "var(--color-primary)" : "var(--color-tertiary)" }}>
                 {rate >= 0 ? "+" : "−"}
                 {Math.abs(rate).toFixed(2)} m/h
               </span>
@@ -429,28 +456,24 @@ function MaterialTides(props: Shown) {
         </div>
         <div className={card}>
           <div className="flex items-baseline justify-between gap-2">
-            <span className={label}>{next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTime(next.at) }) : "–"}</span>
+            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTime(next.at) }) : "–"} className={label} />
             {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
           </div>
           <div className="mt-3">
             <Meter percent={prog.percent} height={7} color="var(--hue-blue)" />
           </div>
           <div className="tabular mt-2 flex items-baseline justify-between gap-2 text-caption whitespace-nowrap text-label-3">
-            <span>{next ? t("Ziel {height}", { height: signed(next.height) }) : ""}</span>
-            <span>{t("{percent} % geschafft", { percent: prog.percent })}</span>
+            <ScrollLine text={next ? t("Ziel {height}", { height: signed(next.height) }) : ""} className="text-caption text-label-3" />
+            <span className="shrink-0">{t("{percent} % geschafft", { percent: prog.percent })}</span>
           </div>
         </div>
         <div className={card}>
-          <div className={label}>{t("Tageshub")}</div>
+          <ScrollLine text={t("Tageshub")} className={label} />
           <div className="tabular mt-0.5 text-[23px] leading-7 font-medium whitespace-nowrap text-primary">{range ? metres(range.range) : "–"}</div>
           {range && (
             <div className="tabular mt-1.5 flex items-baseline gap-3 text-caption">
-              <span style={{ color: "var(--color-green)" }}>
-                {t("Hochwasser")} {signed(range.high.height)}
-              </span>
-              <span style={{ color: "var(--color-orange)" }}>
-                {t("Niedrigwasser")} {signed(range.low.height)}
-              </span>
+              <ScrollLine text={`${t("Hochwasser")} ${signed(range.high.height)}`} className="text-caption" color="var(--color-primary)" />
+              <ScrollLine text={`${t("Niedrigwasser")} ${signed(range.low.height)}`} className="text-caption" color="var(--color-tertiary)" />
             </div>
           )}
         </div>
@@ -466,16 +489,16 @@ function MaterialTides(props: Shown) {
           return (
             <div key={e.at} className={`min-w-0 rounded-[20px] px-3 py-2.5 ${filled ? "bg-secondary-container text-on-secondary-container" : "bg-fill-1"}`}>
               <div className="flex items-center justify-between gap-1">
-                <span className="flex items-center gap-1 text-footnote font-semibold whitespace-nowrap" style={{ color: high ? "var(--color-green)" : "var(--color-orange)" }}>
+                <span className="flex items-center gap-1 text-footnote font-semibold whitespace-nowrap" style={{ color: high ? "var(--color-primary)" : "var(--color-tertiary)" }}>
                   {high ? <ArrowUp size={10} weight="bold" /> : <ArrowDown size={10} weight="bold" />}
                   {turnWord(e.kind)}
                 </span>
-                <span className={`${badge} ${filled ? "bg-fill-2" : ""}`}>
-                  {standing === "past" ? t("Vorbei") : waitWord(e, props.now)}
+                <span className={`${badge} max-w-[55%] ${filled ? "bg-fill-2" : ""}`}>
+                  <ScrollLine text={standing === "past" ? t("Vorbei") : waitWord(e, props.now)} className="text-caption font-semibold" />
                 </span>
               </div>
               <div className="tabular mt-0.5 text-[14px] leading-5 font-semibold whitespace-nowrap">{formatTime(e.at)}</div>
-              <div className={`tabular text-footnote ${filled ? "" : "text-label-2"}`}>{signed(e.height)}</div>
+              <div className={`tabular text-footnote whitespace-nowrap ${filled ? "" : "text-label-2"}`}>{signed(e.height)}</div>
             </div>
           );
         })}
