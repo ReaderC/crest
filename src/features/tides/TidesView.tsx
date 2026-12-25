@@ -15,7 +15,7 @@ import { Marquee } from "../../notch/row/Marquee";
 import { requestSize, sizeOverride } from "../../notch/size";
 import { useToolSize } from "../window/panel";
 import { findTab } from "../../notch/tabs";
-import { CAPTION_FONT, fontEpoch, measureText } from "../../notch/row/measure";
+import { CAPTION_FONT, fontEpoch, measureTabularInPage } from "../../notch/row/measure";
 import { useStill } from "../../design/still";
 import { availableDays, dayPoints, dayRange, extremes, heightAt, nextExtreme, rateAt, readoutTop, scaleTicks, tideState, turnProgress, turnStanding, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide";
 
@@ -310,8 +310,10 @@ function ScrollLine({ text, className, color, cap }: { text: string; className?:
     setRoom(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  // Measured a touch wide: the canvas font is the medium weight, semibold badges draw a little broader.
-  const textWidth = measureText(text, CAPTION_FONT) * 1.05;
+  // Measured in the page with tabular figures, as the cards draw them: the canvas knows no tnum and came a few px
+  // short, clipping the range line's last letter. A touch wide on top: the measured weight is medium, semibold
+  // badges draw a little broader.
+  const textWidth = measureTabularInPage(text, CAPTION_FONT) * 1.05;
   const own = cap !== undefined ? Math.min(Math.ceil(textWidth) + 2, cap) : null;
   return (
     <div
@@ -322,7 +324,9 @@ function ScrollLine({ text, className, color, cap }: { text: string; className?:
       onPointerLeave={() => setHovered(false)}
     >
       {(own !== null || room > 0) && (
-        <Marquee key={text} text={text} textWidth={textWidth} width={Math.min(room > 0 ? room : (own ?? 0), own ?? Math.ceil(textWidth))} paused={hovered || still} endless className={className} />
+        // A flex line's marquee takes the whole room, never the measured width: a measurement a hair short would
+        // otherwise clip the last letter instead of scrolling. A badge keeps its own capped width.
+        <Marquee key={text} text={text} textWidth={textWidth} width={own !== null ? Math.min(room > 0 ? room : own, own) : room} paused={hovered || still} endless className={className} />
       )}
     </div>
   );
