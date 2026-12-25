@@ -99,10 +99,16 @@ export function TidesView() {
         )}
       </div>
     );
-  // Open-Meteo's data is CC BY 4.0: credited where it shows, top-right of the panel where it costs no height.
+  // Open-Meteo's data is CC BY 4.0: credited where it shows, as the rain map credits OpenStreetMap — a small
+  // linked line over the curve's corner, so the top row stays the places', the clock's and the day's. The full
+  // wording rides the tooltip.
   const credit = (
-    <button onClick={() => void openMeetingLink("https://open-meteo.com/")} className="shrink-0 text-caption text-label-3 hover:text-label-2">
-      {t("Daten von Open-Meteo.com")}
+    <button
+      onClick={() => void openMeetingLink("https://open-meteo.com/")}
+      title={t("Daten von Open-Meteo.com")}
+      className="absolute end-2 bottom-6 rounded-[4px] bg-elevated/80 px-1 text-[9px] leading-[13px] text-label-2 hover:text-label"
+    >
+      © Open-Meteo.com
     </button>
   );
   const days = availableDays(data.points, data.offset, now);
@@ -382,7 +388,6 @@ function CrestTides(props: Shown) {
     <>
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">{props.chips}</div>
-        {props.credit}
         <ClockSwitch clock={props.clock} />
         <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} clock={props.clock} />
       </div>
@@ -432,8 +437,9 @@ function CrestTides(props: Shown) {
           )}
         </div>
       </div>
-      <div className="mt-1.5 rounded-[14px] bg-fill-1 px-3 pt-1.5 pb-1">
+      <div className="relative mt-1.5 rounded-[14px] bg-fill-1 px-3 pt-1.5 pb-1">
         <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} clock={props.clock} h={148} />
+        {props.credit}
       </div>
       <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
         {turns.map((e) => {
@@ -490,7 +496,6 @@ function MaterialTides(props: Shown) {
     <>
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">{props.chips}</div>
-        {props.credit}
         <ClockSwitch clock={props.clock} />
         <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} clock={props.clock} />
       </div>
@@ -545,8 +550,9 @@ function MaterialTides(props: Shown) {
           )}
         </div>
       </div>
-      <div className="mt-1.5 rounded-[28px] bg-fill-1 px-3.5 pt-2 pb-1">
+      <div className="relative mt-1.5 rounded-[28px] bg-fill-1 px-3.5 pt-2 pb-1">
         <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} clock={props.clock} h={148} />
+        {props.credit}
       </div>
       <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
         {turns.map((e) => {
