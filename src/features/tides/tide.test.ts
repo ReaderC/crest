@@ -88,10 +88,15 @@ test("the days on offer are the days with heights, stubs left out", () => {
   assert.deepEqual(availableDays([], 0, T0), []);
 });
 
-test("scale lines are round heights inside the range", () => {
-  assert.deepEqual(scaleTicks(-3.37, 3.73), [-2, 0, 2]);
-  assert.deepEqual(scaleTicks(-0.4, 1.3), [0, 0.5, 1]);
-  assert.deepEqual(scaleTicks(1, 1), []);
+test("scale lines are round heights inside the range, as many as the drawn height fits uncrowded", () => {
+  // A 7.1 m range on the panel's 104px plot: five lines at a 1.5 m step would stand 22px apart, under the 24px the
+  // 14px labels need, so four lines at 2 m (29px apart) cover the edges instead of −2/0/+2 alone.
+  assert.deepEqual(scaleTicks(-3.38, 3.75, 104), [-3, -1, 1, 3]);
+  assert.deepEqual(scaleTicks(-0.4, 1.3, 104), [-0.4, 0, 0.4, 0.8, 1.2]);
+  // A taller plot carries more lines at the same spacing, a shorter one fewer.
+  assert.deepEqual(scaleTicks(-3.38, 3.75, 200), [-3, -2, -1, 0, 1, 2, 3]);
+  assert.deepEqual(scaleTicks(-3.38, 3.75, 60), [-3, 0, 3]);
+  assert.deepEqual(scaleTicks(1, 1, 104), []);
 });
 
 test("dots clamp to the drawn day's edges, outside turns dotted against the edge", () => {
