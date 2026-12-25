@@ -26,6 +26,7 @@ import {
   Timer,
   Tray,
   Vault,
+  Waves,
   TerminalWindow,
   type Icon,
 } from "../ui/iconset";
@@ -110,7 +111,7 @@ export const tabs: NotchTab[] = ([
     id: "tides",
     hue: "blue",
     label: "Gezeiten",
-    icon: Drop,
+    icon: Waves,
     // Both designs stack stat cards, curve and turn cards. The view measures its stack and
     // asks for exactly that height at runtime (requestSize, TidesView), so this is only the opening size.
     size: { w: 740, h: 470, minH: 440 },

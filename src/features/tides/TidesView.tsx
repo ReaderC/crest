@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowDown, ArrowUp, CaretLeft, CaretRight, Drop, MagnifyingGlass, MapPin, Plus, X } from "../../ui/iconset";
+import { ArrowDown, ArrowUp, CaretLeft, CaretRight, MagnifyingGlass, MapPin, Plus, Waves, X } from "../../ui/iconset";
 import { content, fade } from "../../design/motion";
 import { design } from "../../design/design";
 import { settings, updateSettings } from "../../settings/store";
@@ -89,7 +89,7 @@ export function TidesView() {
         {data === "error" ? (
           <div className="flex flex-1 items-center justify-center text-body text-label-3">{t("Gezeiten gerade nicht erreichbar")}</div>
         ) : data === "none" ? (
-          <Empty icon={Drop} title={t("Kein Meer an diesem Ort")} text={t("Für {name} gibt das Modell keine Gezeiten her.", { name: place.name })} />
+          <Empty icon={Waves} title={t("Kein Meer an diesem Ort")} text={t("Für {name} gibt das Modell keine Gezeiten her.", { name: place.name })} />
         ) : (
           <div className="flex flex-col gap-3 pt-2">
             <Skeleton className="h-10 w-48" />
@@ -460,7 +460,7 @@ function MaterialTides(props: Shown) {
         <div className={card}>
           <div className="flex items-start gap-2.5">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary-container">
-              <Drop size={18} weight="regular" className="text-on-secondary-container" />
+              <Waves size={18} weight="regular" className="text-on-secondary-container" />
             </span>
             <div className="min-w-0 flex-1">
               <ScrollLine text={t("Aktueller Wasserstand")} className={label} />
