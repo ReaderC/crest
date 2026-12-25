@@ -84,12 +84,13 @@ export function dayPoints(points: readonly TidePoint[], offsetSec: number, now: 
 }
 
 /**
- * The turning points inside a drawn window, for their dots on the curve. The list under the curve also names the turns
- * just outside the day (read() in TidesView.tsx lets them in), but a dot for one of those would land past the panel's edge:
- * yesterday's late high water left of tomorrow, tonight's right of today. The list keeps them; only the dots stay inside.
+ * The turning points to dot on the curve, clamped to the drawn window. The list under the curve also names the turns
+ * just outside the day (read() in TidesView.tsx lets them in): yesterday's late high water left of tomorrow, tonight's
+ * 23:37 right of today (drawn to the 23:00 point). Hiding those dots read as a missing high water, so a turn outside
+ * the window dots at the nearer edge instead — against the edge, at its own height, where the curve is heading.
  */
 export function turnsInWindow(turns: readonly TideExtreme[], from: number, to: number): TideExtreme[] {
-  return turns.filter((e) => e.at >= from && e.at <= to);
+  return turns.map((e) => ({ ...e, at: Math.min(to, Math.max(from, e.at)) }));
 }
 
 /** "in 2 h 14 min" parts: whole hours and minutes until `at`, never negative. */
