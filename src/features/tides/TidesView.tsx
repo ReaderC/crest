@@ -21,7 +21,8 @@ import { availableDays, dayPoints, dayRange, extremes, heightAt, nextExtreme, ra
  *   ╭─╮    ╭─╮   ← the day, now marked
  *   Hochwasser 02:10 · 1,31 m   Niedrigwasser 08:24 · −0,42 m …
  *
- * Crest draws it as a card with a list under the curve; Material as a pill and tiles, like its weather. The curve itself is
+ * Both designs draw the same stat cards, curve and turn cards (the user's Stitch sketches); Material rounder, like its
+ * weather. The curve itself is
  * drawn the way the Depot's chart is (trading/Chart.tsx): a line over a soft area, in the theme's blue either way.
  */
 export function TidesView() {
@@ -240,14 +241,6 @@ const stateWord = (state: ReturnType<typeof tideState>) =>
 
 const turnWord = (kind: TideExtreme["kind"]) => (kind === "high" ? t("Hochwasser") : t("Niedrigwasser"));
 
-/** "Hochwasser 14:32 · in 2 h 14 min", the next turn and the wait for it. */
-function nextLine(next: TideExtreme | null, now: number): string {
-  if (!next) return "";
-  const { hours, minutes } = untilParts(now, next.at);
-  const wait = hours > 0 ? t("in {h} Std. {m} Min.", { h: hours, m: minutes }) : t("in {m} Min.", { m: minutes });
-  return `${turnWord(next.kind)} ${formatTime(next.at)} · ${wait}`;
-}
-
 /** ‹ Heute › through the days the model has heights for (about nine or ten, tide.ts availableDays): arrows, as Screen Time steps. */
 function DaySwitch({ day, days, onDay, now, offset }: { day: number; days: number[]; onDay: (d: number) => void; now: number; offset: number }) {
   const arrow = "pressable flex size-6 items-center justify-center rounded-full text-label-2 hover:bg-fill-2 disabled:opacity-30";
@@ -378,47 +371,116 @@ function CrestTides(props: Shown) {
   );
 }
 
-/** "in 1 h 13 min" for a card badge, shorter than nextLine's sentence. */
+/** "in 1 h 13 min" for a card badge. */
 function waitWord(e: TideExtreme, now: number): string {
   const { hours, minutes } = untilParts(now, e.at);
   return hours > 0 ? t("in {h}h{m}m", { h: hours, m: String(minutes).padStart(2, "0") }) : t("in {m} Min.", { m: minutes });
 }
 
+/**
+ * The Material layout, after the user's Stitch sketch: the same three stat cards, curve and turn cards as Crest, rounder —
+ * big-radius cards on fill, the drop in a secondary-container disc, the next turn's card filled secondary-container
+ * (MaterialWeather's pill and tiles, at the Crest panel's size so nothing truncates).
+ */
 function MaterialTides(props: Shown) {
   const { points, turns, height, state, next } = read(props);
+  const rate = rateAt(props.data.points, props.now);
+  const prog = turnProgress(props.data.points, props.now);
+  const range = dayRange(turns);
+  const signed = (v: number) => `${v >= 0 ? "+" : "−"}${metres(Math.abs(v))}`;
+  const badge = "flex shrink-0 items-center gap-0.5 rounded-full bg-secondary-container px-2 py-0.5 text-caption font-semibold text-on-secondary-container";
+  const card = "min-w-0 rounded-[24px] bg-fill-1 px-4 py-3.5";
+  const label = "truncate text-caption font-medium text-label-3";
   return (
-    <div className="flex h-full flex-col gap-1.5">
-      <div className="flex items-start gap-2">
+    <>
+      <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">{props.chips}</div>
         {props.credit}
-      </div>
-      <div className="flex items-center gap-3 rounded-[48px] bg-fill-1 ps-5 pe-2 py-1.5">
-        <Drop size={28} weight="regular" className="shrink-0 text-primary" />
-        <div className="min-w-0 flex-1">
-          <div className="tabular text-[24px] leading-none font-medium text-primary">{height !== null ? metres(height) : "–"}</div>
-          <div className="truncate text-body text-label-2">
-            {props.name}
-            {state && ` · ${stateWord(state)}`}
-            {next && ` · ${nextLine(next, props.now)}`}
-          </div>
-        </div>
         <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} />
       </div>
-      <div className="rounded-[24px] bg-fill-1 px-4 pt-2 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={80} />
-      </div>
-      <div className="grid grid-cols-4 gap-2">
-        {turns.slice(0, 4).map((e) => (
-          <div key={e.at} className="min-w-0 rounded-[16px] bg-fill-1 px-2 py-1.5 text-center">
-            <div className="tabular truncate text-footnote text-label-2">
-              <span className={e.kind === "high" ? "font-semibold text-label" : ""}>{turnWord(e.kind)}</span>{" "}
-              <span className="font-semibold text-label">{formatTime(e.at)}</span>
+      <div className="mt-1 grid grid-cols-[1.05fr_1.45fr_1fr] gap-2">
+        <div className={card}>
+          <div className="flex items-start gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary-container">
+              <Drop size={22} weight="regular" className="text-on-secondary-container" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className={label}>{t("Aktueller Wasserstand")}</span>
+                {state && (
+                  <span className={badge}>
+                    {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
+                    {stateWord(state)}
+                  </span>
+                )}
+              </div>
+              <div className="tabular mt-0.5 text-[28px] leading-tight font-medium text-primary">{height !== null ? metres(height) : "–"}</div>
             </div>
-            <div className="tabular text-caption text-label-3">{metres(e.height)}</div>
           </div>
-        ))}
+          <div className="tabular mt-1.5 flex items-baseline justify-between text-caption text-label-3">
+            <span>{formatTime(props.now)}</span>
+            {rate !== null && (
+              <span className="font-semibold" style={{ color: rate >= 0 ? "var(--color-green)" : "var(--color-orange)" }}>
+                {rate >= 0 ? "+" : "−"}
+                {Math.abs(rate).toFixed(2)} m/h
+              </span>
+            )}
+          </div>
+        </div>
+        <div className={card}>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className={label}>{next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTime(next.at) }) : "–"}</span>
+            {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
+          </div>
+          <div className="mt-4">
+            <Meter percent={prog.percent} height={8} color="var(--hue-blue)" />
+          </div>
+          <div className="tabular mt-3 flex items-baseline justify-between text-caption text-label-3">
+            <span>{next ? t("Ziel {height}", { height: signed(next.height) }) : ""}</span>
+            <span>{t("{percent} % geschafft", { percent: prog.percent })}</span>
+          </div>
+        </div>
+        <div className={card}>
+          <div className={label}>{t("Tageshub")}</div>
+          <div className="tabular mt-0.5 text-[28px] leading-tight font-medium text-primary">{range ? metres(range.range) : "–"}</div>
+          {range && (
+            <div className="tabular mt-1.5 flex items-baseline gap-3 text-caption">
+              <span style={{ color: "var(--color-green)" }}>
+                {t("Hochwasser")} {signed(range.high.height)}
+              </span>
+              <span style={{ color: "var(--color-orange)" }}>
+                {t("Niedrigwasser")} {signed(range.low.height)}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+      <div className="mt-2 rounded-[28px] bg-fill-1 px-4 pt-2.5 pb-1.5">
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={150} detailed />
+      </div>
+      <div className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
+        {turns.map((e) => {
+          const standing = turnStanding(e, props.now, next?.at ?? null);
+          const high = e.kind === "high";
+          const filled = standing === "next";
+          return (
+            <div key={e.at} className={`min-w-0 rounded-[20px] px-3.5 py-3 ${filled ? "bg-secondary-container text-on-secondary-container" : "bg-fill-1"}`}>
+              <div className="flex items-center justify-between gap-1">
+                <span className="flex items-center gap-1 text-footnote font-semibold whitespace-nowrap" style={{ color: high ? "var(--color-green)" : "var(--color-orange)" }}>
+                  {high ? <ArrowUp size={10} weight="bold" /> : <ArrowDown size={10} weight="bold" />}
+                  {turnWord(e.kind)}
+                </span>
+                <span className={`${badge} ${filled ? "bg-fill-2" : ""}`}>
+                  {standing === "past" ? t("Vorbei") : waitWord(e, props.now)}
+                </span>
+              </div>
+              <div className="tabular mt-1 text-title font-semibold">{formatTime(e.at)}</div>
+              <div className={`tabular text-footnote ${filled ? "" : "text-label-2"}`}>{signed(e.height)}</div>
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -512,28 +574,6 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
               <circle cx={shape.x(now)} cy={shape.y(nowH)} r={4} fill="var(--color-label)" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
             </>
           )}
-          {detailed &&
-          turnsInWindow(turns, shape.t0, shape.t1).map((e) => (
-            <span
-              key={e.at}
-              className="tabular pointer-events-none absolute -translate-x-1/2 text-caption font-medium whitespace-nowrap text-label-2"
-              style={{
-                left: `${Math.min(96, Math.max(4, (shape.x(e.at) / w) * 100))}%`,
-                top: e.kind === "high" ? Math.max(0, shape.y(e.height) - 18) : Math.min(h - 14, shape.y(e.height) + 6),
-              }}
-            >
-              {e.height >= 0 ? "+" : "−"}
-              {metres(Math.abs(e.height))}
-            </span>
-          ))}
-        {detailed && hover === null && now !== null && nowH !== null && now >= shape.t0 && now <= shape.t1 && (
-          <span
-            className="tabular pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg"
-            style={{ left: `${Math.min(92, Math.max(8, (shape.x(now) / w) * 100))}%` }}
-          >
-            {formatTime(now)} <span className="font-medium text-label-2">{metres(nowH)}</span>
-          </span>
-        )}
         {hover !== null && hoverH !== null && (
             <>
               <line x1={shape.x(hover)} x2={shape.x(hover)} y1={0} y2={h} stroke={color} strokeWidth={1} vectorEffect="non-scaling-stroke" />
@@ -541,6 +581,28 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
             </>
           )}
         </svg>
+        {detailed &&
+        turnsInWindow(turns, shape.t0, shape.t1).map((e) => (
+          <span
+            key={e.at}
+            className="tabular pointer-events-none absolute -translate-x-1/2 text-caption font-medium whitespace-nowrap text-label-2"
+            style={{
+              left: `${Math.min(96, Math.max(4, (shape.x(e.at) / w) * 100))}%`,
+              top: e.kind === "high" ? Math.max(0, shape.y(e.height) - 18) : Math.min(h - 14, shape.y(e.height) + 6),
+            }}
+          >
+            {e.height >= 0 ? "+" : "−"}
+            {metres(Math.abs(e.height))}
+          </span>
+        ))}
+      {detailed && hover === null && now !== null && nowH !== null && now >= shape.t0 && now <= shape.t1 && (
+        <span
+          className="tabular pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg"
+          style={{ left: `${Math.min(92, Math.max(8, (shape.x(now) / w) * 100))}%` }}
+        >
+          {formatTime(now)} <span className="font-medium text-label-2">{metres(nowH)}</span>
+        </span>
+      )}
         {hover !== null && hoverH !== null && (
           <span
             className="tabular pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg"

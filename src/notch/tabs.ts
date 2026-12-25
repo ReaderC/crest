@@ -38,7 +38,6 @@ import { QUOTE_LINE_H } from "../features/quotes/QuoteLine";
 import { SEARCH_LINE_H } from "../features/overview/SearchLine";
 import { overviewHeight } from "../features/overview/parts";
 import { settings } from "../settings/store";
-import { design } from "../design/design";
 import { Camera, VideoCamera, Waveform } from "../ui/iconset";
 import { CalendarCheck } from "../ui/iconset";
 import { Eyedropper } from "../ui/iconset";
@@ -112,10 +111,8 @@ export const tabs: NotchTab[] = ([
     hue: "blue",
     label: "Gezeiten",
     icon: Drop,
-    // The Crest layout stacks stat cards, curve and turn cards; Material keeps its pill layout's size.
-    get size() {
-      return design.get() === "material" ? { w: 720, h: 330 } : { w: 740, h: 510 };
-    },
+    // Both designs stack stat cards, curve and turn cards (the Stitch sketches); the panel is sized for the stack.
+    size: { w: 740, h: 510 },
     View: lazyView(() => import("../features/tides/TidesView").then((m) => m.TidesView)),
   },
   { id: "system", hue: "red", label: "Hardware", icon: Cpu, size: { w: 720, h: 380 }, View: lazyView(() => import("../features/system/SystemView").then((m) => m.SystemView)) },
