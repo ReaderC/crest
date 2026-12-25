@@ -27,8 +27,7 @@ import { availableDays, dayPoints, dayRange, extremes, heightAt, nextExtreme, ra
  *   ╭─╮    ╭─╮   ← the day, now marked
  *   Hochwasser 02:10 · 1,31 m   Niedrigwasser 08:24 · −0,42 m …
  *
- * Both designs draw the same stat cards, curve and turn cards (the user's Stitch sketches); Material rounder, like its
- * weather. The curve itself is
+ * Both designs draw the same stat cards, curve and turn cards; Material rounder, like its weather. The curve itself is
  * drawn the way the Depot's chart is (trading/Chart.tsx): a line over a soft area, in the theme's blue either way.
  */
 export function TidesView() {
@@ -316,7 +315,7 @@ function ScrollLine({ text, className, font = CAPTION_FONT, h = 14, color }: { t
 }
 
 /**
- * The Crest layout, after the user's Stitch sketch: place chips and the day switch on top, three stat cards (the height
+ * The Crest layout: place chips and the day switch on top, three stat cards (the height
  * now with its rate, the wait for the next turn as a progress bar, the day's range), the curve (solid to now, dashed
  * after), and a card per turn with its standing. The panel shell already titles it, so no title repeats here.
  */
@@ -423,7 +422,7 @@ function waitWord(e: TideExtreme, now: number): string {
 }
 
 /**
- * The Material layout, after the user's Stitch sketch: the same three stat cards, curve and turn cards as Crest, rounder —
+ * The Material layout: the same three stat cards, curve and turn cards as Crest, rounder —
  * big-radius cards on fill, the drop in a secondary-container disc, the next turn's card filled secondary-container
  * (MaterialWeather's pill and tiles, at the Crest panel's size so nothing truncates).
  */

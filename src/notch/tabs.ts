@@ -111,7 +111,7 @@ export const tabs: NotchTab[] = ([
     hue: "blue",
     label: "Gezeiten",
     icon: Drop,
-    // Both designs stack stat cards, curve and turn cards (the Stitch sketches). The view measures its stack and
+    // Both designs stack stat cards, curve and turn cards. The view measures its stack and
     // asks for exactly that height at runtime (requestSize, TidesView), so this is only the opening size.
     size: { w: 740, h: 470, minH: 440 },
     View: lazyView(() => import("../features/tides/TidesView").then((m) => m.TidesView)),
