@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { availableDays, dayPoints, scaleTicks, extremes, heightAt, nextExtreme, tideState, untilParts, type TidePoint } from "./tide.ts";
+import { availableDays, dayPoints, scaleTicks, extremes, heightAt, nextExtreme, tideState, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide.ts";
 
 const H = 3_600_000;
 const T0 = Date.UTC(2026, 11, 25);
@@ -82,4 +82,16 @@ test("scale lines are round heights inside the range", () => {
   assert.deepEqual(scaleTicks(-3.37, 3.73), [-2, 0, 2]);
   assert.deepEqual(scaleTicks(-0.4, 1.3), [0, 0.5, 1]);
   assert.deepEqual(scaleTicks(1, 1), []);
+});
+
+test("dots stay inside the drawn day, the list's outside turns left undotted", () => {
+  // Tonight's 23:37 high water against a curve drawn 00:00–23:00, and yesterday's against tomorrow's.
+  const turns: TideExtreme[] = [
+    { kind: "high", at: T0 - 23 * 60_000, height: 3.65 },
+    { kind: "low", at: T0 + 5 * H, height: -3.37 },
+    { kind: "high", at: T0 + 23 * H + 37 * 60_000, height: 3.65 },
+  ];
+  assert.deepEqual(turnsInWindow(turns, T0, T0 + 23 * H).map((e) => e.at), [T0 + 5 * H]);
+  // The edges themselves count: a turn on the first or last drawn hour gets its dot.
+  assert.equal(turnsInWindow([{ kind: "high", at: T0, height: 1 }, { kind: "low", at: T0 + 23 * H, height: 0 }], T0, T0 + 23 * H).length, 2);
 });

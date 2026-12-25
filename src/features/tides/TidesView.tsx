@@ -11,7 +11,7 @@ import { useTides, type TideData } from "./store";
 import { addTidePlace, mainTidePlace, placeKey, removeTidePlace, MAX_TIDE_PLACES, type TidePlace } from "./places";
 import { searchPlaces, type Place } from "../weather/store";
 import { openMeetingLink } from "../../platform/services";
-import { availableDays, dayPoints, extremes, heightAt, nextExtreme, scaleTicks, tideState, untilParts, type TideExtreme, type TidePoint } from "./tide";
+import { availableDays, dayPoints, extremes, heightAt, nextExtreme, scaleTicks, tideState, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide";
 
 /*
  * The tide at a tracked place (places.ts; none tracked, the weather's place): the day's curve with its high and low waters, the height now and the next turn.
@@ -400,10 +400,11 @@ function TideCurve({ points, turns, now, h }: { points: TidePoint[]; turns: Tide
           ))}
           <motion.path d={shape.area} fill={`url(#${fill})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={fade} />
           <motion.path d={shape.line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" vectorEffect="non-scaling-stroke" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={content.enter} />
-          {turns.map((e) => (
+          {/* Dots only for turns inside the drawn hours; the list below still names the ones just outside (tide.ts). */}
+          {turnsInWindow(turns, shape.t0, shape.t1).map((e) => (
             <circle key={e.at} cx={shape.x(e.at)} cy={shape.y(e.height)} r={3.5} fill={color} stroke="var(--color-label)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
           ))}
-          {now !== null && nowH !== null && (
+          {now !== null && nowH !== null && now >= shape.t0 && now <= shape.t1 && (
             <>
               <line x1={shape.x(now)} x2={shape.x(now)} y1={0} y2={h} stroke="var(--color-label-3)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
               <circle cx={shape.x(now)} cy={shape.y(nowH)} r={4} fill="var(--color-label)" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
