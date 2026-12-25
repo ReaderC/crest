@@ -34,7 +34,7 @@ export interface OpenPanel {
 }
 
 /** The tools the closed row's parts open (partTool in src/notch/row/parts.ts): the same parts on the bar open them in its panel. */
-export const BAR_TOOLS: readonly string[] = ["media", "timer", "usage", "system", "notices", "overview", "shelf", "weather", "discord", "github", "leetcode", "calendar", "screentime"];
+export const BAR_TOOLS: readonly string[] = ["media", "timer", "usage", "system", "notices", "overview", "shelf", "weather", "discord", "github", "leetcode", "calendar", "screentime", "tides"];
 /**
  * The tools that open in the bar's panel: the widgets' (BAR_TOOLS), six that keep their data in the saved stores every window shares
  * (storeCore.ts), which work there as they are, the Converter, which reads the public rates itself, and the pinned tools that run whole
@@ -181,7 +181,13 @@ export function pageAfter(page: QuickPage | null, quick: { wifi: boolean | null;
 }
 
 /** A tool's size in the panel: its size in the notch less the notch's tool bar, which the panel does not have. */
-export const toolPanelSize = (size: { w: number; h: number }) => ({ w: size.w, h: size.h - DOCK_HEIGHT });
+export const toolPanelSize = (size: { w: number; h: number }, id?: string) => {
+  const panel = { w: size.w, h: size.h - DOCK_HEIGHT };
+  // The tides stack (stat cards, curve, turn cards) is capped by the notch window; the bar's panel is not, so it
+  // opens wider there however small the notch size was left. Its height follows the view's own request (the stack
+  // measured, TidesView), so no floor here: one would hold the panel taller than the stack and leave blank under it.
+  return id === "tides" ? { w: Math.max(panel.w, 800), h: panel.h } : panel;
+};
 
 /**
  * The size in unzoomed CSS px whose box, drawn at Crest's scale (`zoom`), fits `room`: each side lowered to fit, and rounded down

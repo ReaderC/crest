@@ -4,11 +4,11 @@ import { BAR_TOOLS, PANEL_TOOLS, PASSWORD_ROW, QUICK_PAGE_SIZE, QUICK_SIZE, quic
 
 const tool = (id: string): PanelContent => ({ kind: "tool", tool: id });
 
-test("the thirteen widget tools open in the bar, and Wallpapers with the tools that run whole there", () => {
+test("the fourteen widget tools open in the bar, and Wallpapers with the tools that run whole there", () => {
   for (const id of BAR_TOOLS) assert.equal(opensInBar(tool(id)), true, id);
   for (const id of ["vault", "terminal", "settings"]) assert.equal(opensInBar(tool(id)), false, id);
-  assert.equal(BAR_TOOLS.length, 13);
-  assert.equal(BAR_TOOLS.at(-1), "screentime");
+  assert.equal(BAR_TOOLS.length, 14);
+  assert.equal(BAR_TOOLS.at(-1), "tides");
   assert.ok(PANEL_TOOLS.includes("wallpapers") && opensInBar(tool("wallpapers")));
 });
 
@@ -85,6 +85,10 @@ test("the notch keeps what each bar's panel shows", () => {
 
 test("a tool in the bar has no tool bar", () => {
   assert.deepEqual(toolPanelSize({ w: 640, h: 330 }), { w: 640, h: 284 });
+  // The tides open wider in the bar than the notch window allows, even left small there; the height is the view's
+  // measured request less the tool bar, with no floor holding blank space under the stack.
+  assert.deepEqual(toolPanelSize({ w: 740, h: 470 }, "tides"), { w: 800, h: 424 });
+  assert.deepEqual(toolPanelSize({ w: 592, h: 440 }, "tides"), { w: 800, h: 394 });
 });
 
 test("the panel fits the room above the bar at any scale", () => {
@@ -178,7 +182,7 @@ test("the six tools on saved stores and the Converter open in the panel too, the
   for (const id of saved) assert.equal(BAR_TOOLS.includes(id), false, id);
   // Secrets and the shell, the full-screen tools and Find on screen, a page, stay in the notch.
   for (const id of ["vault", "terminal", "capture", "teleprompter", "find"]) assert.equal(opensInBar(tool(id)), false, id);
-  assert.equal(PANEL_TOOLS.length, 30);
+  assert.equal(PANEL_TOOLS.length, 31);
 });
 
 test("the pinned tools that work in the bar's window open in its panel too, with nothing of the notch's", () => {

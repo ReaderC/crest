@@ -14,6 +14,7 @@ import { NextEventPart, nextEventWidth } from "../../../notch/row/parts/NextEven
 import { READING_GAP, ReadingView, readingWidth } from "../../../notch/row/parts/Readings";
 import { RING, RING_GAP, Ring } from "../../../notch/row/parts/Rings";
 import { ScriptParts, scriptPartsWidth } from "../../../notch/row/parts/ScriptPart";
+import { TidesPart, tidesCaption, tidesWidth } from "../../../notch/row/parts/TidesPart";
 import { TimerPart, timerWidth } from "../../../notch/row/parts/TimerPart";
 import { WeatherPart, weatherWidth } from "../../../notch/row/parts/WeatherPart";
 import { settings } from "../../../settings/store";
@@ -188,6 +189,11 @@ function part(id: PartId, ctx: WidgetContext): Body | null {
       const parts = f.script.map((p) => ({ ...p, open: null }));
       return parts.length ? { node: <ScriptParts parts={parts} />, width: scriptPartsWidth(parts) } : null;
     }
+    case "tides": {
+      if (!f.tides) return null;
+      const caption = tidesCaption(f.tides);
+      return { node: <TidesPart state={f.tides} caption={caption} />, width: tidesWidth(caption) };
+    }
     case "processes":
     case "battery":
     case "temps":
@@ -254,6 +260,7 @@ const SLICES: Record<PartId, (keyof BarFeed)[]> = {
   title: ["title", "playing"],
   weather: ["weather", "weatherHours", "weatherDays"],
   rings: ["rings"],
+  tides: ["tides"],
   readings: ["readings", "spark", "netSpark"],
   calendar: ["next"],
   downloads: ["downloads"],

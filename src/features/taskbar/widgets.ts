@@ -106,10 +106,10 @@ export const widgetScale = (height: number, iconSize: number, size: number): num
 };
 
 /**
- * Whether a widget sits on Stato's pill: weather and hardware, which Andrea named, off Tiles, whose tile is already one. Windows 11's
- * clock has no pill, and a long title in one would change the bar more than asked.
+ * Whether a widget sits on Stato's pill: weather and hardware, which Andrea named, and the tides beside the weather, off Tiles,
+ * whose tile is already one. Windows 11's clock has no pill, and a long title in one would change the bar more than asked.
  */
-export const pillWidget = (id: PartId, tiles: boolean): boolean => !tiles && (id === "weather" || id === "readings");
+export const pillWidget = (id: PartId, tiles: boolean): boolean => !tiles && (id === "weather" || id === "readings" || id === "tides");
 
 /**
  * A widget button's width for a body `width` wide at scale `k`: even, so a centred zone stays on whole pixels, plus the 8 px a bar

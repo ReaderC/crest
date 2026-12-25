@@ -112,8 +112,8 @@ function usePanelSize(shows: PanelContent, apps: number, widgets: number[], fold
   // The notch's own rule (Notch.tsx): the tool's runtime request wins over the size it was given, an extra height rides on top of
   // that size, and both are held to the monitor.
   const maxH = limits(tab.size, monitorMetrics().height).maxH;
-  if (override?.tabId === tab.id) return toolPanelSize({ w: override.w, h: Math.min(override.h, maxH) });
-  return toolPanelSize(extra?.tabId === tab.id ? { w: toolSize.w, h: Math.min(toolSize.h + extra.h, maxH) } : toolSize);
+  if (override?.tabId === tab.id) return toolPanelSize({ w: override.w, h: Math.min(override.h, maxH) }, tab.id);
+  return toolPanelSize(extra?.tabId === tab.id ? { w: toolSize.w, h: Math.min(toolSize.h + extra.h, maxH) } : toolSize, tab.id);
 }
 
 function Panel({

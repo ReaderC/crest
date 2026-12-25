@@ -19,7 +19,7 @@ test("a widget opens its tool; the clock, the disk widget, the time progress, th
   // stopwatch's starts and pauses, Keep awake's turns it on or off, Unread's opens an app, Revenue's and Cloudflare's their dashboards.
   const none: readonly PartId[] = ["clock", "disk", "progress", "date", "crypto", "mic", "stopwatch", "bluetooth", "keepawake", "unread", "revenue", "cloudflare"];
   const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "crypto" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread" | "revenue" | "cloudflare">, string> = {
-    title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", downloads: "shelf", weather: "weather", calendar: "calendar", discord: "discord", github: "github", leetcode: "leetcode",
+    title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", downloads: "shelf", weather: "weather", tides: "tides", calendar: "calendar", discord: "discord", github: "github", leetcode: "leetcode",
     processes: "system", battery: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks",
     temps: "system", screentime: "screentime", timeline: "screentime", wallpaper: "wallpapers",
   };
@@ -44,6 +44,7 @@ test("widgets grow and shrink with the icons, and by their own size against them
 test("weather and hardware sit in Stato's pill off Tiles, as wide as their content and the pill's two sides", () => {
   assert.equal(pillWidget("weather", false), true);
   assert.equal(pillWidget("readings", false), true);
+  assert.equal(pillWidget("tides", false), true);
   assert.equal(pillWidget("weather", true), false);
   assert.equal(pillWidget("clock", false), false);
   assert.equal(pillWidget("title", false), false);

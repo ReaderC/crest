@@ -188,6 +188,7 @@ Every tool below lives in the same notch, and on Windows the taskbar can carry t
 - **Hardware**: CPU, GPU, RAM, network, power, temperatures, the busiest processes and FPS in games, plus the ports your PC listens on and the program behind each one.
 - **AI usage**: your limits for Claude, ChatGPT, Antigravity, Cursor and more, with a line that says where each one is heading and an optional notice when it resets.
 - **Ask**: a chat with the AI provider you choose, with your own key, or with a model on your PC through LM Studio or Ollama.
+- **Tides**: the day's tide curve at places you pick (your weather place until you do), its high and low waters, and whether the water is coming in or going out, from Open-Meteo's marine model.
 - **Agents**: the Claude Code sessions running on your PC, what each one waits for, and the command to resume it.
 - **GitHub** and **LeetCode** activity calendars and streaks (reads github.com and leetcode.com only), and a **Launcher** for your pinned apps.
 - **crest-notify** lets scripts and builds send notices, ask a question with buttons, or put their own part in the closed row.
