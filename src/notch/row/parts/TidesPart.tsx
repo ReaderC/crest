@@ -12,7 +12,7 @@ import { nextExtreme, tideState, type TideExtreme } from "../../../features/tide
 export interface TidesPartState {
   state: "rising" | "falling" | "still";
   next: TideExtreme;
-  /** The place's name, only while several are tracked, so the row says whose tide this is. */
+  /** The place's name, so the row says whose tide this is; absent only when the place has none. */
   name?: string;
   /** The place's UTC offset in seconds, so the turn reads on its clock. */
   offset: number;
@@ -27,10 +27,10 @@ export function useTideNow(on: boolean): TidesPartState | null {
   const now = Date.now();
   const state = tideState(data.points, now);
   const next = nextExtreme(data.points, now);
-  return state && next ? { state, next, offset: data.offset, ...(s.tides.places.length > 1 && place ? { name: place.name } : {}) } : null;
+  return state && next ? { state, next, offset: data.offset, ...(place?.name ? { name: place.name } : {}) } : null;
 }
 
-/** "↓ Tief 14:32", with the place first while several are tracked. */
+/** "Putian ↓ Tief 14:32": the place first, whichever place the row follows. */
 export function tidesCaption(state: TidesPartState): string {
   // Short enough for the capsule in every language: an arrow for the water's direction, the turn in one word,
   // its time on the place's clock. The long form truncated the time away in English ("Low ti…").
