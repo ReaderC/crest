@@ -157,6 +157,42 @@ export function dayRange(turns: readonly TideExtreme[]): { high: TideExtreme; lo
   return { high, low, range: high.height - low.height };
 }
 
+/** A label already on the curve the readout must not cover: its centre as a share of the width, its top in px. */
+export interface ReadoutObstacle {
+  x: number;
+  top: number;
+}
+
+/**
+ * Where the hover/now readout sits vertically (its top, px), so it stops covering the curve it names: below the curve
+ * when the water is in the upper half, above it in the lower, clear of the curve across the readout's whole width
+ * (curveYs samples it there, so a steep stretch does not run through the box) and clear of the turning points' height
+ * labels (obstacles) — when the preferred side would cover one, the other side wins. Pure, so tests can run it.
+ */
+export function readoutTop(at: number, pointY: number, curveYs: readonly number[], h: number, obstacles: readonly ReadoutObstacle[]): number {
+  const labelH = 22, gap = 9, obstacleH = 14;
+  const lo = Math.min(pointY, ...curveYs), hi = Math.max(pointY, ...curveYs);
+  const below = pointY < h / 2;
+  const near = obstacles.filter((o) => Math.abs(o.x - at) < 0.135);
+  const candidates = [
+    hi + gap,
+    lo - gap - labelH,
+    0,
+    h - labelH,
+    ...near.flatMap((o) => [o.top - labelH - 2, o.top + obstacleH + 2]),
+  ];
+  const score = (raw: number) => {
+    const top = Math.min(Math.max(raw, 0), Math.max(0, h - labelH));
+    // The curve running through the box, and a height label under it, are what the user asked to stop seeing.
+    const curve = Math.max(0, Math.min(top + labelH, hi) - Math.max(top, lo));
+    const covered = near.reduce((sum, o) => sum + Math.max(0, Math.min(top + labelH, o.top + obstacleH) - Math.max(top, o.top)), 0);
+    const side = top + labelH / 2 >= pointY === below ? 0 : 2;
+    return covered * 10 + curve + Math.abs(top - raw) + side;
+  };
+  const best = candidates.reduce((a, c) => (score(c) < score(a) ? c : a), candidates[0]);
+  return Math.min(Math.max(best, 0), Math.max(0, h - labelH));
+}
+
 /** A turn card's standing against now: gone, the one coming next, or later (with its wait, untilParts). */
 export function turnStanding(e: TideExtreme, now: number, nextAt: number | null): "past" | "next" | "later" {
   if (e.at <= now) return "past";

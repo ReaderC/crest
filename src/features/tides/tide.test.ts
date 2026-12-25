@@ -118,3 +118,26 @@ test("rate, progress, range and standing for the stat cards", async () => {
   assert.equal(turnStanding(turns[1], turns[0].at, turns[1].at), "next");
   assert.equal(turnStanding(turns[2], turns[0].at, turns[1].at), "later");
 });
+
+test("the readout sits on the far side of the curve, clear of height labels", async () => {
+  const { readoutTop } = await import("./tide.ts");
+  const h = 132, labelH = 22;
+  // High water (curve near the top): the readout goes below the curve, not pinned over it.
+  const high = readoutTop(0.5, 14, [16, 14, 14, 16, 20], h, []);
+  assert.ok(high >= 20 + 9, `below the curve, got ${high}`);
+  // Low water: above the curve, its box ending clear of it.
+  const low = readoutTop(0.5, 118, [112, 116, 118, 116, 112], h, []);
+  assert.ok(low + labelH <= 112 - 9, `above the curve, got ${low}`);
+  // Mid-tide rising steeply: whichever side, the box clears the curve across its width.
+  const steep = readoutTop(0.5, 66, [96, 80, 66, 52, 38], h, []);
+  assert.ok(steep >= 96 + 9 || steep + labelH <= 38 - 9, `clear of the steep curve, got ${steep}`);
+  // A height label where the readout would land (below a high water): it moves off it.
+  const dodged = readoutTop(0.5, 14, [16, 14, 14, 16, 20], h, [{ x: 0.5, top: 29 }]);
+  assert.ok(dodged >= 29 + 14 || dodged + labelH <= 29, `off the height label, got ${dodged}`);
+  // A far-off height label changes nothing, and the box never leaves the curve area.
+  assert.equal(readoutTop(0.5, 14, [16, 14, 14, 16, 20], h, [{ x: 0.95, top: 29 }]), high);
+  for (const y of [0, 10, 66, 122, 132]) {
+    const top = readoutTop(0.5, y, [y], h, []);
+    assert.ok(top >= 0 && top <= h - labelH, `inside for y=${y}, got ${top}`);
+  }
+});

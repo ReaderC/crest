@@ -14,7 +14,7 @@ import { openMeetingLink } from "../../platform/services";
 import { Marquee } from "../../notch/row/Marquee";
 import { CAPTION_FONT, fontEpoch, measureText } from "../../notch/row/measure";
 import { useStill } from "../../design/still";
-import { availableDays, dayPoints, dayRange, extremes, heightAt, nextExtreme, rateAt, scaleTicks, tideState, turnProgress, turnStanding, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide";
+import { availableDays, dayPoints, dayRange, extremes, heightAt, nextExtreme, rateAt, readoutTop, scaleTicks, tideState, turnProgress, turnStanding, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide";
 
 /*
  * The tide at a tracked place (places.ts; none tracked, the weather's place): the day's curve with its high and low waters, the height now and the next turn.
@@ -555,6 +555,25 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
   const nowH = now !== null ? heightAt(points, now) : null;
   const hoverH = hover !== null ? heightAt(points, hover) : null;
   const tickLabel = (v: number) => `${detailed && v > 0 ? "+" : ""}${new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(v)}`;
+  // The turning points' height labels, where the readout must not land (readoutTop in tide.ts).
+  const turnLabelTop = (e: TideExtreme) => (e.kind === "high" ? Math.max(0, shape.y(e.height) - 18) : Math.min(h - 14, shape.y(e.height) + 6));
+  // The readout (hover, and now when not hovering) sits on the far side of the curve from the water's half, clear of
+  // the curve across its width and of the height labels, instead of pinned to the top over a high tide.
+  const readout = (at: number, height: number) => {
+    const share = shape.x(at) / w;
+    const curveYs = [-0.09, -0.045, 0, 0.045, 0.09].map((d) => {
+      const t = Math.min(shape.t1, Math.max(shape.t0, at + d * (shape.t1 - shape.t0)));
+      const v = heightAt(points, t);
+      return v === null ? shape.y(height) : shape.y(v);
+    });
+    const obstacles = detailed
+      ? turnsInWindow(turns, shape.t0, shape.t1).map((e) => ({ x: Math.min(0.96, Math.max(0.04, shape.x(e.at) / w)), top: turnLabelTop(e) }))
+      : [];
+    return {
+      left: `${Math.min(92, Math.max(8, share * 100))}%`,
+      top: readoutTop(Math.min(0.92, Math.max(0.08, share)), shape.y(height), curveYs, h, obstacles),
+    };
+  };
   return (
     <div dir="ltr" className="relative ps-8">
       {/* The scale: round heights in the gutter, ruled across under the curve. */}
@@ -611,7 +630,7 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
             className="tabular pointer-events-none absolute -translate-x-1/2 text-caption font-medium whitespace-nowrap text-label-2"
             style={{
               left: `${Math.min(96, Math.max(4, (shape.x(e.at) / w) * 100))}%`,
-              top: e.kind === "high" ? Math.max(0, shape.y(e.height) - 18) : Math.min(h - 14, shape.y(e.height) + 6),
+              top: turnLabelTop(e),
             }}
           >
             {e.height >= 0 ? "+" : "−"}
@@ -620,16 +639,16 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
         ))}
       {detailed && hover === null && now !== null && nowH !== null && now >= shape.t0 && now <= shape.t1 && (
         <span
-          className="tabular pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg"
-          style={{ left: `${Math.min(92, Math.max(8, (shape.x(now) / w) * 100))}%` }}
+          className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-100"
+          style={readout(now, nowH)}
         >
           {formatTime(now)} <span className="font-medium text-label-2">{metres(nowH)}</span>
         </span>
       )}
         {hover !== null && hoverH !== null && (
           <span
-            className="tabular pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg"
-            style={{ left: `${Math.min(92, Math.max(8, (shape.x(hover) / w) * 100))}%` }}
+            className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-100"
+            style={readout(hover, hoverH)}
           >
             {formatTime(hover)} <span className="font-medium text-label-2">{metres(hoverH)}</span>
           </span>
