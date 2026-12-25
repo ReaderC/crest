@@ -170,8 +170,14 @@ export function turnProgress(
   const all = extremes(points);
   const next = all.find((e) => e.at > now) ?? null;
   const prev = [...all].reverse().find((e) => e.at <= now) ?? null;
-  const percent = prev && next ? Math.round(Math.min(100, Math.max(0, ((now - prev.at) / (next.at - prev.at)) * 100))) : prev ? 100 : 0;
-  return { prev, next, percent };
+  if (prev && next) return { prev, next, percent: Math.round(Math.min(100, Math.max(0, ((now - prev.at) / (next.at - prev.at)) * 100))) };
+  if (!next) return { prev, next, percent: prev ? 100 : 0 };
+  // No previous turn in the data (it fell before the points start, e.g. yesterday evening for a low water just
+  // after midnight): estimate its distance from the following interval — turns come roughly evenly — rather
+  // than reading 0% minutes before the turn. The store asks for yesterday too (past_days), so this is a guard.
+  const after = all.find((e) => e.at > next.at);
+  const gap = after ? after.at - next.at : 6.2 * 3_600_000;
+  return { prev, next, percent: Math.round(Math.min(100, Math.max(0, (1 - (next.at - now) / gap) * 100))) };
 }
 
 /** The day's tidal range: its highest and lowest turns and the span between them, for the stat card. */

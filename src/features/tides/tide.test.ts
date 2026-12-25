@@ -133,6 +133,24 @@ test("rate, progress, range and standing for the stat cards", () => {
   assert.equal(turnStanding(turns[2], turns[0].at, turns[1].at), "later");
 });
 
+test("progress minutes before a turn just after midnight is near done, not zero", () => {
+  // New York from the user's screenshot: points start at local midnight, low water 01:11, now 01:07 — the
+  // previous turn fell yesterday, outside the points, and the card read 0% four minutes before the turn.
+  const heights = [-1.35, -1.44, -1.4, -0.9, -0.2, 0.35, 0.53, 0.35, -0.2, -0.9, -1.4, -1.8, -1.4];
+  const pts: TidePoint[] = heights.map((height, i) => ({ at: T0 + i * H, height }));
+  const prog = turnProgress(pts, T0 + 67 * 60_000);
+  assert.equal(prog.prev, null);
+  assert.equal(prog.next?.kind, "low");
+  assert.ok(prog.percent >= 98, `percent ${prog.percent}`);
+  // With yesterday in the points (the store's past_days), the real previous turn gives the same reading.
+  const withYesterday: TidePoint[] = Array.from({ length: 24 }, (_, i) => ({
+    at: T0 - (24 - i) * H,
+    height: 1.2 * Math.cos(((i - 18) / 12.4) * 2 * Math.PI),
+  })).concat(pts);
+  const real = turnProgress(withYesterday, T0 + 67 * 60_000);
+  assert.ok(real.prev && real.percent > 90, `percent ${real.percent}`);
+});
+
 test("the readout sits on the far side of the curve, clear of height labels", () => {
   const h = 132, labelH = 22;
   // High water (curve near the top): the readout goes below the curve, not pinned over it.

@@ -79,7 +79,9 @@ async function fetchTides(lat: number, lon: number): Promise<TideData | "none"> 
   if (demo) return demoTides();
   const url =
     `https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lon}` +
-    "&hourly=sea_level_height_msl&timezone=auto&forecast_days=16";
+    // past_days: yesterday rides along so the last turn before midnight is in the data — without it a place
+    // whose low water falls just after midnight has no previous turn and its progress reads 0% (tide.ts).
+    "&hourly=sea_level_height_msl&timezone=auto&forecast_days=16&past_days=1";
   const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`open-meteo marine ${res.status}`);
   const r = await res.json();
@@ -95,8 +97,9 @@ async function fetchTides(lat: number, lon: number): Promise<TideData | "none"> 
 
 function demoTides(): TideData {
   const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const points = Array.from({ length: 241 }, (_, i) => ({
+  // Yesterday too, as the real request asks (past_days above), so the demo's progress has a previous turn.
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
+  const points = Array.from({ length: 265 }, (_, i) => ({
     at: start + i * 3_600_000,
     height: 1.1 * Math.cos(((i - 3) / 12.4) * 2 * Math.PI) + 0.2,
   }));
