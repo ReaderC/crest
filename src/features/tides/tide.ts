@@ -88,3 +88,27 @@ export function untilParts(now: number, at: number): { hours: number; minutes: n
   const mins = Math.max(0, Math.round((at - now) / 60_000));
   return { hours: Math.floor(mins / 60), minutes: mins % 60 };
 }
+
+/**
+ * The day offsets (0 = today at the place) the points cover well enough to draw: the marine model answers sixteen days of
+ * times but heights only for about the first nine or ten, the rest null and already filtered out (store.ts), so the days on
+ * offer are read off the data, not promised. A stub of a day (under twenty hours, where the heights run out mid-day) is not offered: its curve would not span the day its hour labels claim.
+ */
+export function availableDays(points: readonly TidePoint[], offsetSec: number, now: number): number[] {
+  const days: number[] = [];
+  for (let day = 0; day < 16; day++) if (dayPoints(points, offsetSec, now, day).length >= 20) days.push(day);
+  return days;
+}
+
+/**
+ * Round heights for the curve's scale lines: a step of 0.5/1/2/5… metres that puts about four lines across the day's range,
+ * each inside it, so a line never sits on the curve's very top or bottom edge.
+ */
+export function scaleTicks(lo: number, hi: number): number[] {
+  const span = hi - lo;
+  if (!(span > 0)) return [];
+  const step = [0.1, 0.2, 0.5, 1, 2, 5, 10].find((s) => span / s <= 5) ?? 10;
+  const ticks: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(Math.round(v * 10) / 10 || 0);
+  return ticks;
+}

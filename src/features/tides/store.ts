@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { isNotchWindow } from "../../lib/windowKind";
-import { settings } from "../../settings/store";
 import { createStore } from "../../lib/store";
 import { demo } from "../../dev/showcase-data";
 import { detectPlace } from "../weather/store";
 import { hourStart } from "../weather/hours";
 import type { TidePoint } from "./tide";
+import { placeKey, type TidePlace } from "./places";
 
 /*
- * The tide at the weather's place (settings.weather, picked or found by IP there), from Open-Meteo's marine model: free, no key,
- * hourly sea level for three days. Only the notch asks; the bar and the panel read what the notch saved, as with the weather.
+ * The tide at a tracked place (settings.tides.places, places.ts; none tracked, the weather's place), from Open-Meteo's marine model: free, no key,
+ * hourly sea level for as many days as the model has heights for (about nine or ten; the API takes sixteen days of times and nulls the heights past its horizon, checked 2026-12-25). Only the notch asks; the bar and the panel read what the notch saved, as with the weather.
  * Inland the model has no sea to give: every height is null, which is an answer ("none"), not a failure.
  */
 export interface TideData {
@@ -30,18 +30,19 @@ interface Saved {
   data: TideData | "none";
 }
 
-/** Survives a restart and reaches the bar's window, unlike a memory cache: three days of points cover a closed notch. */
-const saved = createStore<Saved | null>(null, { persist: "tides-last" });
+/** Survives a restart and reaches the bar's window, unlike a memory cache: ten days of points cover a closed notch. */
+/** Per place, keyed by coordinates: switching places shows the saved curve at once, and the bar reads the main place's. */
+const saved = createStore<Record<string, Saved>>({}, { persist: "tides-last" });
 const cache = new Map<string, Saved>();
 
 export async function loadTides(lat: number, lon: number): Promise<TideData | "none"> {
   const key = `${lat},${lon}`;
-  const hit = cache.get(key) ?? (saved.get()?.key === key ? saved.get()! : null);
+  const hit = cache.get(key) ?? saved.get()[key] ?? null;
   if (hit && Date.now() - hit.at < FRESH_MS) return hit.data;
   const data = await fetchTides(lat, lon);
   const entry = { key, at: Date.now(), data };
   cache.set(key, entry);
-  saved.set(entry);
+  saved.set((all) => ({ ...all, [key]: entry }));
   return data;
 }
 
@@ -50,7 +51,7 @@ async function fetchTides(lat: number, lon: number): Promise<TideData | "none"> 
   if (demo) return demoTides();
   const url =
     `https://marine-api.open-meteo.com/v1/marine?latitude=${lat}&longitude=${lon}` +
-    "&hourly=sea_level_height_msl&timezone=auto&forecast_days=3";
+    "&hourly=sea_level_height_msl&timezone=auto&forecast_days=16";
   const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`open-meteo marine ${res.status}`);
   const r = await res.json();
@@ -67,7 +68,7 @@ async function fetchTides(lat: number, lon: number): Promise<TideData | "none"> 
 function demoTides(): TideData {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const points = Array.from({ length: 73 }, (_, i) => ({
+  const points = Array.from({ length: 241 }, (_, i) => ({
     at: start + i * 3_600_000,
     height: 1.1 * Math.cos(((i - 3) / 12.4) * 2 * Math.PI) + 0.2,
   }));
@@ -76,17 +77,16 @@ function demoTides(): TideData {
 
 /** The saved reading for this place while its curve still covers now; null when there is none to show. */
 function savedFor(key: string): TideData | "none" | null {
-  const s = saved.get();
-  if (!s || s.key !== key) return null;
+  const s = saved.get()[key];
+  if (!s) return null;
   if (s.data === "none") return Date.now() - s.at < 12 * 3_600_000 ? "none" : null;
   const last = s.data.points[s.data.points.length - 1];
   return last && last.at > Date.now() ? s.data : null;
 }
 
 /** In the notch: read here, and the place looked up while none is set (the weather's detection). */
-function useLoadedTides(everyMs = 0, on = true): TideReading | null {
-  const place = settings.use((s) => s.weather);
-  const key = place ? `${place.lat},${place.lon}` : "";
+function useLoadedTides(place: TidePlace | null, everyMs = 0, on = true): TideReading | null {
+  const key = place ? placeKey(place) : "";
   const [got, setGot] = useState<{ key: string; v: TideReading } | null>(() => {
     const d = place && savedFor(key);
     return d ? { key, v: d } : null;
@@ -127,14 +127,14 @@ function useLoadedTides(everyMs = 0, on = true): TideReading | null {
 }
 
 /** In the bar: what the notch saved for the set place, followed as it saves a newer curve. */
-function useSavedTides(): TideReading | null {
-  const place = settings.use().weather;
+function useSavedTides(place: TidePlace | null): TideReading | null {
   saved.use();
-  return place ? savedFor(`${place.lat},${place.lon}`) : null;
+  return place ? savedFor(placeKey(place)) : null;
 }
 
 /**
- * The tide for the set location; null while loading or without a location. `everyMs`: read again that often (the closed row's
- * part stays mounted for hours). Only the notch asks Open-Meteo; chosen once per window, so a view calls the same hooks.
+ * The tide for one place; null while loading or without a place. `everyMs`: read again that often (the closed row's part stays
+ * mounted for hours) — only the place shown and the main place are read on a timer, the rest when opened. Only the notch asks
+ * Open-Meteo; chosen once per window, so a view calls the same hooks.
  */
-export const useTides: (everyMs?: number, on?: boolean) => TideReading | null = isNotchWindow ? useLoadedTides : useSavedTides;
+export const useTides: (place: TidePlace | null, everyMs?: number, on?: boolean) => TideReading | null = isNotchWindow ? useLoadedTides : useSavedTides;

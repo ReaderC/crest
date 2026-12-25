@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dayPoints, extremes, heightAt, nextExtreme, tideState, untilParts, type TidePoint } from "./tide.ts";
+import { availableDays, dayPoints, scaleTicks, extremes, heightAt, nextExtreme, tideState, untilParts, type TidePoint } from "./tide.ts";
 
 const H = 3_600_000;
 const T0 = Date.UTC(2026, 11, 25);
@@ -69,4 +69,17 @@ test("a day's points follow the place's clock, not the PC's", () => {
   assert.equal(day.length, 24);
   assert.equal(day[0].at, T0 + 16 * H);
   assert.equal(dayPoints(semi, 8 * 3600, T0 + 20 * H, 1)[0].at, T0 + 40 * H);
+});
+
+test("the days on offer are the days with heights, stubs left out", () => {
+  // Nine full days and an eight-hour stub, as the marine model answers (store.ts).
+  const pts: TidePoint[] = Array.from({ length: 9 * 24 + 8 }, (_, i) => ({ at: T0 + i * H, height: 0 }));
+  assert.deepEqual(availableDays(pts, 0, T0), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(availableDays([], 0, T0), []);
+});
+
+test("scale lines are round heights inside the range", () => {
+  assert.deepEqual(scaleTicks(-3.37, 3.73), [-2, 0, 2]);
+  assert.deepEqual(scaleTicks(-0.4, 1.3), [0, 0.5, 1]);
+  assert.deepEqual(scaleTicks(1, 1), []);
 });

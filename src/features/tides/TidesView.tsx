@@ -1,21 +1,21 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowDown, ArrowUp, Drop, MapPin } from "../../ui/iconset";
+import { ArrowDown, ArrowUp, CaretLeft, CaretRight, Drop, MagnifyingGlass, MapPin, Plus, X } from "../../ui/iconset";
 import { content, fade } from "../../design/motion";
 import { design } from "../../design/design";
-import { settings } from "../../settings/store";
-import { isNotchWindow } from "../../lib/windowKind";
-import { navigate } from "../../notch/nav";
-import { Button, Empty, Segmented, Skeleton } from "../../ui/controls";
+import { settings, updateSettings } from "../../settings/store";
+import { Button, Empty, Skeleton } from "../../ui/controls";
 import { formatTime } from "../../lib/format";
 import { locale, t } from "../../i18n";
 import { useTides, type TideData } from "./store";
-import { dayPoints, extremes, heightAt, nextExtreme, tideState, untilParts, type TideExtreme, type TidePoint } from "./tide";
+import { addTidePlace, mainTidePlace, placeKey, removeTidePlace, MAX_TIDE_PLACES, type TidePlace } from "./places";
+import { searchPlaces, type Place } from "../weather/store";
+import { availableDays, dayPoints, extremes, heightAt, nextExtreme, scaleTicks, tideState, untilParts, type TideExtreme, type TidePoint } from "./tide";
 
 /*
- * The tide at the weather's place (store.ts): the day's curve with its high and low waters, the height now and the next turn.
+ * The tide at a tracked place (places.ts; none tracked, the weather's place): the day's curve with its high and low waters, the height now and the next turn.
  *
- *   Qingdao · Flut        [Heute|Morgen]
+ *   Qingdao · Flut        ‹ Heute ›
  *   1,24 m · Hochwasser 14:32 (in 2 h 14 min)
  *   ╭─╮    ╭─╮   ← the day, now marked
  *   Hochwasser 02:10 · 1,31 m   Niedrigwasser 08:24 · −0,42 m …
@@ -24,60 +24,196 @@ import { dayPoints, extremes, heightAt, nextExtreme, tideState, untilParts, type
  * drawn the way the Depot's chart is (trading/Chart.tsx): a line over a soft area, in the theme's blue either way.
  */
 export function TidesView() {
-  const place = settings.use().weather;
-  const data = useTides();
+  const s = settings.use();
   const material = design.use() === "material";
-  const [day, setDay] = useState<"today" | "tomorrow">("today");
+  const [day, setDay] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
   const now = useNow();
+  const places = s.tides.places;
+  const place = places.find((p) => placeKey(p) === picked) ?? mainTidePlace(s);
+  const data = useTides(place);
 
-  if (!place && !isNotchWindow)
+  const chips = (
+    <PlaceChips
+      places={places}
+      weather={s.weather}
+      current={place ? placeKey(place) : null}
+      onPick={setPicked}
+      onRemove={(key) => updateSettings((cur) => ({ tides: { places: removeTidePlace(cur.tides.places, key) } }))}
+      onAdd={() => setSearching(true)}
+    />
+  );
+  if (searching)
     return (
       <div className="flex h-full flex-col px-4 pt-1 pb-3">
-        <Empty icon={MapPin} title={t("Für welchen Ort sollen die Gezeiten angezeigt werden?")} action={<Button onClick={() => navigate("settings", "weather")}>{t("Einstellungen")}</Button>} />
+        <TidePlaceSearch
+          onPick={(p) => {
+            updateSettings((cur) => ({ tides: { places: addTidePlace(cur.tides.places, p) } }));
+            setPicked(placeKey(p));
+            setSearching(false);
+          }}
+          onDone={() => setSearching(false)}
+        />
       </div>
     );
-  if (data === "error")
-    return (
-      <div className="flex h-full items-center justify-center px-4 text-body text-label-3">
-        {t("Gezeiten gerade nicht erreichbar")}
-      </div>
-    );
-  if (data === "none")
+  if (!place)
     return (
       <div className="flex h-full flex-col px-4 pt-1 pb-3">
-        <Empty icon={Drop} title={t("Kein Meer an diesem Ort")} text={t("Für {name} gibt das Modell keine Gezeiten her.", { name: place?.name ?? "" })} />
+        {chips}
+        <Empty icon={MapPin} title={t("Für welchen Ort sollen die Gezeiten angezeigt werden?")} action={<Button onClick={() => setSearching(true)}>{t("Ort hinzufügen")}</Button>} />
       </div>
     );
-  if (!data || !place)
+  if (data === "error" || data === "none" || !data)
     return (
-      <div className="flex h-full flex-col gap-3 px-4 pt-1 pb-3">
-        <Skeleton className="h-10 w-48" />
-        <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-8 w-2/3" />
+      <div className="flex h-full flex-col px-4 pt-1 pb-3">
+        {chips}
+        {data === "error" ? (
+          <div className="flex flex-1 items-center justify-center text-body text-label-3">{t("Gezeiten gerade nicht erreichbar")}</div>
+        ) : data === "none" ? (
+          <Empty icon={Drop} title={t("Kein Meer an diesem Ort")} text={t("Für {name} gibt das Modell keine Gezeiten her.", { name: place.name })} />
+        ) : (
+          <div className="flex flex-col gap-3 pt-2">
+            <Skeleton className="h-10 w-48" />
+            <Skeleton className="h-32 w-full" />
+            <Skeleton className="h-8 w-2/3" />
+          </div>
+        )}
       </div>
     );
+  const days = availableDays(data.points, data.offset, now);
+  const shown = days.includes(day) ? day : (days[0] ?? 0);
   return (
     <motion.div className="flex h-full flex-col px-4 pt-1 pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: content.enter }}>
-      {material ? (
-        <MaterialTides data={data} name={place.name} day={day} onDay={setDay} now={now} />
-      ) : (
-        <CrestTides data={data} name={place.name} day={day} onDay={setDay} now={now} />
-      )}
+      {chips}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {material ? (
+          <MaterialTides data={data} name={place.name} day={shown} days={days} onDay={setDay} now={now} />
+        ) : (
+          <CrestTides data={data} name={place.name} day={shown} days={days} onDay={setDay} now={now} />
+        )}
+      </div>
     </motion.div>
+  );
+}
+
+/**
+ * The tracked places as chips, the weather's place standing in while none are tracked; the first tracked is the closed
+ * row's (places.ts). A chip's × untracks it; + searches for another (the weather's geocoding, weather/store.ts).
+ */
+function PlaceChips(props: {
+  places: TidePlace[];
+  weather: TidePlace | null;
+  current: string | null;
+  onPick: (key: string) => void;
+  onRemove: (key: string) => void;
+  onAdd: () => void;
+}) {
+  const chip = (active: boolean) =>
+    `pressable flex h-6 shrink-0 items-center gap-1 rounded-full ps-2.5 pe-1.5 text-caption font-medium ${
+      active ? "bg-secondary-container text-on-secondary-container" : "bg-fill-1 text-label-2 hover:text-label"
+    }`;
+  return (
+    <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-1.5">
+      {props.places.length === 0 && props.weather && (
+        <span className={chip(true)}>
+          <MapPin size={11} weight="fill" />
+          {props.weather.name}
+        </span>
+      )}
+      {props.places.map((p) => (
+        <span key={placeKey(p)} className={chip(placeKey(p) === props.current)}>
+          <button onClick={() => props.onPick(placeKey(p))} className="max-w-28 truncate">
+            {p.name}
+          </button>
+          <button aria-label={t("Entfernen")} title={t("Entfernen")} onClick={() => props.onRemove(placeKey(p))} className="flex size-4 items-center justify-center rounded-full opacity-60 hover:opacity-100">
+            <X size={10} weight="bold" />
+          </button>
+        </span>
+      ))}
+      {props.places.length < MAX_TIDE_PLACES && (
+        <button onClick={props.onAdd} className={chip(false)}>
+          <Plus size={11} weight="bold" />
+          {t("Ort hinzufügen")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Searching for a place to track: the weather's geocoding search, the pick added to the list instead of replacing the weather's. */
+function TidePlaceSearch({ onPick, onDone }: { onPick: (p: TidePlace) => void; onDone: () => void }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Place[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    const q = query.trim();
+    setNote(null);
+    if (q.length < 2) {
+      setResults([]);
+      return;
+    }
+    let alive = true;
+    const id = setTimeout(() => {
+      searchPlaces(q)
+        .then((r) => alive && (setResults(r), setNote(r.length ? null : t("Nichts gefunden"))))
+        .catch(() => alive && (setResults([]), setNote(t("Keine Verbindung"))));
+    }, 250);
+    return () => {
+      alive = false;
+      clearTimeout(id);
+    };
+  }, [query]);
+  return (
+    <div className="flex min-h-0 flex-col gap-2">
+      <div className="flex h-9 shrink-0 items-center gap-2 rounded-[12px] bg-fill-1 px-3">
+        <MagnifyingGlass size={14} weight="bold" className="text-label-3" />
+        <input
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && results[0] && !e.nativeEvent.isComposing) onPick(results[0]);
+            else if (e.key === "Escape") onDone();
+            else return;
+            e.preventDefault();
+          }}
+          placeholder={t("Ort suchen, z. B. Berlin")}
+          className="min-w-0 flex-1 bg-transparent text-body text-label outline-none placeholder:text-label-4"
+        />
+        <button onClick={onDone} className="text-caption text-label-3 hover:text-label-2">
+          {t("Abbrechen")}
+        </button>
+      </div>
+      <div className="flex min-h-0 flex-col overflow-y-auto">
+        {results.map((p) => (
+          <button
+            key={`${p.lat},${p.lon}`}
+            onClick={() => onPick(p)}
+            className="flex items-baseline gap-2 rounded-[10px] px-3 py-2 text-start hover:bg-fill-1"
+          >
+            <span className="text-body font-medium text-label">{p.name}</span>
+            <span className="truncate text-caption text-label-3">{p.detail}</span>
+          </button>
+        ))}
+        {note && <div className="px-3 py-2 text-body text-label-3">{note}</div>}
+      </div>
+    </div>
   );
 }
 
 interface Shown {
   data: TideData;
   name: string;
-  day: "today" | "tomorrow";
-  onDay: (d: "today" | "tomorrow") => void;
+  day: number;
+  days: number[];
+  onDay: (d: number) => void;
   now: number;
 }
 
 /** What both layouts read: the chosen day's points and turns, and the state now (today only). */
 function read({ data, day, now }: Shown) {
-  const points = dayPoints(data.points, data.offset, now, day === "today" ? 0 : 1);
+  const points = dayPoints(data.points, data.offset, now, day);
   const turns = extremes(data.points).filter((e) => points.length > 0 && e.at >= points[0].at - 3_600_000 && e.at <= points[points.length - 1].at + 3_600_000);
   return {
     points,
@@ -104,19 +240,27 @@ function nextLine(next: TideExtreme | null, now: number): string {
   return `${turnWord(next.kind)} ${formatTime(next.at)} · ${wait}`;
 }
 
-function DaySwitch({ day, onDay }: { day: Shown["day"]; onDay: Shown["onDay"] }) {
+/** ‹ Heute › through the days the model has heights for (about nine or ten, tide.ts availableDays): arrows, as Screen Time steps. */
+function DaySwitch({ day, days, onDay, now, offset }: { day: number; days: number[]; onDay: (d: number) => void; now: number; offset: number }) {
+  const arrow = "pressable flex size-6 items-center justify-center rounded-full text-label-2 hover:bg-fill-2 disabled:opacity-30";
+  const at = new Date(now + offset * 1000 + day * 86_400_000);
+  const label =
+    day === 0
+      ? t("Heute")
+      : day === 1
+        ? t("Morgen")
+        : new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(at);
+  const i = days.indexOf(day);
   return (
-    <Segmented
-      id="tides-day"
-      label={t("Gezeiten")}
-      size="sm"
-      value={day}
-      onChange={onDay}
-      options={[
-        { value: "today", label: t("Heute") },
-        { value: "tomorrow", label: t("Morgen") },
-      ]}
-    />
+    <span className="flex shrink-0 items-center gap-0.5">
+      <button className={arrow} aria-label={t("Vorheriger Tag")} disabled={i <= 0} onClick={() => onDay(days[i - 1])}>
+        <CaretLeft size={13} weight="bold" className="rtl:-scale-x-100" />
+      </button>
+      <span className="min-w-14 text-center text-caption font-medium text-label-2">{label}</span>
+      <button className={arrow} aria-label={t("Nächster Tag")} disabled={i < 0 || i >= days.length - 1} onClick={() => onDay(days[i + 1])}>
+        <CaretRight size={13} weight="bold" className="rtl:-scale-x-100" />
+      </button>
+    </span>
   );
 }
 
@@ -138,10 +282,10 @@ function CrestTides(props: Shown) {
             <span className="truncate text-footnote text-label-3">{nextLine(next, props.now)}</span>
           </div>
         </div>
-        <DaySwitch day={props.day} onDay={props.onDay} />
+        <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} />
       </div>
       <div className="mt-2 rounded-[14px] bg-fill-1 px-3 pt-2 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === "today" ? props.now : null} h={104} />
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={92} />
       </div>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
         {turns.map((e) => (
@@ -158,24 +302,24 @@ function MaterialTides(props: Shown) {
   const { points, turns, height, state, next } = read(props);
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className="flex items-center gap-3 rounded-[48px] bg-fill-1 ps-5 pe-3 py-2">
-        <Drop size={40} weight="regular" className="shrink-0 text-primary" />
+      <div className="flex items-center gap-3 rounded-[48px] bg-fill-1 ps-5 pe-2 py-1.5">
+        <Drop size={32} weight="regular" className="shrink-0 text-primary" />
         <div className="min-w-0 flex-1">
-          <div className="tabular text-[34px] leading-none font-medium text-primary">{height !== null ? metres(height) : "–"}</div>
+          <div className="tabular text-[28px] leading-none font-medium text-primary">{height !== null ? metres(height) : "–"}</div>
           <div className="truncate text-body text-label-2">
             {props.name}
             {state && ` · ${stateWord(state)}`}
             {next && ` · ${nextLine(next, props.now)}`}
           </div>
         </div>
-        <DaySwitch day={props.day} onDay={props.onDay} />
+        <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} />
       </div>
-      <div className="rounded-[24px] bg-fill-1 px-4 pt-3 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === "today" ? props.now : null} h={92} />
+      <div className="rounded-[24px] bg-fill-1 px-4 pt-2 pb-1">
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={68} />
       </div>
       <div className="grid grid-cols-4 gap-2">
         {turns.slice(0, 4).map((e) => (
-          <div key={e.at} className="rounded-[16px] bg-fill-1 px-3 py-2 text-center">
+          <div key={e.at} className="rounded-[16px] bg-fill-1 px-3 py-1.5 text-center">
             <div className="truncate text-caption text-label-3">{turnWord(e.kind)}</div>
             <div className="tabular text-body font-semibold text-label">{formatTime(e.at)}</div>
             <div className="tabular text-caption text-label-2">{metres(e.height)}</div>
@@ -188,10 +332,12 @@ function MaterialTides(props: Shown) {
 
 /**
  * The day's curve, drawn as the Depot's chart draws (a line over a soft area), smoothed between the hours the way the water
- * moves, with the turning points dotted and the present ruled. Colour is the theme's blue in both styles.
+ * moves, with the turning points dotted, the present ruled, round heights ruled across with their labels in a gutter, and
+ * under the pointer a rule with the time and height there (the Depot chart's readout). Colour is the theme's blue in both styles.
  */
 function TideCurve({ points, turns, now, h }: { points: TidePoint[]; turns: TideExtreme[]; now: number | null; h: number }) {
   const fill = useId();
+  const [hover, setHover] = useState<number | null>(null);
   const w = 560;
   const shape = useMemo(() => {
     if (points.length < 2) return null;
@@ -210,32 +356,67 @@ function TideCurve({ points, turns, now, h }: { points: TidePoint[]; turns: Tide
       const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
       line += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
     }
-    return { line, area: `${line} L${w},${h} L0,${h} Z`, x, y };
+    return { line, area: `${line} L${w},${h} L0,${h} Z`, x, y, t0, t1, ticks: scaleTicks(lo, hi) };
   }, [points, turns, h]);
   if (!shape) return <div style={{ height: h }} />;
   const color = "var(--hue-blue)";
   const nowH = now !== null ? heightAt(points, now) : null;
+  const hoverH = hover !== null ? heightAt(points, hover) : null;
+  const tickLabel = (v: number) => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(v);
   return (
-    <div dir="ltr" className="relative">
-      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="w-full overflow-visible" style={{ height: h }} aria-hidden>
-        <defs>
-          <linearGradient id={fill} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor={color} stopOpacity="0.3" />
-            <stop offset="1" stopColor={color} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <motion.path d={shape.area} fill={`url(#${fill})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={fade} />
-        <motion.path d={shape.line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" vectorEffect="non-scaling-stroke" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={content.enter} />
-        {turns.map((e) => (
-          <circle key={e.at} cx={shape.x(e.at)} cy={shape.y(e.height)} r={3.5} fill={color} stroke="var(--color-label)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-        ))}
-        {now !== null && nowH !== null && (
-          <>
-            <line x1={shape.x(now)} x2={shape.x(now)} y1={0} y2={h} stroke="var(--color-label-3)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-            <circle cx={shape.x(now)} cy={shape.y(nowH)} r={4} fill="var(--color-label)" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
-          </>
+    <div dir="ltr" className="relative ps-8">
+      {/* The scale: round heights in the gutter, ruled across under the curve. */}
+      {shape.ticks.map((v) => (
+        <span key={v} className="tabular absolute start-0 -translate-y-1/2 text-caption text-label-3" style={{ top: shape.y(v) }}>
+          {tickLabel(v)}
+        </span>
+      ))}
+      <div
+        className="relative"
+        onPointerLeave={() => setHover(null)}
+        onPointerMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const share = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+          setHover(shape.t0 + share * (shape.t1 - shape.t0));
+        }}
+      >
+        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="w-full overflow-visible" style={{ height: h }} aria-hidden>
+          <defs>
+            <linearGradient id={fill} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stopColor={color} stopOpacity="0.3" />
+              <stop offset="1" stopColor={color} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          {shape.ticks.map((v) => (
+            <line key={v} x1={0} x2={w} y1={shape.y(v)} y2={shape.y(v)} stroke="var(--color-label-3)" strokeOpacity={0.25} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          ))}
+          <motion.path d={shape.area} fill={`url(#${fill})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={fade} />
+          <motion.path d={shape.line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" vectorEffect="non-scaling-stroke" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={content.enter} />
+          {turns.map((e) => (
+            <circle key={e.at} cx={shape.x(e.at)} cy={shape.y(e.height)} r={3.5} fill={color} stroke="var(--color-label)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+          ))}
+          {now !== null && nowH !== null && (
+            <>
+              <line x1={shape.x(now)} x2={shape.x(now)} y1={0} y2={h} stroke="var(--color-label-3)" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+              <circle cx={shape.x(now)} cy={shape.y(nowH)} r={4} fill="var(--color-label)" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+            </>
+          )}
+          {hover !== null && hoverH !== null && (
+            <>
+              <line x1={shape.x(hover)} x2={shape.x(hover)} y1={0} y2={h} stroke={color} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+              <circle cx={shape.x(hover)} cy={shape.y(hoverH)} r={4} fill={color} stroke="var(--color-label)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+            </>
+          )}
+        </svg>
+        {hover !== null && hoverH !== null && (
+          <span
+            className="tabular pointer-events-none absolute top-0 -translate-x-1/2 rounded-[6px] bg-fill-2 px-1.5 text-caption font-medium whitespace-nowrap text-label"
+            style={{ left: `${Math.min(92, Math.max(8, (shape.x(hover) / w) * 100))}%` }}
+          >
+            {formatTime(hover)} <span className="font-normal text-label-3">{metres(hoverH)}</span>
+          </span>
         )}
-      </svg>
+      </div>
       <div className="tabular flex justify-between text-caption text-label-3">
         {[0, 6, 12, 18, 24].map((hour) => (
           <span key={hour}>{String(hour % 24).padStart(2, "0")}</span>

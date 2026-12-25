@@ -44,6 +44,7 @@ test("widgets grow and shrink with the icons, and by their own size against them
 test("weather and hardware sit in Stato's pill off Tiles, as wide as their content and the pill's two sides", () => {
   assert.equal(pillWidget("weather", false), true);
   assert.equal(pillWidget("readings", false), true);
+  assert.equal(pillWidget("tides", false), true);
   assert.equal(pillWidget("weather", true), false);
   assert.equal(pillWidget("clock", false), false);
   assert.equal(pillWidget("title", false), false);
