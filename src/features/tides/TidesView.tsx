@@ -13,7 +13,7 @@ import { searchPlaces, type Place } from "../weather/store";
 import { openMeetingLink } from "../../platform/services";
 import { Marquee } from "../../notch/row/Marquee";
 import { requestSize, sizeOverride } from "../../notch/size";
-import { useToolSize } from "../window/panel";
+import { useToolSize, wheelSideways } from "../window/panel";
 import { findTab } from "../../notch/tabs";
 import { CAPTION_FONT, fontEpoch, measureTabularInPage } from "../../notch/row/measure";
 import { useStill } from "../../design/still";
@@ -143,7 +143,9 @@ function PlaceChips(props: {
       active ? "bg-secondary-container text-on-secondary-container" : "bg-fill-1 text-label-2 hover:text-label"
     }`;
   return (
-    <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-1.5 [scrollbar-width:none]">
+    // wheelSideways: the vertical wheel scrolls the chips sideways instead of switching tools in the notch,
+    // as the clipboard's and shelf's strips do; with nothing to scroll it lets the wheel through.
+    <div ref={wheelSideways} className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-1.5 [scrollbar-width:none]">
       {props.places.length === 0 && props.weather && (
         <span className={chip(true)}>
           <MapPin size={11} weight="fill" />
