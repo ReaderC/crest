@@ -213,6 +213,7 @@ export const MATERIAL_NAMES: Record<string, string> = {
   WarningCircle: "error",
   Watch: "watch",
   Waveform: "graphic_eq",
+  Waves: "waves",
   WifiHigh: "wifi",
   WifiSlash: "wifi_off",
   Wind: "air",
@@ -305,6 +306,7 @@ export const REGULAR = [
   "VideoCamera",
   "Watch",
   "Waveform",
+  "Waves",
 ];
 
 /**
@@ -332,7 +334,7 @@ export const ROW_SYMBOLS = [
   "speaker", "speed", "sports_esports", "star", "stop_circle", "stop_screen_share", "storage", "storefront", "straighten", "style",
   "swap_horiz", "tag", "terminal", "thermometer", "timelapse", "timer", "touch_app", "translate", "travel_explore", "trending_up",
   "troubleshoot", "tune", "update", "usb", "visibility", "visibility_off", "volume_up", "wallpaper", "warning", "water_drop",
-  "water_full", "wb_twilight", "web_asset", "widgets", "wifi", "wifi_tethering", "zoom_in",
+  "water_full", "waves", "wb_twilight", "web_asset", "widgets", "wifi", "wifi_tethering", "zoom_in",
 ] as const;
 
 export type RowSymbol = (typeof ROW_SYMBOLS)[number];

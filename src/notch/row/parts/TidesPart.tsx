@@ -1,4 +1,4 @@
-import { Drop } from "../../../ui/iconset";
+import { Waves } from "../../../ui/iconset";
 import { t } from "../../../i18n";
 import { formatTimeAt } from "../../../lib/format";
 import { measureText } from "../measure";
@@ -49,7 +49,7 @@ export function TidesPart({ caption }: { caption: string }) {
   const color = useHue("blue");
   return (
     <span className="flex items-center whitespace-nowrap text-footnote font-medium text-label" style={{ gap: GAP, width: tidesWidth(caption) }} title={caption}>
-      <Drop size={ICON} weight="fill" className="shrink-0" style={color ? { color } : undefined} />
+      <Waves size={ICON} weight="fill" className="shrink-0" style={color ? { color } : undefined} />
       <span className="truncate" style={{ maxWidth: MAX }}>
         {caption}
       </span>

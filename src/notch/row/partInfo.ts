@@ -1,6 +1,6 @@
 import {
-  AppWindow, ArrowsLeftRight, BatteryFull, Bluetooth, CalendarBlank, ChartDonut, ChartLineUp, ChatCircle, CheckCircle, Clock, ClockClockwise, CloudSun, Coffee, Cloud, Cpu, Drop, CurrencyDollar, DownloadSimple, Gauge,
-  GlobeHemisphereWest, HardDrives, GithubLogo, Hourglass, ImageSquare, Microphone, MusicNote, NotePencil, NumberSquareOne, SunHorizon, TerminalWindow, Thermometer, Timer, Waveform,
+  AppWindow, ArrowsLeftRight, BatteryFull, Bluetooth, CalendarBlank, ChartDonut, ChartLineUp, ChatCircle, CheckCircle, Clock, ClockClockwise, CloudSun, Coffee, Cloud, Cpu, CurrencyDollar, DownloadSimple, Gauge,
+  GlobeHemisphereWest, HardDrives, GithubLogo, Hourglass, ImageSquare, Microphone, MusicNote, NotePencil, NumberSquareOne, SunHorizon, TerminalWindow, Thermometer, Timer, Waveform, Waves,
   type Icon,
 } from "../../ui/iconset";
 import type { Hue } from "../../features/themes/hues";
@@ -22,7 +22,7 @@ export const partInfo: Record<PartId, { label: string; icon: Icon; hue: Hue }> =
   script: { label: "Skript-Anzeigen (crest-notify)", icon: TerminalWindow, hue: "slate" },
   downloads: { label: "Downloads", icon: DownloadSimple, hue: "teal" },
   weather: { label: "Wetter", icon: CloudSun, hue: "sky" },
-  tides: { label: "Gezeiten", icon: Drop, hue: "blue" },
+  tides: { label: "Gezeiten", icon: Waves, hue: "blue" },
   disk: { label: "Speicherplatz", icon: HardDrives, hue: "slate" },
   processes: { label: "Top-Apps", icon: AppWindow, hue: "rose" },
   battery: { label: "Akku", icon: BatteryFull, hue: "green" },
