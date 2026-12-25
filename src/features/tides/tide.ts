@@ -113,16 +113,45 @@ export function availableDays(points: readonly TidePoint[], offsetSec: number, n
 }
 
 /**
- * Round heights for the curve's scale lines: a step of 0.5/1/2/5… metres that puts about four lines across the day's range,
- * each inside it, so a line never sits on the curve's very top or bottom edge.
+ * Round heights for the curve's scale lines, each inside the day's range so a line never sits on the curve's very top or
+ * bottom edge. How many lines fit is read off the drawn height: the labels are 11px on a 14px line, so lines closer than
+ * about 24px crowd, and about 28px apart is comfortable — a 104px plot therefore carries four lines, not five. Among the
+ * steps (and half-steps, so −3/−1/+1/+3 can stand where −2/0/+2 would leave the edges bare) that keep that spacing, the
+ * fullest set wins, preferring one that keeps the zero line, round steps, and coverage of the range.
  */
-export function scaleTicks(lo: number, hi: number): number[] {
+export function scaleTicks(lo: number, hi: number, plotPx = 104): number[] {
   const span = hi - lo;
-  if (!(span > 0)) return [];
-  const step = [0.1, 0.2, 0.5, 1, 2, 5, 10].find((s) => span / s <= 5) ?? 10;
-  const ticks: number[] = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(Math.round(v * 10) / 10 || 0);
-  return ticks;
+  if (!(span > 0) || !(plotPx > 0)) return [];
+  const maxTicks = Math.max(2, Math.floor(plotPx / 24) + 1);
+  const steps = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+  const round = new Set([0.1, 0.2, 0.5, 1, 2, 2.5, 5, 10]);
+  let best: { ticks: number[]; score: number[] } | null = null;
+  for (const step of steps) {
+    const spacing = (step / span) * plotPx;
+    if (spacing < 24) continue;
+    // A half-step phase only where its heights still read to one decimal, as the gutter labels do.
+    const phases = Number.isInteger((step / 2) * 10) ? [0, step / 2] : [0];
+    for (const phase of phases) {
+      const ticks: number[] = [];
+      for (let v = Math.ceil((lo - phase) / step - 1e-9) * step + phase; v <= hi + 1e-9; v += step) {
+        ticks.push(Math.round(v * 10) / 10 || 0);
+      }
+      if (ticks.length < 2 || ticks.length > maxTicks) continue;
+      const coverage = (ticks[ticks.length - 1] - ticks[0]) / span;
+      const score = [
+        ticks.length,
+        ticks.includes(0) || lo >= 0 || hi <= 0 ? 1 : 0,
+        phase === 0 ? 1 : 0,
+        round.has(step) ? 1 : 0,
+        Math.round(coverage * 1000),
+        spacing >= 28 ? 1 : 0,
+        -Math.abs(spacing - 30),
+      ];
+      const better = !best || score.some((s, i) => s > best!.score[i] && score.slice(0, i).every((p, j) => p === best!.score[j]));
+      if (better) best = { ticks, score };
+    }
+  }
+  return best?.ticks ?? [];
 }
 
 /** How fast the water is moving now, in metres per hour (signed: positive coming in), from the eased curve either side. */
