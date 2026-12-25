@@ -339,7 +339,7 @@ function CrestTides(props: Shown) {
   const prog = turnProgress(props.data.points, props.now);
   const range = dayRange(turns);
   const signed = (v: number) => `${v >= 0 ? "+" : "−"}${metres(Math.abs(v))}`;
-  const badge = "flex shrink-0 items-center gap-0.5 rounded-full bg-fill-2 px-1.5 py-0.5 text-caption whitespace-nowrap font-semibold";
+  const badge = "flex min-w-0 items-center gap-0.5 rounded-full bg-fill-2 px-1.5 py-0.5 text-caption whitespace-nowrap font-semibold";
   const card = "min-w-0 rounded-[14px] bg-fill-1 px-3 py-2.5";
   const label = "text-caption font-medium whitespace-nowrap text-label-3";
   return (
@@ -446,7 +446,7 @@ function MaterialTides(props: Shown) {
   const prog = turnProgress(props.data.points, props.now);
   const range = dayRange(turns);
   const signed = (v: number) => `${v >= 0 ? "+" : "−"}${metres(Math.abs(v))}`;
-  const badge = "flex shrink-0 items-center gap-0.5 rounded-full bg-secondary-container px-1.5 py-0.5 text-caption whitespace-nowrap font-semibold text-on-secondary-container";
+  const badge = "flex min-w-0 items-center gap-0.5 rounded-full bg-secondary-container px-1.5 py-0.5 text-caption whitespace-nowrap font-semibold text-on-secondary-container";
   const card = "min-w-0 rounded-[24px] bg-fill-1 px-3.5 py-3";
   const label = "text-caption font-medium whitespace-nowrap text-label-3";
   return (
@@ -464,21 +464,19 @@ function MaterialTides(props: Shown) {
             </span>
             <div className="min-w-0 flex-1">
               <ScrollLine text={t("Aktueller Wasserstand")} className={label} />
-              <div className="mt-0.5 flex items-center gap-2">
-                <span className="tabular text-[23px] leading-7 font-medium whitespace-nowrap text-primary">{height !== null ? metres(height) : "–"}</span>
-                {state && (
-                  <span className={`${badge} max-w-[55%]`}>
-                    {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
-                    <ScrollLine text={stateWord(state)} className="text-caption font-semibold" cap={96} />
-                  </span>
-                )}
-              </div>
+              <div className="tabular mt-0.5 text-[23px] leading-7 font-medium whitespace-nowrap text-primary">{height !== null ? metres(height) : "–"}</div>
             </div>
           </div>
-          <div className="tabular mt-1.5 flex items-baseline justify-between text-caption text-label-3">
-            <span>{formatTimeAt(props.now, props.data.offset)}</span>
+          <div className="tabular mt-1.5 flex items-center justify-between gap-2 text-caption text-label-3">
+            <span className="shrink-0">{formatTimeAt(props.now, props.data.offset)}</span>
+            {state && (
+              <span className={`${badge} max-w-[45%]`}>
+                {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
+                <ScrollLine text={stateWord(state)} className="text-caption font-semibold" cap={96} />
+              </span>
+            )}
             {rate !== null && (
-              <span className="font-semibold" style={{ color: rate >= 0 ? "var(--color-primary)" : "var(--color-tertiary)" }}>
+              <span className="shrink-0 font-semibold" style={{ color: rate >= 0 ? "var(--color-primary)" : "var(--color-tertiary)" }}>
                 {rate >= 0 ? "+" : "−"}
                 {metres(Math.abs(rate))}/h
               </span>
