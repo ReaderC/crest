@@ -312,7 +312,7 @@ function ScrollLine({ text, className, color, cap }: { text: string; className?:
   }, []);
   // Measured a touch wide: the canvas font is the medium weight, semibold badges draw a little broader.
   const textWidth = measureText(text, CAPTION_FONT) * 1.05;
-  const own = cap !== undefined ? Math.min(Math.ceil(textWidth), cap) : null;
+  const own = cap !== undefined ? Math.min(Math.ceil(textWidth) + 2, cap) : null;
   return (
     <div
       ref={ref}
@@ -355,7 +355,7 @@ function CrestTides(props: Shown) {
           <div className="mt-0.5 flex items-center gap-2">
             <span className="tabular text-[19px] leading-6 font-semibold whitespace-nowrap text-label">{height !== null ? metres(height) : "–"}</span>
             {state && (
-              <span className={`${badge} max-w-[55%] text-link`}>
+              <span className={`${badge} max-w-[65%] text-link`}>
                 {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
                 <ScrollLine text={stateWord(state)} className="text-caption font-semibold" cap={96} />
               </span>
@@ -413,7 +413,7 @@ function CrestTides(props: Shown) {
                   {high ? <ArrowUp size={10} weight="bold" /> : <ArrowDown size={10} weight="bold" />}
                   {turnShort(e.kind)}
                 </span>
-                <span className={`${badge} max-w-[55%] ${standing === "next" ? "text-link" : "text-label-3"}`}>
+                <span className={`${badge} max-w-[65%] ${standing === "next" ? "text-link" : "text-label-3"}`}>
                   <ScrollLine text={standing === "past" ? t("Vorbei") : standing === "next" ? t("Nächste Gezeit") : waitWord(e, props.now)} className="text-caption font-semibold" cap={96} />
                 </span>
               </div>
@@ -470,7 +470,7 @@ function MaterialTides(props: Shown) {
           <div className="tabular mt-1.5 flex items-center justify-between gap-2 text-caption text-label-3">
             <span className="shrink-0">{formatTimeAt(props.now, props.data.offset)}</span>
             {state && (
-              <span className={`${badge} max-w-[45%]`}>
+              <span className={`${badge} w-max max-w-full`}>
                 {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
                 <ScrollLine text={stateWord(state)} className="text-caption font-semibold" cap={96} />
               </span>
@@ -522,7 +522,7 @@ function MaterialTides(props: Shown) {
                   {high ? <ArrowUp size={10} weight="bold" /> : <ArrowDown size={10} weight="bold" />}
                   {turnShort(e.kind)}
                 </span>
-                <span className={`${badge} max-w-[55%] ${filled ? "bg-fill-2" : ""}`}>
+                <span className={`${badge} max-w-[65%] ${filled ? "bg-fill-2" : ""}`}>
                   <ScrollLine text={standing === "past" ? t("Vorbei") : waitWord(e, props.now)} className="text-caption font-semibold" cap={96} />
                 </span>
               </div>
