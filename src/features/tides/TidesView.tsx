@@ -259,7 +259,8 @@ const metres = (v: number) =>
 const stateWord = (state: ReturnType<typeof tideState>) =>
   state === "rising" ? t("Flut") : state === "falling" ? t("Ebbe") : state === "still" ? t("Stillwasser") : "";
 
-const turnWord = (kind: TideExtreme["kind"]) => (kind === "high" ? t("Hochwasser") : t("Niedrigwasser"));
+/** The one-word turn, where the long word would squeeze its neighbour (range halves, turn cards, the wait label). */
+const turnShort = (kind: TideExtreme["kind"]) => (kind === "high" ? t("Hoch") : t("Tief"));
 
 /** ‹ Heute › through the days the model has heights for (about nine or ten, tide.ts availableDays): arrows, as Screen Time steps. */
 function DaySwitch({ day, days, onDay, now, offset }: { day: number; days: number[]; onDay: (d: number) => void; now: number; offset: number }) {
@@ -337,16 +338,16 @@ function CrestTides(props: Shown) {
       </div>
       <div className="mt-1 grid grid-cols-[1.1fr_1.4fr_1.05fr] gap-1.5">
         <div className={card}>
-          <div className="flex items-center justify-between gap-2">
-            <ScrollLine text={t("Aktueller Wasserstand")} className={label} />
+          <ScrollLine text={t("Aktueller Wasserstand")} className={label} />
+          <div className="mt-0.5 flex items-center gap-2">
+            <span className="tabular text-[19px] leading-6 font-semibold whitespace-nowrap text-label">{height !== null ? metres(height) : "–"}</span>
             {state && (
-              <span className={`${badge} text-link`}>
+              <span className={`${badge} max-w-[55%] text-link`}>
                 {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
-                {stateWord(state)}
+                <ScrollLine text={stateWord(state)} className="text-caption font-semibold" />
               </span>
             )}
           </div>
-          <div className="tabular mt-0.5 text-[19px] leading-6 font-semibold whitespace-nowrap text-label">{height !== null ? metres(height) : "–"}</div>
           <div className="tabular mt-1 flex items-baseline justify-between text-caption text-label-3">
             <span>{formatTimeAt(props.now, props.data.offset)}</span>
             {rate !== null && (
@@ -359,7 +360,7 @@ function CrestTides(props: Shown) {
         </div>
         <div className={card}>
           <div className="flex items-baseline justify-between gap-2">
-            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTimeAt(next.at, props.data.offset) }) : "–"} className={label} />
+            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnShort(next.kind), time: formatTimeAt(next.at, props.data.offset) }) : "–"} className={label} />
             {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
           </div>
           <div className="mt-2.5">
@@ -367,7 +368,7 @@ function CrestTides(props: Shown) {
           </div>
           <div className="tabular mt-2 flex items-baseline justify-between gap-2 text-caption whitespace-nowrap text-label-3">
             <ScrollLine text={next ? t("Ziel {height}", { height: signed(next.height) }) : ""} className="text-caption text-label-3" />
-            <span className="shrink-0">{t("{percent} % geschafft", { percent: prog.percent })}</span>
+            <ScrollLine text={t("{percent} % geschafft", { percent: prog.percent })} className="text-caption text-label-3" />
           </div>
         </div>
         <div className={card}>
@@ -375,8 +376,8 @@ function CrestTides(props: Shown) {
           <div className="tabular mt-0.5 text-[19px] leading-6 font-semibold whitespace-nowrap text-label">{range ? metres(range.range) : "–"}</div>
           {range && (
             <div className="tabular mt-0.5 flex items-baseline gap-2 text-caption whitespace-nowrap">
-              <ScrollLine text={`${t("Hochwasser")} ${signed(range.high.height)}`} className="text-caption" color="var(--color-green)" />
-              <ScrollLine text={`${t("Niedrigwasser")} ${signed(range.low.height)}`} className="text-caption" color="var(--color-orange)" />
+              <ScrollLine text={`${t("Hoch")} ${signed(range.high.height)}`} className="text-caption" color="var(--color-green)" />
+              <ScrollLine text={`${t("Tief")} ${signed(range.low.height)}`} className="text-caption" color="var(--color-orange)" />
             </div>
           )}
         </div>
@@ -397,7 +398,7 @@ function CrestTides(props: Shown) {
               <div className="flex items-center justify-between gap-1">
                 <span className="flex items-center gap-1 text-footnote font-semibold whitespace-nowrap" style={{ color: high ? "var(--color-green)" : "var(--color-orange)" }}>
                   {high ? <ArrowUp size={10} weight="bold" /> : <ArrowDown size={10} weight="bold" />}
-                  {turnWord(e.kind)}
+                  {turnShort(e.kind)}
                 </span>
                 <span className={`${badge} max-w-[55%] ${standing === "next" ? "text-link" : "text-label-3"}`}>
                   <ScrollLine text={standing === "past" ? t("Vorbei") : standing === "next" ? t("Nächste Gezeit") : waitWord(e, props.now)} className="text-caption font-semibold" />
@@ -449,16 +450,16 @@ function MaterialTides(props: Shown) {
               <Drop size={18} weight="regular" className="text-on-secondary-container" />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <ScrollLine text={t("Aktueller Wasserstand")} className={label} />
+              <ScrollLine text={t("Aktueller Wasserstand")} className={label} />
+              <div className="mt-0.5 flex items-center gap-2">
+                <span className="tabular text-[23px] leading-7 font-medium whitespace-nowrap text-primary">{height !== null ? metres(height) : "–"}</span>
                 {state && (
-                  <span className={badge}>
+                  <span className={`${badge} max-w-[55%]`}>
                     {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
-                    {stateWord(state)}
+                    <ScrollLine text={stateWord(state)} className="text-caption font-semibold" />
                   </span>
                 )}
               </div>
-              <div className="tabular mt-0.5 text-[23px] leading-7 font-medium whitespace-nowrap text-primary">{height !== null ? metres(height) : "–"}</div>
             </div>
           </div>
           <div className="tabular mt-1.5 flex items-baseline justify-between text-caption text-label-3">
@@ -473,7 +474,7 @@ function MaterialTides(props: Shown) {
         </div>
         <div className={card}>
           <div className="flex items-baseline justify-between gap-2">
-            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTimeAt(next.at, props.data.offset) }) : "–"} className={label} />
+            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnShort(next.kind), time: formatTimeAt(next.at, props.data.offset) }) : "–"} className={label} />
             {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
           </div>
           <div className="mt-3">
@@ -481,7 +482,7 @@ function MaterialTides(props: Shown) {
           </div>
           <div className="tabular mt-2 flex items-baseline justify-between gap-2 text-caption whitespace-nowrap text-label-3">
             <ScrollLine text={next ? t("Ziel {height}", { height: signed(next.height) }) : ""} className="text-caption text-label-3" />
-            <span className="shrink-0">{t("{percent} % geschafft", { percent: prog.percent })}</span>
+            <ScrollLine text={t("{percent} % geschafft", { percent: prog.percent })} className="text-caption text-label-3" />
           </div>
         </div>
         <div className={card}>
@@ -489,8 +490,8 @@ function MaterialTides(props: Shown) {
           <div className="tabular mt-0.5 text-[23px] leading-7 font-medium whitespace-nowrap text-primary">{range ? metres(range.range) : "–"}</div>
           {range && (
             <div className="tabular mt-1.5 flex items-baseline gap-3 text-caption">
-              <ScrollLine text={`${t("Hochwasser")} ${signed(range.high.height)}`} className="text-caption" color="var(--color-primary)" />
-              <ScrollLine text={`${t("Niedrigwasser")} ${signed(range.low.height)}`} className="text-caption" color="var(--color-tertiary)" />
+              <ScrollLine text={`${t("Hoch")} ${signed(range.high.height)}`} className="text-caption" color="var(--color-primary)" />
+              <ScrollLine text={`${t("Tief")} ${signed(range.low.height)}`} className="text-caption" color="var(--color-tertiary)" />
             </div>
           )}
         </div>
@@ -508,7 +509,7 @@ function MaterialTides(props: Shown) {
               <div className="flex items-center justify-between gap-1">
                 <span className="flex items-center gap-1 text-footnote font-semibold whitespace-nowrap" style={{ color: high ? "var(--color-primary)" : "var(--color-tertiary)" }}>
                   {high ? <ArrowUp size={10} weight="bold" /> : <ArrowDown size={10} weight="bold" />}
-                  {turnWord(e.kind)}
+                  {turnShort(e.kind)}
                 </span>
                 <span className={`${badge} max-w-[55%] ${filled ? "bg-fill-2" : ""}`}>
                   <ScrollLine text={standing === "past" ? t("Vorbei") : waitWord(e, props.now)} className="text-caption font-semibold" />
