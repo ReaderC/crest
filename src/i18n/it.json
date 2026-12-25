@@ -2536,5 +2536,6 @@
  "Für welchen Ort sollen die Gezeiten angezeigt werden?": "Per quale luogo mostrare le maree?",
  "Gezeiten gerade nicht erreichbar": "Maree non raggiungibili ora",
  "Kein Meer an diesem Ort": "Nessun mare in questo luogo",
- "Für {name} gibt das Modell keine Gezeiten her.": "Il modello non ha maree per {name}."
+ "Für {name} gibt das Modell keine Gezeiten her.": "Il modello non ha maree per {name}.",
+ "Daten von Open-Meteo.com": "Dati di Open-Meteo.com"
 }

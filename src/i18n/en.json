@@ -2536,5 +2536,6 @@
  "Für welchen Ort sollen die Gezeiten angezeigt werden?": "Which place should the tides be shown for?",
  "Gezeiten gerade nicht erreichbar": "Tides unreachable right now",
  "Kein Meer an diesem Ort": "No sea at this place",
- "Für {name} gibt das Modell keine Gezeiten her.": "The model has no tides for {name}."
+ "Für {name} gibt das Modell keine Gezeiten her.": "The model has no tides for {name}.",
+ "Daten von Open-Meteo.com": "Data by Open-Meteo.com"
 }

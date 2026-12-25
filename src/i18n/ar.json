@@ -2536,5 +2536,6 @@
  "Für welchen Ort sollen die Gezeiten angezeigt werden?": "لأي مكان تُعرض حالة المد والجزر؟",
  "Gezeiten gerade nicht erreichbar": "تعذر الوصول إلى بيانات المد والجزر الآن",
  "Kein Meer an diesem Ort": "لا بحر في هذا المكان",
- "Für {name} gibt das Modell keine Gezeiten her.": "لا توجد بيانات مد وجزر في النموذج لـ {name}."
+ "Für {name} gibt das Modell keine Gezeiten her.": "لا توجد بيانات مد وجزر في النموذج لـ {name}.",
+ "Daten von Open-Meteo.com": "البيانات من Open-Meteo.com"
 }

@@ -2536,5 +2536,6 @@
  "Für welchen Ort sollen die Gezeiten angezeigt werden?": "Для якого місця показувати припливи?",
  "Gezeiten gerade nicht erreichbar": "Припливи зараз недоступні",
  "Kein Meer an diesem Ort": "Тут немає моря",
- "Für {name} gibt das Modell keine Gezeiten her.": "У моделі немає припливів для {name}."
+ "Für {name} gibt das Modell keine Gezeiten her.": "У моделі немає припливів для {name}.",
+ "Daten von Open-Meteo.com": "Дані: Open-Meteo.com"
 }

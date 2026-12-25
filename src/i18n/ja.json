@@ -2536,5 +2536,6 @@
  "Für welchen Ort sollen die Gezeiten angezeigt werden?": "どの場所の潮汐を表示しますか？",
  "Gezeiten gerade nicht erreichbar": "潮汐データに接続できません",
  "Kein Meer an diesem Ort": "この場所に海はありません",
- "Für {name} gibt das Modell keine Gezeiten her.": "モデルに {name} の潮汐データはありません。"
+ "Für {name} gibt das Modell keine Gezeiten her.": "モデルに {name} の潮汐データはありません。",
+ "Daten von Open-Meteo.com": "データ提供: Open-Meteo.com"
 }

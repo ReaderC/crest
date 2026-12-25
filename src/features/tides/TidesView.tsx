@@ -10,6 +10,7 @@ import { locale, t } from "../../i18n";
 import { useTides, type TideData } from "./store";
 import { addTidePlace, mainTidePlace, placeKey, removeTidePlace, MAX_TIDE_PLACES, type TidePlace } from "./places";
 import { searchPlaces, type Place } from "../weather/store";
+import { openMeetingLink } from "../../platform/services";
 import { availableDays, dayPoints, extremes, heightAt, nextExtreme, scaleTicks, tideState, untilParts, type TideExtreme, type TidePoint } from "./tide";
 
 /*
@@ -84,7 +85,7 @@ export function TidesView() {
   const days = availableDays(data.points, data.offset, now);
   const shown = days.includes(day) ? day : (days[0] ?? 0);
   return (
-    <motion.div className="flex h-full flex-col px-4 pt-1 pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: content.enter }}>
+    <motion.div className="relative flex h-full flex-col px-4 pt-1 pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: content.enter }}>
       {chips}
       <div className="flex min-h-0 flex-1 flex-col">
         {material ? (
@@ -93,6 +94,13 @@ export function TidesView() {
           <CrestTides data={data} name={place.name} day={shown} days={days} onDay={setDay} now={now} />
         )}
       </div>
+      {/* Open-Meteo's data is CC BY 4.0: credited where it shows, in the bottom padding so neither layout grows (the rain map's © line). */}
+      <button
+        onClick={() => void openMeetingLink("https://open-meteo.com/")}
+        className="absolute end-4 bottom-0 text-[9px] leading-[13px] text-label-3 hover:text-label-2"
+      >
+        {t("Daten von Open-Meteo.com")}
+      </button>
     </motion.div>
   );
 }

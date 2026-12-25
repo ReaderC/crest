@@ -2536,5 +2536,6 @@
  "Für welchen Ort sollen die Gezeiten angezeigt werden?": "要顯示哪個地點的潮汐？",
  "Gezeiten gerade nicht erreichbar": "暫時取得不到潮汐資料",
  "Kein Meer an diesem Ort": "此地沒有海",
- "Für {name} gibt das Modell keine Gezeiten her.": "模型沒有 {name} 的潮汐資料。"
+ "Für {name} gibt das Modell keine Gezeiten her.": "模型沒有 {name} 的潮汐資料。",
+ "Daten von Open-Meteo.com": "資料來自 Open-Meteo.com"
 }

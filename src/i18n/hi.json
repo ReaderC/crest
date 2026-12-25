@@ -2536,5 +2536,6 @@
  "Für welchen Ort sollen die Gezeiten angezeigt werden?": "ज्वार-भाटा किस स्थान के लिए दिखाया जाए?",
  "Gezeiten gerade nicht erreichbar": "ज्वार-भाटा अभी उपलब्ध नहीं",
  "Kein Meer an diesem Ort": "इस स्थान पर समुद्र नहीं है",
- "Für {name} gibt das Modell keine Gezeiten her.": "मॉडल में {name} के लिए ज्वार-भाटा नहीं है।"
+ "Für {name} gibt das Modell keine Gezeiten her.": "मॉडल में {name} के लिए ज्वार-भाटा नहीं है।",
+ "Daten von Open-Meteo.com": "डेटा Open-Meteo.com से"
 }

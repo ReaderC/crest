@@ -2536,5 +2536,6 @@
  "Für welchen Ort sollen die Gezeiten angezeigt werden?": "Pour quel lieu afficher les marées ?",
  "Gezeiten gerade nicht erreichbar": "Marées injoignables pour le moment",
  "Kein Meer an diesem Ort": "Pas de mer à cet endroit",
- "Für {name} gibt das Modell keine Gezeiten her.": "Le modèle n'a pas de marées pour {name}."
+ "Für {name} gibt das Modell keine Gezeiten her.": "Le modèle n'a pas de marées pour {name}.",
+ "Daten von Open-Meteo.com": "Données : Open-Meteo.com"
 }
