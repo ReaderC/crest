@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { percentOf, shareOf } from "./progress.ts";
+import { PROGRESS_DOTS, percentOf, progressLit, shareOf } from "./progress.ts";
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 
@@ -32,4 +32,12 @@ test("the percent is rounded down, also where the float lands just under a whole
   // 0.29 * 100 is 28.999999999999996 in floating point: the day at 06:57:36 is 29%.
   assert.equal(percentOf(shareOf(at(2026, 3, 30, 6, 57) + 36_000, "day")), 29);
   assert.equal(percentOf(0.29), 29);
+});
+
+test("progressLit lights ten dots from the displayed percentage like batteryLit", () => {
+  assert.equal(PROGRESS_DOTS, 10);
+  assert.deepEqual(
+    [-0.1, 0, 0.009, 0.01, 0.1, 0.11, 0.5, 0.55, 0.99, 1, 1.5, Number.NaN].map((s) => progressLit(s)),
+    [0, 0, 0, 1, 1, 2, 5, 6, 10, 10, 10, 0],
+  );
 });

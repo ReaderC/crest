@@ -209,6 +209,10 @@ test("the crypto widget shows a coin, a stock by its Yahoo Finance symbol or the
   assert.equal(normalizeTaskbar({}).marketRange, "1d");
   assert.equal(normalizeTaskbar({ marketRange: "1y" }).marketRange, "1y");
   assert.equal(normalizeTaskbar({ marketRange: "5y" }).marketRange, "1d");
+  // Time progress style: bar by default, dots when picked, anything else falls back to bar.
+  assert.equal(normalizeTaskbar({}).progressStyle, "bar");
+  assert.equal(normalizeTaskbar({ progressStyle: "dots" }).progressStyle, "dots");
+  assert.equal(normalizeTaskbar({ progressStyle: "ring" }).progressStyle, "bar");
 });
 
 test("the second group's versions are kept as saved, anything else dropped", () => {

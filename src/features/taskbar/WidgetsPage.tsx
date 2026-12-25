@@ -17,7 +17,7 @@ import { liveSupport } from "../../notch/glass/live";
 import { darkInk, useClosedInk } from "../themes/store";
 import { barLook } from "./look";
 import { RANGE_LABEL } from "./markets";
-import { CRYPTO_COINS, MARKET_RANGES, SYS_IDS, variantOf, type SysId, type Zone } from "./model";
+import { CRYPTO_COINS, MARKET_RANGES, PROGRESS_STYLES, SYS_IDS, variantOf, type ProgressStyle, type SysId, type Zone } from "./model";
 import { SearchBoxFace, SYS_INFO } from "./window/SysItems";
 import { SAMPLE_AT, SAMPLE_TIMER, sampleFeed } from "./sampleFeed";
 import { statusPill } from "./statusModel";
@@ -340,6 +340,13 @@ function Versions({ id, s, zones }: { id: PartId; s: Settings; zones: readonly s
         <KeyGuide service={id === "revenue" ? "stripe" : "cloudflare"} />
       </>
     );
+  if (id === "progress")
+    return (
+      <>
+        {radios}
+        <ProgressOptions s={s} />
+      </>
+    );
   return id === "crypto" ? (
     <>
       {radios}
@@ -407,6 +414,24 @@ function KeyGuide({ service }: { service: keyof typeof KEY_GUIDES }) {
   );
 }
 
+const PROGRESS_STYLE_LABEL: Record<ProgressStyle, string> = { bar: "Linie", dots: "Punkte" };
+
+/** Under the Time progress widget's versions: solid bar or ten dots for the active span. */
+function ProgressOptions({ s }: { s: Settings }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-3 pb-3">
+      <Segmented
+        id="progress-style"
+        label={t("Stil")}
+        size="sm"
+        value={s.taskbar.progressStyle}
+        onChange={(progressStyle) => setTaskbar({ progressStyle })}
+        options={PROGRESS_STYLES.map((style) => ({ value: style, label: t(PROGRESS_STYLE_LABEL[style]) }))}
+      />
+    </div>
+  );
+}
+
 /**
  * Under the crypto widget's versions: the coin of the Coin version or the stock of the Stock version (both also in its row in Items),
  * and the range every version's line and change span.
@@ -458,6 +483,7 @@ function Preview({ id, choice, s, zones, idle }: { id: PartId; choice: WidgetCho
     timerRunning: true,
     timerDuration: SAMPLE_TIMER.duration,
     variants: choice.variant ? { [id]: choice.variant } : {},
+    progressStyle: taskbar.progressStyle,
     zones,
     at: SAMPLE_AT,
     sample: true,

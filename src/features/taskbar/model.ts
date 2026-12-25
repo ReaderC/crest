@@ -136,6 +136,8 @@ export interface TaskbarSettings {
   stock: string;
   /** What its line and its change span, in every version. */
   marketRange: MarketRange;
+  /** How the Time progress widget draws its progress: a solid bar or ten dots. */
+  progressStyle: ProgressStyle;
   /** The apps the Unread widget counts, lower-case AppUserModelIDs in the order picked, three at most (unread.ts). */
   unread: string[];
   /** Folders of pinned apps; the apps stay in `pinned` (folderModel.ts). */
@@ -157,6 +159,10 @@ export function stockSymbol(v: unknown): string | null {
 /** What the crypto widget's line and change span: today (a coin's last 24 hours, a stock's last session), a week, a month or a year. */
 export type MarketRange = "1d" | "1w" | "1m" | "1y";
 export const MARKET_RANGES: readonly MarketRange[] = ["1d", "1w", "1m", "1y"];
+
+/** How the Time progress widget draws its fill: a solid line or ten dots. */
+export type ProgressStyle = "bar" | "dots";
+export const PROGRESS_STYLES: readonly ProgressStyle[] = ["bar", "dots"];
 
 /** The coins the crypto widget offers, Bitcoin first. */
 export const CRYPTO_COINS = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "LTC"] as const;
@@ -214,6 +220,7 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   coin: "BTC",
   stock: "AAPL",
   marketRange: "1d",
+  progressStyle: "bar",
   unread: [WHATSAPP],
   folders: [],
 };
@@ -382,6 +389,7 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     coin: CRYPTO_COINS.includes(s.coin as CryptoCoin) ? (s.coin as CryptoCoin) : d.coin,
     stock: stockSymbol(s.stock) ?? d.stock,
     marketRange: MARKET_RANGES.includes(s.marketRange as MarketRange) ? (s.marketRange as MarketRange) : d.marketRange,
+    progressStyle: s.progressStyle === "dots" ? "dots" : "bar",
     unread: normalizeUnread(s.unread, d.unread),
     folders: normalizeFolders(s.folders, pinned),
   };

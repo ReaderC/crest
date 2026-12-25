@@ -19,3 +19,13 @@ export function shareOf(ms: number, span: Span): number {
 
 /** The percent rounded down; the nudge keeps a share like 0.29, which floats as 28.999..., on its own figure. */
 export const percentOf = (share: number): number => Math.floor(share * 100 + 1e-9);
+
+/** Number of dots drawn in the Time progress widget's Dots style, matching the Battery widget's ten dots. */
+export const PROGRESS_DOTS = 10;
+
+/** How many of `count` dots are lit for `share`, using the displayed percentage so the dots agree with the figure (same rounding as batteryLit). */
+export function progressLit(share: number, count = PROGRESS_DOTS): number {
+  const clamped = Number.isFinite(share) ? Math.min(1, Math.max(0, share)) : 0;
+  const percent = percentOf(clamped);
+  return Math.min(count, Math.max(0, Math.ceil((percent * count) / 100)));
+}
