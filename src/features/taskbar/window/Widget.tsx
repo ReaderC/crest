@@ -192,7 +192,7 @@ function part(id: PartId, ctx: WidgetContext): Body | null {
     case "tides": {
       if (!f.tides) return null;
       const caption = tidesCaption(f.tides);
-      return { node: <TidesPart state={f.tides} caption={caption} />, width: tidesWidth(caption) };
+      return { node: <TidesPart caption={caption} />, width: tidesWidth(caption) };
     }
     case "processes":
     case "battery":

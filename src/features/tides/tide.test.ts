@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { availableDays, dayPoints, scaleTicks, extremes, heightAt, nextExtreme, tideState, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide.ts";
+import { availableDays, dayPoints, dayRange, extremes, heightAt, nextExtreme, rateAt, readoutTop, scaleTicks, tideState, turnProgress, turnStanding, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide.ts";
 
 const H = 3_600_000;
 const T0 = Date.UTC(2026, 11, 25);
@@ -114,8 +114,7 @@ test("dots clamp to the drawn day's edges, outside turns dotted against the edge
   assert.deepEqual(turnsInWindow([{ kind: "high", at: T0, height: 1 }, { kind: "low", at: T0 + 23 * H, height: 0 }], T0, T0 + 23 * H).map((e) => e.at), [T0, T0 + 23 * H]);
 });
 
-test("rate, progress, range and standing for the stat cards", async () => {
-  const { rateAt, turnProgress, dayRange, turnStanding } = await import("./tide.ts");
+test("rate, progress, range and standing for the stat cards", () => {
   // Mid-rise of the cosine (low at 6.2 h, high at 12.4 h): moving up, near the fastest.
   const mid = T0 + 9.3 * H;
   const rate = rateAt(semi, mid);
@@ -134,8 +133,7 @@ test("rate, progress, range and standing for the stat cards", async () => {
   assert.equal(turnStanding(turns[2], turns[0].at, turns[1].at), "later");
 });
 
-test("the readout sits on the far side of the curve, clear of height labels", async () => {
-  const { readoutTop } = await import("./tide.ts");
+test("the readout sits on the far side of the curve, clear of height labels", () => {
   const h = 132, labelH = 22;
   // High water (curve near the top): the readout goes below the curve, not pinned over it.
   const high = readoutTop(0.5, 14, [16, 14, 14, 16, 20], h, []);

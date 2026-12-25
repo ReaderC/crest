@@ -212,7 +212,6 @@ function ScriptSource() {
   return null;
 }
 
-
 function TidesSource() {
   useSlice("tides", useTideNow(true));
   return null;

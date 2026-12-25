@@ -30,7 +30,7 @@ export function useTideNow(on: boolean): TidesPartState | null {
   return state && next ? { state, next, offset: data.offset, ...(s.tides.places.length > 1 && place ? { name: place.name } : {}) } : null;
 }
 
-/** "Flut · Hochwasser 14:32", with the place first while several are tracked. */
+/** "↓ Tief 14:32", with the place first while several are tracked. */
 export function tidesCaption(state: TidesPartState): string {
   // Short enough for the capsule in every language: an arrow for the water's direction, the turn in one word,
   // its time on the place's clock. The long form truncated the time away in English ("Low ti…").
@@ -45,7 +45,7 @@ const ICON = 14, GAP = 4, MAX = 190;
 export const tidesWidth = (caption: string) => ICON + GAP + Math.min(MAX, measureText(caption));
 
 /** The tide in the closed row; a click opens the Tides tool (parts.ts partTool). */
-export function TidesPart({ caption }: { state?: TidesPartState; caption: string }) {
+export function TidesPart({ caption }: { caption: string }) {
   const color = useHue("blue");
   return (
     <span className="flex items-center whitespace-nowrap text-footnote font-medium text-label" style={{ gap: GAP, width: tidesWidth(caption) }} title={caption}>

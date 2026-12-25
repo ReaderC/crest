@@ -169,7 +169,7 @@ export function naturalWidth(items: RowItem[]): number {
  * as they only keep the notch company. The second group's come
  * after the larger parts already here.
  */
-const DROP_ORDER = ["eyes", "equalizer", "cover", "clock", "github", "leetcode", "weather", "downloads", "calendar", "script", "timeline", "screentime", "bluetooth", "temps"];
+const DROP_ORDER = ["eyes", "equalizer", "cover", "clock", "github", "leetcode", "weather", "tides", "downloads", "calendar", "script", "timeline", "screentime", "bluetooth", "temps"];
 
 /** Drops what does not fit (in DROP_ORDER), gives the carousels what the title and gaps leave, then spreads it all. */
 export function planRow(items: RowItem[], contentWidth: number, dpi: number): RowPlan {

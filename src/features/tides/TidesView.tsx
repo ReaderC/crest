@@ -20,15 +20,11 @@ import { useStill } from "../../design/still";
 import { availableDays, dayPoints, dayRange, extremes, heightAt, nextExtreme, rateAt, readoutTop, scaleTicks, tideState, turnProgress, turnStanding, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide";
 
 /*
- * The tide at a tracked place (places.ts; none tracked, the weather's place): the day's curve with its high and low waters, the height now and the next turn.
- *
- *   Qingdao · Flut        ‹ Heute ›
- *   1,24 m · Hochwasser 14:32 (in 2 h 14 min)
- *   ╭─╮    ╭─╮   ← the day, now marked
- *   Hochwasser 02:10 · 1,31 m   Niedrigwasser 08:24 · −0,42 m …
- *
- * Both designs draw the same stat cards, curve and turn cards; Material rounder, like its weather. The curve itself is
- * drawn the way the Depot's chart is (trading/Chart.tsx): a line over a soft area, in the theme's blue either way.
+ * The tide at a tracked place (places.ts; none tracked, the weather's place): place chips and the day switch on top,
+ * three stat cards (the height now with its rate, the wait for the next turn, the day's range), the day's curve with
+ * its high and low waters, and a card per turn. Both designs draw the same pieces; Material rounder, like its weather.
+ * The curve itself is drawn the way the Depot's chart is (trading/Chart.tsx): a line over a soft area, in the theme's
+ * blue either way.
  */
 export function TidesView() {
   const s = settings.use();
@@ -60,7 +56,7 @@ export function TidesView() {
       places={places}
       weather={s.weather}
       current={place ? placeKey(place) : null}
-      onPick={setPicked}
+      onPick={(key) => { setPicked(key); setDay(0); }}
       onRemove={(key) => updateSettings((cur) => ({ tides: { places: removeTidePlace(cur.tides.places, key) } }))}
       onAdd={() => setSearching(true)}
     />
@@ -72,6 +68,7 @@ export function TidesView() {
           onPick={(p) => {
             updateSettings((cur) => ({ tides: { places: addTidePlace(cur.tides.places, p) } }));
             setPicked(placeKey(p));
+            setDay(0);
             setSearching(false);
           }}
           onDone={() => setSearching(false)}
@@ -114,9 +111,9 @@ export function TidesView() {
     <motion.div ref={rootRef} className="relative flex h-full flex-col px-4 pt-1 pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: content.enter }}>
       <div className="flex min-h-0 flex-1 flex-col">
         {material ? (
-          <MaterialTides data={data} name={place.name} day={shown} days={days} onDay={setDay} now={now} chips={chips} credit={credit} />
+          <MaterialTides data={data} day={shown} days={days} onDay={setDay} now={now} chips={chips} credit={credit} />
         ) : (
-          <CrestTides data={data} name={place.name} day={shown} days={days} onDay={setDay} now={now} chips={chips} credit={credit} />
+          <CrestTides data={data} day={shown} days={days} onDay={setDay} now={now} chips={chips} credit={credit} />
         )}
       </div>
     </motion.div>
@@ -140,7 +137,7 @@ function PlaceChips(props: {
       active ? "bg-secondary-container text-on-secondary-container" : "bg-fill-1 text-label-2 hover:text-label"
     }`;
   return (
-    <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-1.5">
+    <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto pb-1.5 [scrollbar-width:none]">
       {props.places.length === 0 && props.weather && (
         <span className={chip(true)}>
           <MapPin size={11} weight="fill" />
@@ -175,6 +172,7 @@ function TidePlaceSearch({ onPick, onDone }: { onPick: (p: TidePlace) => void; o
   useEffect(() => {
     const q = query.trim();
     setNote(null);
+    setResults([]);
     if (q.length < 2) {
       setResults([]);
       return;
@@ -232,7 +230,6 @@ interface Shown {
   chips: React.ReactNode;
   credit: React.ReactNode;
   data: TideData;
-  name: string;
   day: number;
   days: number[];
   onDay: (d: number) => void;
@@ -252,8 +249,13 @@ function read({ data, day, now }: Shown) {
   };
 }
 
-const metres = (v: number) =>
-  `${new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)} m`;
+let metresFmt: { locale: string; fmt: Intl.NumberFormat } | null = null;
+const metres = (v: number) => {
+  const loc = locale();
+  if (metresFmt?.locale !== loc)
+    metresFmt = { locale: loc, fmt: new Intl.NumberFormat(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) };
+  return `${metresFmt.fmt.format(v)} m`;
+};
 
 const stateWord = (state: ReturnType<typeof tideState>) =>
   state === "rising" ? t("Flut") : state === "falling" ? t("Ebbe") : state === "still" ? t("Stillwasser") : "";
@@ -291,7 +293,7 @@ function DaySwitch({ day, days, onDay, now, offset }: { day: number; days: numbe
  * One line of card text that never wraps or truncates: wider than its room it scrolls (the row's Marquee, endless,
  * pausing under the pointer and when motion stands still), so a long language's label stays whole at any panel width.
  */
-function ScrollLine({ text, className, font = CAPTION_FONT, h = 14, color }: { text: string; className?: string; font?: string; h?: number; color?: string }) {
+function ScrollLine({ text, className, color }: { text: string; className?: string; color?: string }) {
   fontEpoch.use();
   const still = useStill();
   const ref = useRef<HTMLDivElement>(null);
@@ -306,9 +308,9 @@ function ScrollLine({ text, className, font = CAPTION_FONT, h = 14, color }: { t
     return () => ro.disconnect();
   }, []);
   // Measured a touch wide: the canvas font is the medium weight, semibold badges draw a little broader.
-  const textWidth = measureText(text, font) * 1.05;
+  const textWidth = measureText(text, CAPTION_FONT) * 1.05;
   return (
-    <div ref={ref} className="min-w-0 flex-1 overflow-clip" style={{ height: h, color }} onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
+    <div ref={ref} className="min-w-0 flex-1 overflow-clip" style={{ height: 14, color }} onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
       {room > 0 && <Marquee key={text} text={text} textWidth={textWidth} width={Math.min(room, Math.ceil(textWidth))} paused={hovered || still} endless className={className} />}
     </div>
   );
@@ -352,7 +354,7 @@ function CrestTides(props: Shown) {
             {rate !== null && (
               <span className="font-semibold" style={{ color: rate >= 0 ? "var(--color-green)" : "var(--color-orange)" }}>
                 {rate >= 0 ? "+" : "−"}
-                {Math.abs(rate).toFixed(2)} m/h
+                {metres(Math.abs(rate))}/h
               </span>
             )}
           </div>
@@ -382,7 +384,7 @@ function CrestTides(props: Shown) {
         </div>
       </div>
       <div className="mt-1.5 rounded-[14px] bg-fill-1 px-3 pt-1.5 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} h={148} detailed />
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} h={148} />
       </div>
       <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
         {turns.map((e) => {
@@ -466,7 +468,7 @@ function MaterialTides(props: Shown) {
             {rate !== null && (
               <span className="font-semibold" style={{ color: rate >= 0 ? "var(--color-primary)" : "var(--color-tertiary)" }}>
                 {rate >= 0 ? "+" : "−"}
-                {Math.abs(rate).toFixed(2)} m/h
+                {metres(Math.abs(rate))}/h
               </span>
             )}
           </div>
@@ -496,7 +498,7 @@ function MaterialTides(props: Shown) {
         </div>
       </div>
       <div className="mt-1.5 rounded-[28px] bg-fill-1 px-3.5 pt-2 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} h={148} detailed />
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} h={148} />
       </div>
       <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
         {turns.map((e) => {
@@ -531,7 +533,7 @@ function MaterialTides(props: Shown) {
  * moves, with the turning points dotted, the present ruled, round heights ruled across with their labels in a gutter, and
  * under the pointer a rule with the time and height there (the Depot chart's readout). Colour is the theme's blue in both styles.
  */
-function TideCurve({ points, turns, now, offset = 0, h, detailed = false }: { points: TidePoint[]; turns: TideExtreme[]; now: number | null; offset?: number; h: number; detailed?: boolean }) {
+function TideCurve({ points, turns, now, offset, h }: { points: TidePoint[]; turns: TideExtreme[]; now: number | null; offset: number; h: number }) {
   const fill = useId();
   const [hover, setHover] = useState<number | null>(null);
   const readoutBelow = useRef<boolean | null>(null);
@@ -544,7 +546,7 @@ function TideCurve({ points, turns, now, offset = 0, h, detailed = false }: { po
     const t0 = points[0].at, t1 = points[points.length - 1].at;
     const x = (at: number) => ((at - t0) / (t1 - t0)) * w;
     // Room above and below the extremes for their height labels, so they sit clear of the curve.
-    const padT = detailed ? 20 : 10, padB = detailed ? 24 : 14;
+    const padT = 20, padB = 24;
     const y = (v: number) => padT + (1 - (v - lo) / span) * (h - padT - padB);
     const pts = points.map((p) => [x(p.at), y(p.height)] as const);
     // Catmull-Rom through the hours, as cubic segments: the tide has no corners.
@@ -560,9 +562,9 @@ function TideCurve({ points, turns, now, offset = 0, h, detailed = false }: { po
       return d;
     };
     const line = path(pts);
-    // The detailed curve is solid to now and dashed after it, split at the interpolated present point.
+    // The curve is solid to now and dashed after it, split at the interpolated present point.
     let past = line, future = "";
-    if (detailed && now !== null && now > t0 && now < t1) {
+    if (now !== null && now > t0 && now < t1) {
       const nowH = heightAt(points, now);
       if (nowH !== null) {
         const cut = [x(now), y(nowH)] as const;
@@ -571,16 +573,17 @@ function TideCurve({ points, turns, now, offset = 0, h, detailed = false }: { po
       }
     }
     return { line, past, future, area: `${line} L${w},${h} L0,${h} Z`, x, y, t0, t1, ticks: scaleTicks(lo, hi, h - padT - padB) };
-  }, [points, turns, h, detailed, now]);
+  }, [points, turns, h, now]);
   if (!shape) return <div style={{ height: h }} />;
   const color = "var(--hue-blue)";
   const nowH = now !== null ? heightAt(points, now) : null;
   const hoverH = hover !== null ? heightAt(points, hover) : null;
-  const tickLabel = (v: number) => `${detailed && v > 0 ? "+" : ""}${new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(v)}`;
+  const tickLabel = (v: number) => `${v > 0 ? "+" : ""}${new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(v)}`;
   // The turning points' height labels, where the readout must not land (readoutTop in tide.ts).
   const turnLabelTop = (e: TideExtreme) => (e.kind === "high" ? Math.max(0, shape.y(e.height) - 19) : Math.min(h - 14, shape.y(e.height) + 7));
   // The readout (hover, and now when not hovering) sits on the far side of the curve from the water's half, clear of
   // the curve across its width and of the height labels, instead of pinned to the top over a high tide.
+  const dots = turnsInWindow(turns, shape.t0, shape.t1);
   const readout = (at: number, height: number) => {
     const share = shape.x(at) / w;
     const curveYs = [-0.09, -0.045, 0, 0.045, 0.09].map((d) => {
@@ -588,9 +591,7 @@ function TideCurve({ points, turns, now, offset = 0, h, detailed = false }: { po
       const v = heightAt(points, t);
       return v === null ? shape.y(height) : shape.y(v);
     });
-    const obstacles = detailed
-      ? turnsInWindow(turns, shape.t0, shape.t1).map((e) => ({ x: Math.min(0.96, Math.max(0.04, shape.x(e.at) / w)), top: turnLabelTop(e) }))
-      : [];
+    const obstacles = dots.map((e) => ({ x: Math.min(0.96, Math.max(0.04, shape.x(e.at) / w)), top: turnLabelTop(e) }));
     return {
       left: `${Math.min(92, Math.max(8, share * 100))}%`,
       top: (() => {
@@ -633,7 +634,7 @@ function TideCurve({ points, turns, now, offset = 0, h, detailed = false }: { po
             <path d={shape.future} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
           )}
           {/* Dots for every listed turn; one just outside the drawn hours clamps to the edge (tide.ts). */}
-          {turnsInWindow(turns, shape.t0, shape.t1).map((e) => (
+          {dots.map((e) => (
             <circle key={e.at} cx={shape.x(e.at)} cy={shape.y(e.height)} r={3.5} fill={color} stroke="var(--color-label)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
           ))}
           {now !== null && nowH !== null && now >= shape.t0 && now <= shape.t1 && (
@@ -649,8 +650,7 @@ function TideCurve({ points, turns, now, offset = 0, h, detailed = false }: { po
             </>
           )}
         </svg>
-        {detailed &&
-        turnsInWindow(turns, shape.t0, shape.t1).map((e) => (
+        {dots.map((e) => (
           <span
             key={e.at}
             className="tabular pointer-events-none absolute -translate-x-1/2 text-caption font-medium whitespace-nowrap text-label-2"
@@ -663,7 +663,7 @@ function TideCurve({ points, turns, now, offset = 0, h, detailed = false }: { po
             {metres(Math.abs(e.height))}
           </span>
         ))}
-      {detailed && hover === null && now !== null && nowH !== null && now >= shape.t0 && now <= shape.t1 && (
+      {hover === null && now !== null && nowH !== null && now >= shape.t0 && now <= shape.t1 && (
         <span
           className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-300 ease-out"
           style={readout(now, nowH)}
@@ -682,7 +682,7 @@ function TideCurve({ points, turns, now, offset = 0, h, detailed = false }: { po
       </div>
       <div className="tabular flex justify-between text-caption text-label-3">
         {[0, 6, 12, 18, 24].map((hour) => (
-          <span key={hour}>{detailed ? `${String(hour % 24).padStart(2, "0")}:00` : String(hour % 24).padStart(2, "0")}</span>
+          <span key={hour}>{`${String(hour % 24).padStart(2, "0")}:00`}</span>
         ))}
       </div>
     </div>
