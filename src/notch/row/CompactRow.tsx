@@ -150,7 +150,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     else if (id === "weather" && weather) fixed(id, weatherWidth(), () => <WeatherPart now={weather} />);
     else if (id === "tides" && tide) {
       const caption = tidesCaption(tide);
-      fixed(id, tidesWidth(caption), () => <TidesPart state={tide} caption={caption} />);
+      fixed(id, tidesWidth(caption), () => <TidesPart caption={caption} />);
     }
     else if (id === "calendar" && next) fixed(id, nextEventWidth(next.text), () => <NextEventPart text={next.text} color={next.color} />);
     else if (id === "script" && scripted.length) fixed(id, scriptPartsWidth(scripted), () => <ScriptParts parts={scripted} />);

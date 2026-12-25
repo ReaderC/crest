@@ -28,20 +28,15 @@ export function extremes(points: readonly TidePoint[]): TideExtreme[] {
     if (!high && !low) continue;
     // The vertex of the parabola through the three points, in hours from b; kept inside the hour either side.
     const bend = a.height - 2 * b.height + c.height;
-    const shift = bend === 0 ? 0 : Math.max(-1, Math.min(1, (a.height - c.height) / (2 * bend)));
+    const shift = Math.max(-1, Math.min(1, (a.height - c.height) / (2 * bend)));
     const step = (c.at - a.at) / 2;
     out.push({
       kind: high ? "high" : "low",
       at: Math.round(b.at + shift * step),
-      height: b.height - ((a.height - c.height) ** 2) / (8 * bend || 1),
+      height: b.height - ((a.height - c.height) ** 2) / (8 * bend),
     });
   }
-  // Two neighbours of one flat top can both pass the test; the higher (or lower) of a same-kind pair is the one turning point.
-  return out.filter((e, i) => {
-    const next = out[i + 1];
-    if (!next || next.kind !== e.kind) return true;
-    return e.kind === "high" ? e.height >= next.height : e.height <= next.height;
-  });
+  return out;
 }
 
 /**
@@ -104,11 +99,11 @@ export function untilParts(now: number, at: number): { hours: number; minutes: n
 /**
  * The day offsets (0 = today at the place) the points cover well enough to draw: the marine model answers sixteen days of
  * times but heights only for about the first nine or ten, the rest null and already filtered out (store.ts), so the days on
- * offer are read off the data, not promised. A stub of a day (under twenty hours, where the heights run out mid-day) is not offered: its curve would not span the day its hour labels claim.
+ * offer are read off the data, not promised. A stub of a day (not reaching 23:00, where the heights run out mid-day) is not offered: its curve would not span the day its hour labels claim.
  */
 export function availableDays(points: readonly TidePoint[], offsetSec: number, now: number): number[] {
   const days: number[] = [];
-  for (let day = 0; day < 16; day++) if (dayPoints(points, offsetSec, now, day).length >= 20) days.push(day);
+  for (let day = 0; day < 16; day++) if (dayPoints(points, offsetSec, now, day).length >= 24) days.push(day);
   return days;
 }
 
@@ -119,7 +114,7 @@ export function availableDays(points: readonly TidePoint[], offsetSec: number, n
  * steps (and half-steps, so −3/−1/+1/+3 can stand where −2/0/+2 would leave the edges bare) that keep that spacing, the
  * fullest set wins, preferring one that keeps the zero line, round steps, and coverage of the range.
  */
-export function scaleTicks(lo: number, hi: number, plotPx = 104): number[] {
+export function scaleTicks(lo: number, hi: number, plotPx: number): number[] {
   const span = hi - lo;
   if (!(span > 0) || !(plotPx > 0)) return [];
   const maxTicks = Math.max(2, Math.floor(plotPx / 24) + 1);
@@ -156,6 +151,7 @@ export function scaleTicks(lo: number, hi: number, plotPx = 104): number[] {
 
 /** How fast the water is moving now, in metres per hour (signed: positive coming in), from the eased curve either side. */
 export function rateAt(points: readonly TidePoint[], now: number): number | null {
+  if (!points.length || now < points[0].at || now > points[points.length - 1].at) return null;
   const before = heightAt(points, Math.max(now - 30 * 60_000, points[0]?.at ?? now));
   const after = heightAt(points, Math.min(now + 30 * 60_000, points[points.length - 1]?.at ?? now));
   if (before === null || after === null) return null;
@@ -174,7 +170,7 @@ export function turnProgress(
   const all = extremes(points);
   const next = all.find((e) => e.at > now) ?? null;
   const prev = [...all].reverse().find((e) => e.at <= now) ?? null;
-  const percent = prev && next ? Math.round(Math.min(100, Math.max(0, ((now - prev.at) / (next.at - prev.at)) * 100))) : 0;
+  const percent = prev && next ? Math.round(Math.min(100, Math.max(0, ((now - prev.at) / (next.at - prev.at)) * 100))) : prev ? 100 : 0;
   return { prev, next, percent };
 }
 
@@ -189,7 +185,7 @@ export function dayRange(turns: readonly TideExtreme[]): { high: TideExtreme; lo
 }
 
 /** A label already on the curve the readout must not cover: its centre as a share of the width, its top in px. */
-export interface ReadoutObstacle {
+interface ReadoutObstacle {
   x: number;
   top: number;
 }

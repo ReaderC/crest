@@ -617,7 +617,7 @@ test("the battery shows once on a bar that shows, in its widget or else in Stato
   assert.equal(barShowsBattery({ ...TASKBAR_DEFAULTS, enabled: false, zones: stato }), false);
 });
 
-test("the bar offers every tool but the eight whose widget opens the same panel, and Find on screen last", () => {
+test("the bar offers every tool but those whose widget opens the same panel, and Find on screen last", () => {
   assert.equal(TOOL_BUTTONS.length, 29);
   for (const id of ["timer", "discord", "github", "leetcode", "calendar", "weather", "screentime", "agents", "tides"]) assert.equal(TOOL_BUTTONS.includes(id), false, id);
   for (const id of ["overview", "media", "notes", "clipboard", "calc", "wallpapers", "translate", "files"]) assert.equal(TOOL_BUTTONS.includes(id), true, id);
