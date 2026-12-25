@@ -85,9 +85,10 @@ test("the notch keeps what each bar's panel shows", () => {
 
 test("a tool in the bar has no tool bar", () => {
   assert.deepEqual(toolPanelSize({ w: 640, h: 330 }), { w: 640, h: 284 });
-  // The tides open wider and taller in the bar than the notch window allows, even left small there.
-  assert.deepEqual(toolPanelSize({ w: 740, h: 470 }, "tides"), { w: 800, h: 470 });
-  assert.deepEqual(toolPanelSize({ w: 592, h: 440 }, "tides"), { w: 800, h: 470 });
+  // The tides open wider in the bar than the notch window allows, even left small there; the height is the view's
+  // measured request less the tool bar, with no floor holding blank space under the stack.
+  assert.deepEqual(toolPanelSize({ w: 740, h: 470 }, "tides"), { w: 800, h: 424 });
+  assert.deepEqual(toolPanelSize({ w: 592, h: 440 }, "tides"), { w: 800, h: 394 });
 });
 
 test("the panel fits the room above the bar at any scale", () => {

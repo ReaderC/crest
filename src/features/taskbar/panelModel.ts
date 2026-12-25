@@ -184,8 +184,9 @@ export function pageAfter(page: QuickPage | null, quick: { wifi: boolean | null;
 export const toolPanelSize = (size: { w: number; h: number }, id?: string) => {
   const panel = { w: size.w, h: size.h - DOCK_HEIGHT };
   // The tides stack (stat cards, curve, turn cards) is capped by the notch window; the bar's panel is not, so it
-  // opens wider and taller there however small the notch size was left.
-  return id === "tides" ? { w: Math.max(panel.w, 800), h: Math.max(panel.h, 470) } : panel;
+  // opens wider there however small the notch size was left. Its height follows the view's own request (the stack
+  // measured, TidesView), so no floor here: one would hold the panel taller than the stack and leave blank under it.
+  return id === "tides" ? { w: Math.max(panel.w, 800), h: panel.h } : panel;
 };
 
 /**
