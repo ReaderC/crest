@@ -1,6 +1,6 @@
 import { Drop } from "../../../ui/iconset";
 import { t } from "../../../i18n";
-import { formatTime } from "../../../lib/format";
+import { formatTimeAt } from "../../../lib/format";
 import { measureText } from "../measure";
 import { useHue } from "../../../features/themes/hues";
 import { useTides } from "../../../features/tides/store";
@@ -14,6 +14,8 @@ export interface TidesPartState {
   next: TideExtreme;
   /** The place's name, only while several are tracked, so the row says whose tide this is. */
   name?: string;
+  /** The place's UTC offset in seconds, so the turn reads on its clock. */
+  offset: number;
 }
 
 /** The tide now while the part is on, read again every half hour (the row stays up for hours); none inland or without a place. */
@@ -25,14 +27,16 @@ export function useTideNow(on: boolean): TidesPartState | null {
   const now = Date.now();
   const state = tideState(data.points, now);
   const next = nextExtreme(data.points, now);
-  return state && next ? { state, next, ...(s.tides.places.length > 1 && place ? { name: place.name } : {}) } : null;
+  return state && next ? { state, next, offset: data.offset, ...(s.tides.places.length > 1 && place ? { name: place.name } : {}) } : null;
 }
 
 /** "Flut · Hochwasser 14:32", with the place first while several are tracked. */
 export function tidesCaption(state: TidesPartState): string {
-  const word = state.state === "rising" ? t("Flut") : state.state === "falling" ? t("Ebbe") : t("Stillwasser");
-  const turn = state.next.kind === "high" ? t("Hochwasser") : t("Niedrigwasser");
-  return `${state.name ? `${state.name} · ` : ""}${word} · ${turn} ${formatTime(state.next.at)}`;
+  // Short enough for the capsule in every language: an arrow for the water's direction, the turn in one word,
+  // its time on the place's clock. The long form truncated the time away in English ("Low ti…").
+  const arrow = state.state === "rising" ? "↑" : state.state === "falling" ? "↓" : "→";
+  const turn = state.next.kind === "high" ? t("Hoch") : t("Tief");
+  return `${state.name ? `${state.name} ` : ""}${arrow} ${turn} ${formatTimeAt(state.next.at, state.offset)}`;
 }
 
 const ICON = 14, GAP = 4, MAX = 190;

@@ -66,9 +66,19 @@ test("the next turning point and the countdown to it", () => {
 test("a day's points follow the place's clock, not the PC's", () => {
   // UTC+8: local midnight is 16:00 UTC the day before.
   const day = dayPoints(semi, 8 * 3600, T0 + 20 * H, 0);
-  assert.equal(day.length, 24);
+  // 00:00 through the next midnight, so the curve spans the day its axis claims.
+  assert.equal(day.length, 25);
   assert.equal(day[0].at, T0 + 16 * H);
   assert.equal(dayPoints(semi, 8 * 3600, T0 + 20 * H, 1)[0].at, T0 + 40 * H);
+});
+
+test("a place a day behind still has its now on today's curve", () => {
+  // New York (UTC-5) seen from China on 25 Dec noon: there it is 24 Dec 23:40, the day's last hour.
+  const now = Date.UTC(2026, 11, 25, 4, 40);
+  const day = dayPoints(semi, -5 * 3600, now, 0);
+  assert.equal(new Date(day[0].at - 5 * H).getUTCDate(), 24);
+  assert.ok(now >= day[0].at && now <= day[day.length - 1].at, "now inside the drawn window");
+  assert.ok(heightAt(day, now) !== null, "now has a height in the last hour");
 });
 
 test("the days on offer are the days with heights, stubs left out", () => {

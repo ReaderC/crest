@@ -5,7 +5,7 @@ import { content, fade } from "../../design/motion";
 import { design } from "../../design/design";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Empty, Meter, Skeleton } from "../../ui/controls";
-import { formatTime } from "../../lib/format";
+import { formatTimeAt } from "../../lib/format";
 import { locale, t } from "../../i18n";
 import { useTides, type TideData } from "./store";
 import { addTidePlace, mainTidePlace, placeKey, removeTidePlace, MAX_TIDE_PLACES, type TidePlace } from "./places";
@@ -348,7 +348,7 @@ function CrestTides(props: Shown) {
           </div>
           <div className="tabular mt-0.5 text-[19px] leading-6 font-semibold whitespace-nowrap text-label">{height !== null ? metres(height) : "–"}</div>
           <div className="tabular mt-1 flex items-baseline justify-between text-caption text-label-3">
-            <span>{formatTime(props.now)}</span>
+            <span>{formatTimeAt(props.now, props.data.offset)}</span>
             {rate !== null && (
               <span className="font-semibold" style={{ color: rate >= 0 ? "var(--color-green)" : "var(--color-orange)" }}>
                 {rate >= 0 ? "+" : "−"}
@@ -359,7 +359,7 @@ function CrestTides(props: Shown) {
         </div>
         <div className={card}>
           <div className="flex items-baseline justify-between gap-2">
-            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTime(next.at) }) : "–"} className={label} />
+            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTimeAt(next.at, props.data.offset) }) : "–"} className={label} />
             {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
           </div>
           <div className="mt-2.5">
@@ -382,7 +382,7 @@ function CrestTides(props: Shown) {
         </div>
       </div>
       <div className="mt-1.5 rounded-[14px] bg-fill-1 px-3 pt-1.5 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={132} detailed />
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} h={132} detailed />
       </div>
       <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
         {turns.map((e) => {
@@ -404,7 +404,7 @@ function CrestTides(props: Shown) {
                 </span>
               </div>
               <div className="tabular mt-1 flex items-baseline justify-between gap-1">
-                <span className="text-[14px] leading-5 font-semibold whitespace-nowrap text-label">{formatTime(e.at)}</span>
+                <span className="text-[14px] leading-5 font-semibold whitespace-nowrap text-label">{formatTimeAt(e.at, props.data.offset)}</span>
                 <span className="text-footnote whitespace-nowrap text-label-2">{signed(e.height)}</span>
               </div>
             </div>
@@ -462,7 +462,7 @@ function MaterialTides(props: Shown) {
             </div>
           </div>
           <div className="tabular mt-1.5 flex items-baseline justify-between text-caption text-label-3">
-            <span>{formatTime(props.now)}</span>
+            <span>{formatTimeAt(props.now, props.data.offset)}</span>
             {rate !== null && (
               <span className="font-semibold" style={{ color: rate >= 0 ? "var(--color-primary)" : "var(--color-tertiary)" }}>
                 {rate >= 0 ? "+" : "−"}
@@ -473,7 +473,7 @@ function MaterialTides(props: Shown) {
         </div>
         <div className={card}>
           <div className="flex items-baseline justify-between gap-2">
-            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTime(next.at) }) : "–"} className={label} />
+            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTimeAt(next.at, props.data.offset) }) : "–"} className={label} />
             {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
           </div>
           <div className="mt-3">
@@ -496,7 +496,7 @@ function MaterialTides(props: Shown) {
         </div>
       </div>
       <div className="mt-1.5 rounded-[28px] bg-fill-1 px-3.5 pt-2 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={132} detailed />
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} h={132} detailed />
       </div>
       <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
         {turns.map((e) => {
@@ -514,7 +514,7 @@ function MaterialTides(props: Shown) {
                   <ScrollLine text={standing === "past" ? t("Vorbei") : waitWord(e, props.now)} className="text-caption font-semibold" />
                 </span>
               </div>
-              <div className="tabular mt-0.5 text-[14px] leading-5 font-semibold whitespace-nowrap">{formatTime(e.at)}</div>
+              <div className="tabular mt-0.5 text-[14px] leading-5 font-semibold whitespace-nowrap">{formatTimeAt(e.at, props.data.offset)}</div>
               <div className={`tabular text-footnote whitespace-nowrap ${filled ? "" : "text-label-2"}`}>{signed(e.height)}</div>
             </div>
           );
@@ -529,7 +529,7 @@ function MaterialTides(props: Shown) {
  * moves, with the turning points dotted, the present ruled, round heights ruled across with their labels in a gutter, and
  * under the pointer a rule with the time and height there (the Depot chart's readout). Colour is the theme's blue in both styles.
  */
-function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePoint[]; turns: TideExtreme[]; now: number | null; h: number; detailed?: boolean }) {
+function TideCurve({ points, turns, now, offset = 0, h, detailed = false }: { points: TidePoint[]; turns: TideExtreme[]; now: number | null; offset?: number; h: number; detailed?: boolean }) {
   const fill = useId();
   const [hover, setHover] = useState<number | null>(null);
   const readoutBelow = useRef<boolean | null>(null);
@@ -666,7 +666,7 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
           className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-300 ease-out"
           style={readout(now, nowH)}
         >
-          {formatTime(now)} <span className="font-medium text-label-2">{metres(nowH)}</span>
+          {formatTimeAt(now, offset)} <span className="font-medium text-label-2">{metres(nowH)}</span>
         </span>
       )}
         {hover !== null && hoverH !== null && (
@@ -674,7 +674,7 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
             className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-300 ease-out"
             style={readout(hover, hoverH)}
           >
-            {formatTime(hover)} <span className="font-medium text-label-2">{metres(hoverH)}</span>
+            {formatTimeAt(hover, offset)} <span className="font-medium text-label-2">{metres(hoverH)}</span>
           </span>
         )}
       </div>

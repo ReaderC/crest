@@ -2545,5 +2545,6 @@
  "Tageshub": "Today's range",
  "Vorbei": "Passed",
  "Nächste Gezeit": "Next tide",
- "in {h}h{m}m": "in {h}h{m}m"
+ "in {h}h{m}m": "in {h}h{m}m",
+ "Tief": "Low"
 }

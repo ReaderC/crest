@@ -80,7 +80,9 @@ export function nextExtreme(points: readonly TidePoint[], now: number): TideExtr
 export function dayPoints(points: readonly TidePoint[], offsetSec: number, now: number, day: number): TidePoint[] {
   const local = new Date(now + offsetSec * 1000);
   const start = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + day) - offsetSec * 1000;
-  return points.filter((p) => p.at >= start && p.at < start + 86_400_000);
+  // The next midnight rides along: without it the curve ends at 23:00, the hour axis lies, and the now marker
+  // vanishes for the day's last hour (a place a day behind the system clock, like New York from China, sits there).
+  return points.filter((p) => p.at >= start && p.at <= start + 86_400_000);
 }
 
 /**
