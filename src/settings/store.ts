@@ -25,7 +25,7 @@ import { CALENDAR_DEFAULTS, normalizeCalendar, type CalendarSettings } from "../
 import { CLOSED_SIZE_DEFAULTS, fitCapsuleTop, normalizeClosedSize, normalizeLineColor, type ClosedSize, type LineColor } from "../notch/collapsed";
 import { DEFAULT_OFF, TOOL_IDS } from "./tools";
 import { normalizeRainRadius, type RainRadius } from "../features/weather/rain";
-import { normalizeTidePlaces, type TidePlace } from "../features/tides/places";
+import { normalizeTideClock, normalizeTidePlaces, type TideClock, type TidePlace } from "../features/tides/places";
 import { LYRIC_SOURCE_DEFAULTS, normalizeSources, type LyricSourceSetting } from "../features/now-playing/lyricSources";
 import { normalizeSearch, type SearchSetting } from "../features/overview/search";
 import { TASKBAR_DEFAULTS, normalizeTaskbar, type TaskbarSettings } from "../features/taskbar/model";
@@ -63,8 +63,9 @@ export interface Settings {
   weather: { name: string; detail?: string; lat: number; lon: number; auto?: boolean } | null;
   /** How far Weather's rain map reaches from the place, in km (its own picker, RainMap.tsx). */
   rainRadius: RainRadius;
-  /** Places whose tides are tracked (features/tides); empty = the weather's place. The first is the closed row's. */
-  tides: { places: TidePlace[] };
+  /** Places whose tides are tracked (features/tides); empty = the weather's place. The first is the closed row's.
+   * `clock`: the place's own time (default) or the system's, for comparing places on one clock. */
+  tides: { places: TidePlace[]; clock: TideClock };
   /**
    * Display: always on top or hidden in fullscreen; monitor name (null = primary);
    * `offset` = horizontal offset from the center in CSS px (set by dragging).
@@ -255,7 +256,7 @@ const defaults: Settings = {
   },
   weather: null,
   rainRadius: 15,
-  tides: { places: [] },
+  tides: { places: [], clock: "place" },
   display: { visibility: "always", monitor: null, monitorMode: "chosen", monitorBehavior: "independent", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", linePeek: "line", lineColor: "notch", keepMotion: false, bounce: true, brightnessAll: false, brightnessStep: BRIGHTNESS_STEP_DEFAULT, y: 5 },
   closed: CLOSED_DEFAULTS,
   closedSize: CLOSED_SIZE_DEFAULTS,
@@ -412,7 +413,7 @@ function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s 
     alarm: { ...defaults.alarm, ...s.alarm },
     units: { ...defaults.units, ...s.units },
     rainRadius: normalizeRainRadius(s.rainRadius),
-    tides: { places: normalizeTidePlaces(s.tides?.places) },
+    tides: { places: normalizeTidePlaces(s.tides?.places), clock: normalizeTideClock(s.tides?.clock) },
     presentation: { ...defaults.presentation, ...s.presentation },
     updates: { ...defaults.updates, ...s.updates },
     timer: {

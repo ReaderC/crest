@@ -4,11 +4,11 @@ import { ArrowDown, ArrowUp, CaretLeft, CaretRight, MagnifyingGlass, MapPin, Plu
 import { content, fade } from "../../design/motion";
 import { design } from "../../design/design";
 import { settings, updateSettings } from "../../settings/store";
-import { Button, Empty, Meter, Skeleton } from "../../ui/controls";
+import { Button, Empty, Meter, Segmented, Skeleton } from "../../ui/controls";
 import { formatTimeAt } from "../../lib/format";
 import { locale, t } from "../../i18n";
 import { useTides, type TideData } from "./store";
-import { addTidePlace, mainTidePlace, placeKey, removeTidePlace, MAX_TIDE_PLACES, type TidePlace } from "./places";
+import { addTidePlace, clockOffsetSec, mainTidePlace, placeKey, removeTidePlace, MAX_TIDE_PLACES, type TideClock, type TidePlace } from "./places";
 import { searchPlaces, type Place } from "../weather/store";
 import { openMeetingLink } from "../../platform/services";
 import { Marquee } from "../../notch/row/Marquee";
@@ -57,7 +57,7 @@ export function TidesView() {
       weather={s.weather}
       current={place ? placeKey(place) : null}
       onPick={(key) => { setPicked(key); setDay(0); }}
-      onRemove={(key) => updateSettings((cur) => ({ tides: { places: removeTidePlace(cur.tides.places, key) } }))}
+      onRemove={(key) => updateSettings((cur) => ({ tides: { ...cur.tides, places: removeTidePlace(cur.tides.places, key) } }))}
       onAdd={() => setSearching(true)}
     />
   );
@@ -66,7 +66,7 @@ export function TidesView() {
       <div className="flex h-full flex-col px-4 pt-1 pb-3">
         <TidePlaceSearch
           onPick={(p) => {
-            updateSettings((cur) => ({ tides: { places: addTidePlace(cur.tides.places, p) } }));
+            updateSettings((cur) => ({ tides: { ...cur.tides, places: addTidePlace(cur.tides.places, p) } }));
             setPicked(placeKey(p));
             setDay(0);
             setSearching(false);
@@ -111,9 +111,9 @@ export function TidesView() {
     <motion.div ref={rootRef} className="relative flex h-full flex-col px-4 pt-1 pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: content.enter }}>
       <div className="flex min-h-0 flex-1 flex-col">
         {material ? (
-          <MaterialTides data={data} day={shown} days={days} onDay={setDay} now={now} chips={chips} credit={credit} />
+          <MaterialTides data={data} day={shown} days={days} onDay={setDay} now={now} chips={chips} credit={credit} clock={s.tides.clock} />
         ) : (
-          <CrestTides data={data} day={shown} days={days} onDay={setDay} now={now} chips={chips} credit={credit} />
+          <CrestTides data={data} day={shown} days={days} onDay={setDay} now={now} chips={chips} credit={credit} clock={s.tides.clock} />
         )}
       </div>
     </motion.div>
@@ -229,6 +229,8 @@ function TidePlaceSearch({ onPick, onDone }: { onPick: (p: TidePlace) => void; o
 interface Shown {
   chips: React.ReactNode;
   credit: React.ReactNode;
+  /** The clock every time on the panel reads on (places.ts TideClock). */
+  clock: TideClock;
   data: TideData;
   day: number;
   days: number[];
@@ -263,17 +265,47 @@ const stateWord = (state: ReturnType<typeof tideState>) =>
 /** The one-word turn, where the long word would squeeze its neighbour (range halves, turn cards, the wait label). */
 const turnShort = (kind: TideExtreme["kind"]) => (kind === "high" ? t("Hoch") : t("Tief"));
 
+/**
+ * The place's clock or the system's: tide tables read on the place's (the default), but several tracked places each
+ * on its own clock compare badly, so the system's is one tap away. The choice is kept (settings.tides.clock) and
+ * the closed row and bar widget follow it (TidesPart.tsx).
+ */
+function ClockSwitch({ clock }: { clock: TideClock }) {
+  return (
+    <Segmented
+      id="tides-clock"
+      size="sm"
+      label={t("Zeitangabe")}
+      value={clock}
+      options={[
+        { value: "place", label: t("Ortszeit") },
+        { value: "system", label: t("Systemzeit") },
+      ]}
+      onChange={(v) => updateSettings((cur) => ({ tides: { ...cur.tides, clock: v } }))}
+    />
+  );
+}
+
 /** ‹ Heute › through the days the model has heights for (about nine or ten, tide.ts availableDays): arrows, as Screen Time steps. */
-function DaySwitch({ day, days, onDay, now, offset }: { day: number; days: number[]; onDay: (d: number) => void; now: number; offset: number }) {
+function DaySwitch({ day, days, onDay, now, offset, clock }: { day: number; days: number[]; onDay: (d: number) => void; now: number; offset: number; clock: TideClock }) {
   const arrow = "pressable flex size-6 items-center justify-center rounded-full text-label-2 hover:bg-fill-2 disabled:opacity-30";
-  const at = new Date(now + offset * 1000 + day * 86_400_000);
+  // Stepping stays on the place's days either way (the curve is a place's day, tide.ts dayPoints); only the label's
+  // clock follows the switch. On the system clock "today" would lie for a place a day behind, so the weekday and
+  // date the window starts on here stand instead.
+  const start = (() => {
+    const local = new Date(now + offset * 1000);
+    return Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + day) - offset * 1000;
+  })();
+  const at = new Date(start + clockOffsetSec(clock, offset, start) * 1000);
   const date = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "numeric", timeZone: "UTC" }).format(at);
   const label =
-    day === 0
-      ? `${t("Heute")} ${date}`
-      : day === 1
-        ? `${t("Morgen")} ${date}`
-        : new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(at);
+    clock === "system"
+      ? new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(at)
+      : day === 0
+        ? `${t("Heute")} ${date}`
+        : day === 1
+          ? `${t("Morgen")} ${date}`
+          : new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(at);
   const i = days.indexOf(day);
   return (
     <span className="flex shrink-0 items-center gap-0.5">
@@ -351,7 +383,8 @@ function CrestTides(props: Shown) {
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">{props.chips}</div>
         {props.credit}
-        <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} />
+        <ClockSwitch clock={props.clock} />
+        <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} clock={props.clock} />
       </div>
       <div className="mt-1 grid grid-cols-[1.1fr_1.4fr_1.05fr] gap-1.5">
         <div className={card}>
@@ -366,7 +399,7 @@ function CrestTides(props: Shown) {
             )}
           </div>
           <div className="tabular mt-1 flex items-baseline justify-between text-caption text-label-3">
-            <span>{formatTimeAt(props.now, props.data.offset)}</span>
+            <span>{formatTimeAt(props.now, clockOffsetSec(props.clock, props.data.offset, props.now))}</span>
             {rate !== null && (
               <span className="font-semibold" style={{ color: rate >= 0 ? "var(--color-green)" : "var(--color-orange)" }}>
                 {rate >= 0 ? "+" : "−"}
@@ -377,7 +410,7 @@ function CrestTides(props: Shown) {
         </div>
         <div className={card}>
           <div className="flex items-baseline justify-between gap-2">
-            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnShort(next.kind), time: formatTimeAt(next.at, props.data.offset) }) : "–"} className={label} />
+            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnShort(next.kind), time: formatTimeAt(next.at, clockOffsetSec(props.clock, props.data.offset, next.at)) }) : "–"} className={label} />
             {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
           </div>
           <div className="mt-2.5">
@@ -400,7 +433,7 @@ function CrestTides(props: Shown) {
         </div>
       </div>
       <div className="mt-1.5 rounded-[14px] bg-fill-1 px-3 pt-1.5 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} h={148} />
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} clock={props.clock} h={148} />
       </div>
       <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
         {turns.map((e) => {
@@ -422,7 +455,7 @@ function CrestTides(props: Shown) {
                 </span>
               </div>
               <div className="tabular mt-0.5 flex items-baseline justify-between gap-1">
-                <span className="text-[15px] leading-5 font-semibold whitespace-nowrap text-label">{formatTimeAt(e.at, props.data.offset)}</span>
+                <span className="text-[15px] leading-5 font-semibold whitespace-nowrap text-label">{formatTimeAt(e.at, clockOffsetSec(props.clock, props.data.offset, e.at))}</span>
                 <span className="text-footnote font-medium whitespace-nowrap text-label-2">{signed(e.height)}</span>
               </div>
             </div>
@@ -458,7 +491,8 @@ function MaterialTides(props: Shown) {
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">{props.chips}</div>
         {props.credit}
-        <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} />
+        <ClockSwitch clock={props.clock} />
+        <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} clock={props.clock} />
       </div>
       <div className="mt-1 grid grid-cols-[1.1fr_1.4fr_1.05fr] gap-1.5">
         <div className={card}>
@@ -472,7 +506,7 @@ function MaterialTides(props: Shown) {
             </div>
           </div>
           <div className="tabular mt-1.5 flex items-center justify-between gap-2 text-caption text-label-3">
-            <span className="shrink-0">{formatTimeAt(props.now, props.data.offset)}</span>
+            <span className="shrink-0">{formatTimeAt(props.now, clockOffsetSec(props.clock, props.data.offset, props.now))}</span>
             {state && (
               <span className={`${badge} w-max max-w-full`}>
                 {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
@@ -489,7 +523,7 @@ function MaterialTides(props: Shown) {
         </div>
         <div className={card}>
           <div className="flex items-baseline justify-between gap-2">
-            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnShort(next.kind), time: formatTimeAt(next.at, props.data.offset) }) : "–"} className={label} />
+            <ScrollLine text={next ? t("Bis {kind} {time}", { kind: turnShort(next.kind), time: formatTimeAt(next.at, clockOffsetSec(props.clock, props.data.offset, next.at)) }) : "–"} className={label} />
             {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
           </div>
           <div className="mt-3">
@@ -512,7 +546,7 @@ function MaterialTides(props: Shown) {
         </div>
       </div>
       <div className="mt-1.5 rounded-[28px] bg-fill-1 px-3.5 pt-2 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} h={148} />
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} offset={props.data.offset} clock={props.clock} h={148} />
       </div>
       <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
         {turns.map((e) => {
@@ -531,7 +565,7 @@ function MaterialTides(props: Shown) {
                 </span>
               </div>
               <div className="tabular mt-0.5 flex items-baseline justify-between gap-1">
-                <span className="text-[15px] leading-5 font-semibold whitespace-nowrap">{formatTimeAt(e.at, props.data.offset)}</span>
+                <span className="text-[15px] leading-5 font-semibold whitespace-nowrap">{formatTimeAt(e.at, clockOffsetSec(props.clock, props.data.offset, e.at))}</span>
                 <span className={`text-footnote font-medium whitespace-nowrap ${filled ? "" : "text-label-2"}`}>{signed(e.height)}</span>
               </div>
             </div>
@@ -547,7 +581,8 @@ function MaterialTides(props: Shown) {
  * moves, with the turning points dotted, the present ruled, round heights ruled across with their labels in a gutter, and
  * under the pointer a rule with the time and height there (the Depot chart's readout). Colour is the theme's blue in both styles.
  */
-function TideCurve({ points, turns, now, offset, h }: { points: TidePoint[]; turns: TideExtreme[]; now: number | null; offset: number; h: number }) {
+function TideCurve({ points, turns, now, offset, clock, h }: { points: TidePoint[]; turns: TideExtreme[]; now: number | null; offset: number; clock: TideClock; h: number }) {
+  const fmt = (at: number) => formatTimeAt(at, clockOffsetSec(clock, offset, at));
   const fill = useId();
   const [hover, setHover] = useState<number | null>(null);
   const readoutBelow = useRef<boolean | null>(null);
@@ -682,7 +717,7 @@ function TideCurve({ points, turns, now, offset, h }: { points: TidePoint[]; tur
           className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-300 ease-out"
           style={readout(now, nowH)}
         >
-          {formatTimeAt(now, offset)} <span className="font-medium text-label-2">{metres(nowH)}</span>
+          {fmt(now)} <span className="font-medium text-label-2">{metres(nowH)}</span>
         </span>
       )}
         {hover !== null && hoverH !== null && (
@@ -690,13 +725,13 @@ function TideCurve({ points, turns, now, offset, h }: { points: TidePoint[]; tur
             className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-300 ease-out"
             style={readout(hover, hoverH)}
           >
-            {formatTimeAt(hover, offset)} <span className="font-medium text-label-2">{metres(hoverH)}</span>
+            {fmt(hover)} <span className="font-medium text-label-2">{metres(hoverH)}</span>
           </span>
         )}
       </div>
       <div className="tabular flex justify-between text-caption text-label-3">
         {[0, 6, 12, 18, 24].map((hour) => (
-          <span key={hour}>{`${String(hour % 24).padStart(2, "0")}:00`}</span>
+          <span key={hour}>{clock === "system" ? fmt(shape.t0 + hour * 3_600_000) : `${String(hour % 24).padStart(2, "0")}:00`}</span>
         ))}
       </div>
     </div>

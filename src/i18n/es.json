@@ -2544,5 +2544,8 @@
  "Vorbei": "Pasada",
  "Nächste Gezeit": "Próxima marea",
  "in {h}h{m}m": "en {h}h{m}m",
- "Tief": "Bajamar"
+ "Tief": "Bajamar",
+ "Zeitangabe": "Hora mostrada",
+ "Ortszeit": "Hora local",
+ "Systemzeit": "Hora del sistema"
 }

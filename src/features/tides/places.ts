@@ -1,6 +1,22 @@
 // The places whose tides are tracked (settings.tides.places), picked by hand in the tool; none picked, the weather's place
 // stands in, as before. Pure, so the list's rules are tested without the app around them.
 
+/** Which clock the tide times read on: the place's own (the tide-table way, the default) or the system's, so several
+ * places compare on one clock instead of each on its own. */
+export type TideClock = "place" | "system";
+
+/** The saved clock, whatever an older settings file holds (no field at all reads as the place's). */
+export const normalizeTideClock = (raw: unknown): TideClock => (raw === "system" ? "system" : "place");
+
+/**
+ * The UTC offset (seconds) a tide time is formatted with: the place's, or the system's at that moment (its daylight
+ * saving included, read off the date itself). `systemOffsetSec` is only for tests, whose machine sits anywhere.
+ */
+export function clockOffsetSec(clock: TideClock, placeOffsetSec: number, at: number, systemOffsetSec?: number): number {
+  if (clock === "place") return placeOffsetSec;
+  return systemOffsetSec ?? -new Date(at).getTimezoneOffset() * 60;
+}
+
 export interface TidePlace {
   name: string;
   detail?: string;

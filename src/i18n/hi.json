@@ -2544,5 +2544,8 @@
  "Vorbei": "बीत गया",
  "Nächste Gezeit": "अगला ज्वार",
  "in {h}h{m}m": "{h}h{m}m में",
- "Tief": "नीचा"
+ "Tief": "नीचा",
+ "Zeitangabe": "दिखाया गया समय",
+ "Ortszeit": "स्थानीय समय",
+ "Systemzeit": "सिस्टम समय"
 }

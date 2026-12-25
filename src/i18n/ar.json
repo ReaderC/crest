@@ -2544,5 +2544,8 @@
  "Vorbei": "مضى",
  "Nächste Gezeit": "المد التالي",
  "in {h}h{m}m": "بعد {h}h{m}m",
- "Tief": "جزر"
+ "Tief": "جزر",
+ "Zeitangabe": "الوقت المعروض",
+ "Ortszeit": "التوقيت المحلي",
+ "Systemzeit": "توقيت النظام"
 }
