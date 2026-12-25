@@ -22,6 +22,8 @@ export function effectiveIdleStyle(idle: Settings["display"]["idleStyle"], behav
 /** Each shortcut's state for the settings; "duplicate" = an earlier Crest shortcut has the combination. */
 export const hotkeyStatus = createStore<Record<HotkeyKind, HotkeyState | "duplicate">>({ open: "active", hide: "unset", resize: "unset", find: "unset", mic: "unset", search: "unset", todoDone: "unset" });
 /** The same for the tools' own shortcuts, by tool id; a tool that is off has none registered and no entry. */
+/** Open, hide and mic are held by the desktop (a Wayland session on Linux, linux/shortcuts.rs): there is no key to record. */
+export const shortcutsByDesktop = createStore<boolean>(false);
 export const toolHotkeyStatus = createStore<Record<string, HotkeyState | "duplicate">>({});
 
 export function updateBehavior(patch: Partial<WindowSettings> | ((b: WindowSettings) => Partial<WindowSettings>)) {
@@ -88,6 +90,7 @@ function applyHotkeys() {
     .then(() => windowShell.applyHotkeys(config))
     .then((r) => {
       if (wasPaused) return;
+      shortcutsByDesktop.set(r.byDesktop === true);
       const status = (k: HotkeyKind) => (clash[k] ? "duplicate" : (r[k] ?? "unset"));
       hotkeyStatus.set({ open: status("open"), hide: status("hide"), resize: status("resize"), find: status("find"), mic: status("mic"), search: status("search"), todoDone: status("todoDone") });
       toolHotkeyStatus.set(Object.fromEntries(tools.map(([id]) => [id, toolClash[id] ? "duplicate" : (r.tools?.[id] ?? "unset")])));

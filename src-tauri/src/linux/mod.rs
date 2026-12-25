@@ -20,6 +20,7 @@ pub mod quick;
 pub mod status;
 pub mod system;
 pub mod secrets;
+pub mod shortcuts;
 pub mod mirror;
 
 use std::process::Command;
