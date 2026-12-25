@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowDown, ArrowUp, CaretLeft, CaretRight, Drop, MagnifyingGlass, MapPin, Plus, X } from "../../ui/iconset";
 import { content, fade } from "../../design/motion";
@@ -12,6 +12,9 @@ import { addTidePlace, mainTidePlace, placeKey, removeTidePlace, MAX_TIDE_PLACES
 import { searchPlaces, type Place } from "../weather/store";
 import { openMeetingLink } from "../../platform/services";
 import { Marquee } from "../../notch/row/Marquee";
+import { requestSize, sizeOverride } from "../../notch/size";
+import { useToolSize } from "../window/panel";
+import { findTab } from "../../notch/tabs";
 import { CAPTION_FONT, fontEpoch, measureText } from "../../notch/row/measure";
 import { useStill } from "../../design/still";
 import { availableDays, dayPoints, dayRange, extremes, heightAt, nextExtreme, rateAt, readoutTop, scaleTicks, tideState, turnProgress, turnStanding, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide";
@@ -36,6 +39,20 @@ export function TidesView() {
   const [searching, setSearching] = useState(false);
   const now = useNow();
   const places = s.tides.places;
+  // The panel fits the stack instead of a fixed height: measure where the content ends and ask for that
+  // (requestSize, as the clipboard preview does), the chrome being whatever the panel has around this view.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const override = sizeOverride.use();
+  const toolSize = useToolSize("tides", findTab("tides")!.size);
+  const panelH = override?.tabId === "tides" ? override.h : toolSize.h;
+  useLayoutEffect(() => {
+    const root = rootRef.current, stack = root?.firstElementChild;
+    if (!root || !stack?.lastElementChild) return;
+    const content = stack.lastElementChild.getBoundingClientRect().bottom - root.getBoundingClientRect().top + 12;
+    const want = Math.min(540, Math.max(440, Math.round(content + (panelH - root.clientHeight))));
+    if (Math.abs(want - panelH) > 6) requestSize("tides", { w: 740, h: want });
+  });
+  useEffect(() => () => requestSize("tides", null), []);
   const place = places.find((p) => placeKey(p) === picked) ?? mainTidePlace(s);
   const data = useTides(place);
 
@@ -95,7 +112,7 @@ export function TidesView() {
   const days = availableDays(data.points, data.offset, now);
   const shown = days.includes(day) ? day : (days[0] ?? 0);
   return (
-    <motion.div className="relative flex h-full flex-col px-4 pt-1 pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: content.enter }}>
+    <motion.div ref={rootRef} className="relative flex h-full flex-col px-4 pt-1 pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: content.enter }}>
       <div className="flex min-h-0 flex-1 flex-col">
         {material ? (
           <MaterialTides data={data} name={place.name} day={shown} days={days} onDay={setDay} now={now} chips={chips} credit={credit} />
@@ -515,6 +532,7 @@ function MaterialTides(props: Shown) {
 function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePoint[]; turns: TideExtreme[]; now: number | null; h: number; detailed?: boolean }) {
   const fill = useId();
   const [hover, setHover] = useState<number | null>(null);
+  const readoutBelow = useRef<boolean | null>(null);
   const w = 560;
   const shape = useMemo(() => {
     if (points.length < 2) return null;
@@ -523,7 +541,9 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
     const span = hi - lo || 1;
     const t0 = points[0].at, t1 = points[points.length - 1].at;
     const x = (at: number) => ((at - t0) / (t1 - t0)) * w;
-    const y = (v: number) => 10 + (1 - (v - lo) / span) * (h - 24);
+    // Room above and below the extremes for their height labels, so they sit clear of the curve.
+    const padT = detailed ? 20 : 10, padB = detailed ? 24 : 14;
+    const y = (v: number) => padT + (1 - (v - lo) / span) * (h - padT - padB);
     const pts = points.map((p) => [x(p.at), y(p.height)] as const);
     // Catmull-Rom through the hours, as cubic segments: the tide has no corners.
     const path = (list: readonly (readonly [number, number])[]) => {
@@ -556,7 +576,7 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
   const hoverH = hover !== null ? heightAt(points, hover) : null;
   const tickLabel = (v: number) => `${detailed && v > 0 ? "+" : ""}${new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(v)}`;
   // The turning points' height labels, where the readout must not land (readoutTop in tide.ts).
-  const turnLabelTop = (e: TideExtreme) => (e.kind === "high" ? Math.max(0, shape.y(e.height) - 18) : Math.min(h - 14, shape.y(e.height) + 6));
+  const turnLabelTop = (e: TideExtreme) => (e.kind === "high" ? Math.max(0, shape.y(e.height) - 19) : Math.min(h - 14, shape.y(e.height) + 7));
   // The readout (hover, and now when not hovering) sits on the far side of the curve from the water's half, clear of
   // the curve across its width and of the height labels, instead of pinned to the top over a high tide.
   const readout = (at: number, height: number) => {
@@ -571,7 +591,11 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
       : [];
     return {
       left: `${Math.min(92, Math.max(8, share * 100))}%`,
-      top: readoutTop(Math.min(0.92, Math.max(0.08, share)), shape.y(height), curveYs, h, obstacles),
+      top: (() => {
+        const top = readoutTop(Math.min(0.92, Math.max(0.08, share)), shape.y(height), curveYs, h, obstacles, readoutBelow.current);
+        readoutBelow.current = top + 11 >= shape.y(height);
+        return top;
+      })(),
     };
   };
   return (
@@ -639,7 +663,7 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
         ))}
       {detailed && hover === null && now !== null && nowH !== null && now >= shape.t0 && now <= shape.t1 && (
         <span
-          className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-100"
+          className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-300 ease-out"
           style={readout(now, nowH)}
         >
           {formatTime(now)} <span className="font-medium text-label-2">{metres(nowH)}</span>
@@ -647,7 +671,7 @@ function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePo
       )}
         {hover !== null && hoverH !== null && (
           <span
-            className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-100"
+            className="tabular pointer-events-none absolute z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg transition-[top] duration-300 ease-out"
             style={readout(hover, hoverH)}
           >
             {formatTime(hover)} <span className="font-medium text-label-2">{metres(hoverH)}</span>

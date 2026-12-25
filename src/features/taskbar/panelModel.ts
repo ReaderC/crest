@@ -185,7 +185,7 @@ export const toolPanelSize = (size: { w: number; h: number }, id?: string) => {
   const panel = { w: size.w, h: size.h - DOCK_HEIGHT };
   // The tides stack (stat cards, curve, turn cards) is capped by the notch window; the bar's panel is not, so it
   // opens wider and taller there however small the notch size was left.
-  return id === "tides" ? { w: Math.max(panel.w, 800), h: Math.max(panel.h, 540) } : panel;
+  return id === "tides" ? { w: Math.max(panel.w, 800), h: Math.max(panel.h, 470) } : panel;
 };
 
 /**

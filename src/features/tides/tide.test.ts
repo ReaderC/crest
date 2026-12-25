@@ -136,6 +136,12 @@ test("the readout sits on the far side of the curve, clear of height labels", as
   assert.ok(dodged >= 29 + 14 || dodged + labelH <= 29, `off the height label, got ${dodged}`);
   // A far-off height label changes nothing, and the box never leaves the curve area.
   assert.equal(readoutTop(0.5, 14, [16, 14, 14, 16, 20], h, [{ x: 0.95, top: 29 }]), high);
+  // Hysteresis: just past the middle the readout keeps its side; well into the other half it flips.
+  const keptBelow = readoutTop(0.5, 72, [72], h, [], true);
+  assert.ok(keptBelow >= 72, `keeps below past the middle, got ${keptBelow}`);
+  const keptAbove = readoutTop(0.5, 60, [60], h, [], false);
+  assert.ok(keptAbove + labelH <= 60, `keeps above past the middle, got ${keptAbove}`);
+  assert.ok(readoutTop(0.5, 100, [100], h, [], true) + labelH <= 100, "flips when deep in the lower half");
   for (const y of [0, 10, 66, 122, 132]) {
     const top = readoutTop(0.5, y, [y], h, []);
     assert.ok(top >= 0 && top <= h - labelH, `inside for y=${y}, got ${top}`);

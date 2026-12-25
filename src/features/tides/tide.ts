@@ -169,10 +169,12 @@ export interface ReadoutObstacle {
  * (curveYs samples it there, so a steep stretch does not run through the box) and clear of the turning points' height
  * labels (obstacles) — when the preferred side would cover one, the other side wins. Pure, so tests can run it.
  */
-export function readoutTop(at: number, pointY: number, curveYs: readonly number[], h: number, obstacles: readonly ReadoutObstacle[]): number {
+export function readoutTop(at: number, pointY: number, curveYs: readonly number[], h: number, obstacles: readonly ReadoutObstacle[], prevBelow: boolean | null = null): number {
   const labelH = 22, gap = 9, obstacleH = 14;
   const lo = Math.min(pointY, ...curveYs), hi = Math.max(pointY, ...curveYs);
-  const below = pointY < h / 2;
+  // Hysteresis: the side only flips once the curve is well into the other half, so crossing a turn does not
+  // snap the readout from above the curve to below it (the jump the user saw at high/low water).
+  const below = prevBelow === null ? pointY < h / 2 : prevBelow ? pointY < h * 0.64 : pointY < h * 0.36;
   const near = obstacles.filter((o) => Math.abs(o.x - at) < 0.135);
   const candidates = [
     hi + gap,
@@ -186,7 +188,7 @@ export function readoutTop(at: number, pointY: number, curveYs: readonly number[
     // The curve running through the box, and a height label under it, are what the user asked to stop seeing.
     const curve = Math.max(0, Math.min(top + labelH, hi) - Math.max(top, lo));
     const covered = near.reduce((sum, o) => sum + Math.max(0, Math.min(top + labelH, o.top + obstacleH) - Math.max(top, o.top)), 0);
-    const side = top + labelH / 2 >= pointY === below ? 0 : 2;
+    const side = top + labelH / 2 >= pointY === below ? 0 : 16;
     return covered * 10 + curve + Math.abs(top - raw) + side;
   };
   const best = candidates.reduce((a, c) => (score(c) < score(a) ? c : a), candidates[0]);
