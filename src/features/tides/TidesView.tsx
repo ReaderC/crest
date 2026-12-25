@@ -86,12 +86,11 @@ export function TidesView() {
   const shown = days.includes(day) ? day : (days[0] ?? 0);
   return (
     <motion.div className="relative flex h-full flex-col px-4 pt-1 pb-3" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: content.enter }}>
-      {chips}
       <div className="flex min-h-0 flex-1 flex-col">
         {material ? (
-          <MaterialTides data={data} name={place.name} day={shown} days={days} onDay={setDay} now={now} />
+          <MaterialTides data={data} name={place.name} day={shown} days={days} onDay={setDay} now={now} chips={chips} />
         ) : (
-          <CrestTides data={data} name={place.name} day={shown} days={days} onDay={setDay} now={now} />
+          <CrestTides data={data} name={place.name} day={shown} days={days} onDay={setDay} now={now} chips={chips} />
         )}
       </div>
       {/* Open-Meteo's data is CC BY 4.0: credited where it shows, in the bottom padding so neither layout grows (the rain map's © line). */}
@@ -211,6 +210,7 @@ function TidePlaceSearch({ onPick, onDone }: { onPick: (p: TidePlace) => void; o
 }
 
 interface Shown {
+  chips: React.ReactNode;
   data: TideData;
   name: string;
   day: number;
@@ -277,27 +277,30 @@ function CrestTides(props: Shown) {
   const StateIcon = state === "falling" ? ArrowDown : ArrowUp;
   return (
     <>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-footnote font-semibold text-label-2">
+      {/* One header row: the place chips, then the state now; the height line under it, so the curve gets the room. */}
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">{props.chips}</div>
+        {state && (
+          <span className="flex shrink-0 items-center gap-1 text-footnote font-semibold text-label-2">
             <MapPin size={11} weight="fill" />
-            <span className="truncate">{props.name}</span>
-            {state && <span className="text-label-3">· {stateWord(state)}</span>}
-          </div>
-          <div className="tabular mt-0.5 flex items-baseline gap-2">
-            <span className="text-display font-semibold text-label">{height !== null ? metres(height) : "–"}</span>
-            {state && state !== "still" && <StateIcon size={16} weight="bold" className="text-link" />}
-            <span className="truncate text-footnote text-label-3">{nextLine(next, props.now)}</span>
-          </div>
+            {props.name} · {stateWord(state)}
+          </span>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="tabular flex min-w-0 items-baseline gap-2">
+          <span className="text-display font-semibold text-label">{height !== null ? metres(height) : "–"}</span>
+          {state && state !== "still" && <StateIcon size={16} weight="bold" className="shrink-0 text-link" />}
+          <span className="truncate text-footnote text-label-3">{nextLine(next, props.now)}</span>
         </div>
         <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} />
       </div>
       <div className="mt-2 rounded-[14px] bg-fill-1 px-3 pt-2 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={92} />
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={108} />
       </div>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
         {turns.map((e) => (
-          <span key={e.at} className="tabular text-footnote text-label-2">
+          <span key={e.at} className="tabular text-footnote whitespace-nowrap text-label-2">
             <span className={e.kind === "high" ? "font-semibold text-label" : ""}>{turnWord(e.kind)}</span> {formatTime(e.at)} · {metres(e.height)}
           </span>
         ))}
@@ -309,11 +312,12 @@ function CrestTides(props: Shown) {
 function MaterialTides(props: Shown) {
   const { points, turns, height, state, next } = read(props);
   return (
-    <div className="flex h-full flex-col gap-2">
+    <div className="flex h-full flex-col gap-1.5">
+      {props.chips}
       <div className="flex items-center gap-3 rounded-[48px] bg-fill-1 ps-5 pe-2 py-1.5">
-        <Drop size={32} weight="regular" className="shrink-0 text-primary" />
+        <Drop size={28} weight="regular" className="shrink-0 text-primary" />
         <div className="min-w-0 flex-1">
-          <div className="tabular text-[28px] leading-none font-medium text-primary">{height !== null ? metres(height) : "–"}</div>
+          <div className="tabular text-[24px] leading-none font-medium text-primary">{height !== null ? metres(height) : "–"}</div>
           <div className="truncate text-body text-label-2">
             {props.name}
             {state && ` · ${stateWord(state)}`}
@@ -323,11 +327,11 @@ function MaterialTides(props: Shown) {
         <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} />
       </div>
       <div className="rounded-[24px] bg-fill-1 px-4 pt-2 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={68} />
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={58} />
       </div>
       <div className="grid grid-cols-4 gap-2">
         {turns.slice(0, 4).map((e) => (
-          <div key={e.at} className="rounded-[16px] bg-fill-1 px-3 py-1.5 text-center">
+          <div key={e.at} className="min-w-0 rounded-[16px] bg-fill-1 px-2 py-1 text-center">
             <div className="truncate text-caption text-label-3">{turnWord(e.kind)}</div>
             <div className="tabular text-body font-semibold text-label">{formatTime(e.at)}</div>
             <div className="tabular text-caption text-label-2">{metres(e.height)}</div>
@@ -375,7 +379,7 @@ function TideCurve({ points, turns, now, h }: { points: TidePoint[]; turns: Tide
     <div dir="ltr" className="relative ps-8">
       {/* The scale: round heights in the gutter, ruled across under the curve. */}
       {shape.ticks.map((v) => (
-        <span key={v} className="tabular absolute start-0 -translate-y-1/2 text-caption text-label-3" style={{ top: shape.y(v) }}>
+        <span key={v} className="tabular absolute start-0 w-7 -translate-y-1/2 pe-1.5 text-end text-caption text-label-3" style={{ top: shape.y(v) }}>
           {tickLabel(v)}
         </span>
       ))}
@@ -419,10 +423,10 @@ function TideCurve({ points, turns, now, h }: { points: TidePoint[]; turns: Tide
         </svg>
         {hover !== null && hoverH !== null && (
           <span
-            className="tabular pointer-events-none absolute top-0 -translate-x-1/2 rounded-[6px] bg-fill-2 px-1.5 text-caption font-medium whitespace-nowrap text-label"
+            className="tabular pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg"
             style={{ left: `${Math.min(92, Math.max(8, (shape.x(hover) / w) * 100))}%` }}
           >
-            {formatTime(hover)} <span className="font-normal text-label-3">{metres(hoverH)}</span>
+            {formatTime(hover)} <span className="font-medium text-label-2">{metres(hoverH)}</span>
           </span>
         )}
       </div>

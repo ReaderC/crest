@@ -106,7 +106,7 @@ export const tabs: NotchTab[] = ([
   { id: "trading", hue: "emerald", label: "Depot", icon: DepotIcon, size: { w: 560, h: 380 }, View: lazyView(() => import("../features/trading/TradingView").then((m) => m.TradingView)) },
   { id: "usage", hue: "purple", label: "AI-Nutzung", icon: Gauge, size: { w: 600, h: 320 }, View: lazyView(() => import("../features/usage/UsageView").then((m) => m.UsageView)) },
   { id: "weather", hue: "sky", label: "Wetter", icon: CloudSun, size: { w: 640, h: 330 }, View: lazyView(() => import("../features/weather/WeatherView").then((m) => m.WeatherView)) },
-  { id: "tides", hue: "blue", label: "Gezeiten", icon: Drop, size: { w: 640, h: 330 }, View: lazyView(() => import("../features/tides/TidesView").then((m) => m.TidesView)) },
+  { id: "tides", hue: "blue", label: "Gezeiten", icon: Drop, size: { w: 720, h: 330 }, View: lazyView(() => import("../features/tides/TidesView").then((m) => m.TidesView)) },
   { id: "system", hue: "red", label: "Hardware", icon: Cpu, size: { w: 720, h: 380 }, View: lazyView(() => import("../features/system/SystemView").then((m) => m.SystemView)) },
   { id: "discord", hue: "indigo", label: "Discord", icon: DiscordLogo, size: { w: 520, h: 210 }, View: lazyView(() => import("../features/discord/DiscordView").then((m) => m.DiscordView)) },
   { id: "vault", hue: "slate", label: "Tresor", icon: Vault, size: { w: 560, h: 324 }, View: lazyView(() => import("../features/vault/VaultView").then((m) => m.VaultView)) },
