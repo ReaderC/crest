@@ -62,7 +62,7 @@ export * from "@phosphor-icons/react";
  * IconBase so that size, color, mirrored, alt and the rest behave the same: bold is the outline at weight 500, regular the outline at
  * 300, fill the filled shape, and duotone the outline with the filled shape at 20 %, as Phosphor draws it.
  */
-export function material(Ph: Icon, name: string): Icon {
+export function material(Ph: Icon, name: string, crestFillAsBold = false): Icon {
   const glyph = MATERIAL_NAMES[name];
   const [outline, fill] = PATHS[glyph];
   // The same two paths at every weight, so a change of weight fades one into the other (.icon-fade in global.css, which keeps time
@@ -87,7 +87,13 @@ export function material(Ph: Icon, name: string): Icon {
     ["duotone", draw(outline, 1, 0.2)],
   ]);
   const C = forwardRef<SVGSVGElement, Parameters<Icon>[0]>((props, ref) =>
-    design.use() === "material" ? <IconBase ref={ref} viewBox="0 -960 960 960" {...props} weights={weights} /> : <Ph ref={ref} {...props} />,
+    design.use() === "material" ? (
+      <IconBase ref={ref} viewBox="0 -960 960 960" {...props} weights={weights} />
+    ) : (
+      // A few Phosphor glyphs draw their fill as a shape cut out of a rounded box (Waves), which reads as a flag at
+      // row size where the active tool asks for fill; bold keeps the same lines, heavier, as the active state wants.
+      <Ph ref={ref} {...props} weight={crestFillAsBold && props.weight === "fill" ? "bold" : props.weight} />
+    ),
   );
   C.displayName = Ph.displayName;
   return C as Icon;
@@ -294,7 +300,7 @@ export const Warning = material(PhWarning, "Warning");
 export const WarningCircle = material(PhWarningCircle, "WarningCircle");
 export const Watch = material(PhWatch, "Watch");
 export const Waveform = material(PhWaveform, "Waveform");
-export const Waves = material(PhWaves, "Waves");
+export const Waves = material(PhWaves, "Waves", true);
 export const WifiHigh = material(PhWifiHigh, "WifiHigh");
 export const WifiSlash = material(PhWifiSlash, "WifiSlash");
 export const Wind = material(PhWind, "Wind");
