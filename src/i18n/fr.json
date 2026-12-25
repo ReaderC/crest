@@ -2543,5 +2543,8 @@
  "Vorbei": "Passée",
  "Nächste Gezeit": "Prochaine marée",
  "in {h}h{m}m": "dans {h}h{m}m",
- "Tief": "Basse"
+ "Tief": "Basse",
+ "Zeitangabe": "Heure affichée",
+ "Ortszeit": "Heure locale",
+ "Systemzeit": "Heure système"
 }

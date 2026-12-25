@@ -4,7 +4,7 @@ import { formatTimeAt } from "../../../lib/format";
 import { measureText } from "../measure";
 import { useHue } from "../../../features/themes/hues";
 import { useTides } from "../../../features/tides/store";
-import { mainTidePlace } from "../../../features/tides/places";
+import { clockOffsetSec, mainTidePlace } from "../../../features/tides/places";
 import { settings } from "../../../settings/store";
 import { nextExtreme, tideState, type TideExtreme } from "../../../features/tides/tide";
 
@@ -14,7 +14,7 @@ export interface TidesPartState {
   next: TideExtreme;
   /** The place's name, so the row says whose tide this is; absent only when the place has none. */
   name?: string;
-  /** The place's UTC offset in seconds, so the turn reads on its clock. */
+  /** The UTC offset in seconds the turn reads on: the place's clock, or the system's (settings.tides.clock). */
   offset: number;
 }
 
@@ -27,13 +27,13 @@ export function useTideNow(on: boolean): TidesPartState | null {
   const now = Date.now();
   const state = tideState(data.points, now);
   const next = nextExtreme(data.points, now);
-  return state && next ? { state, next, offset: data.offset, ...(place?.name ? { name: place.name } : {}) } : null;
+  return state && next ? { state, next, offset: clockOffsetSec(s.tides.clock, data.offset, next.at), ...(place?.name ? { name: place.name } : {}) } : null;
 }
 
 /** "Putian ↓ Tief 14:32": the place first, whichever place the row follows. */
 export function tidesCaption(state: TidesPartState): string {
   // Short enough for the capsule in every language: an arrow for the water's direction, the turn in one word,
-  // its time on the place's clock. The long form truncated the time away in English ("Low ti…").
+  // its time on the chosen clock. The long form truncated the time away in English ("Low ti…").
   const arrow = state.state === "rising" ? "↑" : state.state === "falling" ? "↓" : "→";
   const turn = state.next.kind === "high" ? t("Hoch") : t("Tief");
   return `${state.name ? `${state.name} ` : ""}${arrow} ${turn} ${formatTimeAt(state.next.at, state.offset)}`;

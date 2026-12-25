@@ -2542,5 +2542,8 @@
  "Vorbei": "已過",
  "Nächste Gezeit": "下一潮",
  "in {h}h{m}m": "{h}h{m}m後",
- "Tief": "低潮"
+ "Tief": "低潮",
+ "Zeitangabe": "時間顯示",
+ "Ortszeit": "當地時間",
+ "Systemzeit": "系統時間"
 }
