@@ -4,14 +4,14 @@ import { ArrowDown, ArrowUp, CaretLeft, CaretRight, Drop, MagnifyingGlass, MapPi
 import { content, fade } from "../../design/motion";
 import { design } from "../../design/design";
 import { settings, updateSettings } from "../../settings/store";
-import { Button, Empty, Skeleton } from "../../ui/controls";
+import { Button, Empty, Meter, Skeleton } from "../../ui/controls";
 import { formatTime } from "../../lib/format";
 import { locale, t } from "../../i18n";
 import { useTides, type TideData } from "./store";
 import { addTidePlace, mainTidePlace, placeKey, removeTidePlace, MAX_TIDE_PLACES, type TidePlace } from "./places";
 import { searchPlaces, type Place } from "../weather/store";
 import { openMeetingLink } from "../../platform/services";
-import { availableDays, dayPoints, extremes, heightAt, nextExtreme, scaleTicks, tideState, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide";
+import { availableDays, dayPoints, dayRange, extremes, heightAt, nextExtreme, rateAt, scaleTicks, tideState, turnProgress, turnStanding, turnsInWindow, untilParts, type TideExtreme, type TidePoint } from "./tide";
 
 /*
  * The tide at a tracked place (places.ts; none tracked, the weather's place): the day's curve with its high and low waters, the height now and the next turn.
@@ -252,11 +252,12 @@ function nextLine(next: TideExtreme | null, now: number): string {
 function DaySwitch({ day, days, onDay, now, offset }: { day: number; days: number[]; onDay: (d: number) => void; now: number; offset: number }) {
   const arrow = "pressable flex size-6 items-center justify-center rounded-full text-label-2 hover:bg-fill-2 disabled:opacity-30";
   const at = new Date(now + offset * 1000 + day * 86_400_000);
+  const date = new Intl.DateTimeFormat(locale(), { day: "numeric", month: "numeric", timeZone: "UTC" }).format(at);
   const label =
     day === 0
-      ? t("Heute")
+      ? `${t("Heute")} ${date}`
       : day === 1
-        ? t("Morgen")
+        ? `${t("Morgen")} ${date}`
         : new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(at);
   const i = days.indexOf(day);
   return (
@@ -264,7 +265,7 @@ function DaySwitch({ day, days, onDay, now, offset }: { day: number; days: numbe
       <button className={arrow} aria-label={t("Vorheriger Tag")} disabled={i <= 0} onClick={() => onDay(days[i - 1])}>
         <CaretLeft size={13} weight="bold" className="rtl:-scale-x-100" />
       </button>
-      <span className="min-w-14 text-center text-caption font-medium text-label-2">{label}</span>
+      <span className="tabular min-w-16 text-center text-caption font-medium whitespace-nowrap text-label-2">{label}</span>
       <button className={arrow} aria-label={t("Nächster Tag")} disabled={i < 0 || i >= days.length - 1} onClick={() => onDay(days[i + 1])}>
         <CaretRight size={13} weight="bold" className="rtl:-scale-x-100" />
       </button>
@@ -272,42 +273,115 @@ function DaySwitch({ day, days, onDay, now, offset }: { day: number; days: numbe
   );
 }
 
+/**
+ * The Crest layout, after the user's Stitch sketch: place chips and the day switch on top, three stat cards (the height
+ * now with its rate, the wait for the next turn as a progress bar, the day's range), the curve (solid to now, dashed
+ * after), and a card per turn with its standing. The panel shell already titles it, so no title repeats here.
+ */
 function CrestTides(props: Shown) {
   const { points, turns, height, state, next } = read(props);
-  const StateIcon = state === "falling" ? ArrowDown : ArrowUp;
+  const rate = rateAt(props.data.points, props.now);
+  const prog = turnProgress(props.data.points, props.now);
+  const range = dayRange(turns);
+  const signed = (v: number) => `${v >= 0 ? "+" : "−"}${metres(Math.abs(v))}`;
+  const badge = "flex shrink-0 items-center gap-0.5 rounded-full bg-fill-2 px-2 py-0.5 text-caption font-semibold";
+  const card = "min-w-0 rounded-[14px] bg-fill-1 px-3.5 py-3";
+  const label = "truncate text-caption font-medium text-label-3";
   return (
     <>
-      {/* One header row: the place chips, then the state now; the height line under it, so the curve gets the room. */}
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">{props.chips}</div>
-        {state && (
-          <span className="flex shrink-0 items-center gap-1 text-footnote font-semibold text-label-2">
-            <MapPin size={11} weight="fill" />
-            {props.name} · {stateWord(state)}
-          </span>
-        )}
         {props.credit}
-      </div>
-      <div className="flex items-center justify-between gap-3">
-        <div className="tabular flex min-w-0 items-baseline gap-2">
-          <span className="text-display font-semibold text-label">{height !== null ? metres(height) : "–"}</span>
-          {state && state !== "still" && <StateIcon size={16} weight="bold" className="shrink-0 text-link" />}
-          <span className="truncate text-footnote text-label-3">{nextLine(next, props.now)}</span>
-        </div>
         <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} />
       </div>
-      <div className="mt-2 rounded-[14px] bg-fill-1 px-3 pt-2 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={108} />
+      <div className="mt-1 grid grid-cols-[1.05fr_1.45fr_1fr] gap-2">
+        <div className={card}>
+          <div className="flex items-center justify-between gap-2">
+            <span className={label}>{t("Aktueller Wasserstand")}</span>
+            {state && (
+              <span className={`${badge} text-link`}>
+                {state === "rising" ? <ArrowUp size={10} weight="bold" /> : state === "falling" ? <ArrowDown size={10} weight="bold" /> : null}
+                {stateWord(state)}
+              </span>
+            )}
+          </div>
+          <div className="tabular mt-1 text-display font-semibold text-label">{height !== null ? metres(height) : "–"}</div>
+          <div className="tabular mt-1 flex items-baseline justify-between text-caption text-label-3">
+            <span>{formatTime(props.now)}</span>
+            {rate !== null && (
+              <span className="font-semibold" style={{ color: rate >= 0 ? "var(--color-green)" : "var(--color-orange)" }}>
+                {rate >= 0 ? "+" : "−"}
+                {Math.abs(rate).toFixed(2)} m/h
+              </span>
+            )}
+          </div>
+        </div>
+        <div className={card}>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className={label}>{next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTime(next.at) }) : "–"}</span>
+            {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
+          </div>
+          <div className="mt-3.5">
+            <Meter percent={prog.percent} height={7} color="var(--hue-blue)" />
+          </div>
+          <div className="tabular mt-2.5 flex items-baseline justify-between text-caption text-label-3">
+            <span>{next ? t("Ziel {height}", { height: signed(next.height) }) : ""}</span>
+            <span>{t("{percent} % geschafft", { percent: prog.percent })}</span>
+          </div>
+        </div>
+        <div className={card}>
+          <div className={label}>{t("Tageshub")}</div>
+          <div className="tabular mt-1 text-display font-semibold text-label">{range ? metres(range.range) : "–"}</div>
+          {range && (
+            <div className="tabular mt-1 flex items-baseline gap-3 text-caption">
+              <span style={{ color: "var(--color-green)" }}>
+                {t("Hochwasser")} {signed(range.high.height)}
+              </span>
+              <span style={{ color: "var(--color-orange)" }}>
+                {t("Niedrigwasser")} {signed(range.low.height)}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-        {turns.map((e) => (
-          <span key={e.at} className="tabular text-footnote whitespace-nowrap text-label-2">
-            <span className={e.kind === "high" ? "font-semibold text-label" : ""}>{turnWord(e.kind)}</span> {formatTime(e.at)} · {metres(e.height)}
-          </span>
-        ))}
+      <div className="mt-2 rounded-[14px] bg-fill-1 px-3 pt-2 pb-1">
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={150} detailed />
+      </div>
+      <div className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
+        {turns.map((e) => {
+          const standing = turnStanding(e, props.now, next?.at ?? null);
+          const high = e.kind === "high";
+          return (
+            <div
+              key={e.at}
+              className="min-w-0 rounded-[14px] border bg-fill-1 px-3 py-2.5"
+              style={{ borderColor: standing === "next" ? "var(--hue-blue)" : "transparent" }}
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="flex items-center gap-1 text-footnote font-semibold whitespace-nowrap" style={{ color: high ? "var(--color-green)" : "var(--color-orange)" }}>
+                  {high ? <ArrowUp size={10} weight="bold" /> : <ArrowDown size={10} weight="bold" />}
+                  {turnWord(e.kind)}
+                </span>
+                <span className={`${badge} ${standing === "next" ? "text-link" : "text-label-3"}`}>
+                  {standing === "past" ? t("Vorbei") : standing === "next" ? t("Nächste Gezeit") : waitWord(e, props.now)}
+                </span>
+              </div>
+              <div className="tabular mt-1 flex items-baseline justify-between gap-1">
+                <span className="text-title font-semibold text-label">{formatTime(e.at)}</span>
+                <span className="text-footnote text-label-2">{signed(e.height)}</span>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </>
   );
+}
+
+/** "in 1 h 13 min" for a card badge, shorter than nextLine's sentence. */
+function waitWord(e: TideExtreme, now: number): string {
+  const { hours, minutes } = untilParts(now, e.at);
+  return hours > 0 ? t("in {h}h{m}m", { h: hours, m: String(minutes).padStart(2, "0") }) : t("in {m} Min.", { m: minutes });
 }
 
 function MaterialTides(props: Shown) {
@@ -353,7 +427,7 @@ function MaterialTides(props: Shown) {
  * moves, with the turning points dotted, the present ruled, round heights ruled across with their labels in a gutter, and
  * under the pointer a rule with the time and height there (the Depot chart's readout). Colour is the theme's blue in both styles.
  */
-function TideCurve({ points, turns, now, h }: { points: TidePoint[]; turns: TideExtreme[]; now: number | null; h: number }) {
+function TideCurve({ points, turns, now, h, detailed = false }: { points: TidePoint[]; turns: TideExtreme[]; now: number | null; h: number; detailed?: boolean }) {
   const fill = useId();
   const [hover, setHover] = useState<number | null>(null);
   const w = 560;
@@ -367,20 +441,35 @@ function TideCurve({ points, turns, now, h }: { points: TidePoint[]; turns: Tide
     const y = (v: number) => 10 + (1 - (v - lo) / span) * (h - 24);
     const pts = points.map((p) => [x(p.at), y(p.height)] as const);
     // Catmull-Rom through the hours, as cubic segments: the tide has no corners.
-    let line = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
-      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
-      const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
-      line += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+    const path = (list: readonly (readonly [number, number])[]) => {
+      if (list.length < 2) return "";
+      let d = `M${list[0][0].toFixed(1)},${list[0][1].toFixed(1)}`;
+      for (let i = 0; i < list.length - 1; i++) {
+        const p0 = list[Math.max(0, i - 1)], p1 = list[i], p2 = list[i + 1], p3 = list[Math.min(list.length - 1, i + 2)];
+        const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+        const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+        d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+      }
+      return d;
+    };
+    const line = path(pts);
+    // The detailed curve is solid to now and dashed after it, split at the interpolated present point.
+    let past = line, future = "";
+    if (detailed && now !== null && now > t0 && now < t1) {
+      const nowH = heightAt(points, now);
+      if (nowH !== null) {
+        const cut = [x(now), y(nowH)] as const;
+        past = path([...pts.filter((_, i) => points[i].at < now), cut]);
+        future = path([cut, ...pts.filter((_, i) => points[i].at > now)]);
+      }
     }
-    return { line, area: `${line} L${w},${h} L0,${h} Z`, x, y, t0, t1, ticks: scaleTicks(lo, hi) };
-  }, [points, turns, h]);
+    return { line, past, future, area: `${line} L${w},${h} L0,${h} Z`, x, y, t0, t1, ticks: scaleTicks(lo, hi) };
+  }, [points, turns, h, detailed, now]);
   if (!shape) return <div style={{ height: h }} />;
   const color = "var(--hue-blue)";
   const nowH = now !== null ? heightAt(points, now) : null;
   const hoverH = hover !== null ? heightAt(points, hover) : null;
-  const tickLabel = (v: number) => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(v);
+  const tickLabel = (v: number) => `${detailed && v > 0 ? "+" : ""}${new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(v)}`;
   return (
     <div dir="ltr" className="relative ps-8">
       {/* The scale: round heights in the gutter, ruled across under the curve. */}
@@ -409,7 +498,10 @@ function TideCurve({ points, turns, now, h }: { points: TidePoint[]; turns: Tide
             <line key={v} x1={0} x2={w} y1={shape.y(v)} y2={shape.y(v)} stroke="var(--color-label-3)" strokeOpacity={0.25} strokeWidth={1} vectorEffect="non-scaling-stroke" />
           ))}
           <motion.path d={shape.area} fill={`url(#${fill})`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={fade} />
-          <motion.path d={shape.line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" vectorEffect="non-scaling-stroke" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={content.enter} />
+          <motion.path d={shape.past} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" vectorEffect="non-scaling-stroke" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={content.enter} />
+          {shape.future && (
+            <path d={shape.future} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
+          )}
           {/* Dots for every listed turn; one just outside the drawn hours clamps to the edge (tide.ts). */}
           {turnsInWindow(turns, shape.t0, shape.t1).map((e) => (
             <circle key={e.at} cx={shape.x(e.at)} cy={shape.y(e.height)} r={3.5} fill={color} stroke="var(--color-label)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
@@ -420,7 +512,29 @@ function TideCurve({ points, turns, now, h }: { points: TidePoint[]; turns: Tide
               <circle cx={shape.x(now)} cy={shape.y(nowH)} r={4} fill="var(--color-label)" stroke={color} strokeWidth={2} vectorEffect="non-scaling-stroke" />
             </>
           )}
-          {hover !== null && hoverH !== null && (
+          {detailed &&
+          turnsInWindow(turns, shape.t0, shape.t1).map((e) => (
+            <span
+              key={e.at}
+              className="tabular pointer-events-none absolute -translate-x-1/2 text-caption font-medium whitespace-nowrap text-label-2"
+              style={{
+                left: `${Math.min(96, Math.max(4, (shape.x(e.at) / w) * 100))}%`,
+                top: e.kind === "high" ? Math.max(0, shape.y(e.height) - 18) : Math.min(h - 14, shape.y(e.height) + 6),
+              }}
+            >
+              {e.height >= 0 ? "+" : "−"}
+              {metres(Math.abs(e.height))}
+            </span>
+          ))}
+        {detailed && hover === null && now !== null && nowH !== null && now >= shape.t0 && now <= shape.t1 && (
+          <span
+            className="tabular pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-[7px] border border-label-4/40 bg-elevated px-2 py-0.5 text-footnote font-semibold whitespace-nowrap text-label shadow-lg"
+            style={{ left: `${Math.min(92, Math.max(8, (shape.x(now) / w) * 100))}%` }}
+          >
+            {formatTime(now)} <span className="font-medium text-label-2">{metres(nowH)}</span>
+          </span>
+        )}
+        {hover !== null && hoverH !== null && (
             <>
               <line x1={shape.x(hover)} x2={shape.x(hover)} y1={0} y2={h} stroke={color} strokeWidth={1} vectorEffect="non-scaling-stroke" />
               <circle cx={shape.x(hover)} cy={shape.y(hoverH)} r={4} fill={color} stroke="var(--color-label)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
@@ -438,7 +552,7 @@ function TideCurve({ points, turns, now, h }: { points: TidePoint[]; turns: Tide
       </div>
       <div className="tabular flex justify-between text-caption text-label-3">
         {[0, 6, 12, 18, 24].map((hour) => (
-          <span key={hour}>{String(hour % 24).padStart(2, "0")}</span>
+          <span key={hour}>{detailed ? `${String(hour % 24).padStart(2, "0")}:00` : String(hour % 24).padStart(2, "0")}</span>
         ))}
       </div>
     </div>

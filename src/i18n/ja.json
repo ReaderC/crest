@@ -2537,5 +2537,13 @@
  "Gezeiten gerade nicht erreichbar": "潮汐データに接続できません",
  "Kein Meer an diesem Ort": "この場所に海はありません",
  "Für {name} gibt das Modell keine Gezeiten her.": "モデルに {name} の潮汐データはありません。",
- "Daten von Open-Meteo.com": "データ提供: Open-Meteo.com"
+ "Daten von Open-Meteo.com": "データ提供: Open-Meteo.com",
+ "Aktueller Wasserstand": "現在の潮位",
+ "Bis {kind} {time}": "{kind} {time} まで",
+ "Ziel {height}": "目標 {height}",
+ "{percent} % geschafft": "{percent} % 経過",
+ "Tageshub": "今日の潮差",
+ "Vorbei": "終了",
+ "Nächste Gezeit": "次の潮",
+ "in {h}h{m}m": "{h}h{m}m後"
 }

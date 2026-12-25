@@ -2537,5 +2537,13 @@
  "Gezeiten gerade nicht erreichbar": "Припливи зараз недоступні",
  "Kein Meer an diesem Ort": "Тут немає моря",
  "Für {name} gibt das Modell keine Gezeiten her.": "У моделі немає припливів для {name}.",
- "Daten von Open-Meteo.com": "Дані: Open-Meteo.com"
+ "Daten von Open-Meteo.com": "Дані: Open-Meteo.com",
+ "Aktueller Wasserstand": "Поточний рівень",
+ "Bis {kind} {time}": "До {kind} {time}",
+ "Ziel {height}": "Ціль {height}",
+ "{percent} % geschafft": "Минуло {percent} %",
+ "Tageshub": "Діапазон за день",
+ "Vorbei": "Минуло",
+ "Nächste Gezeit": "Наступний приплив",
+ "in {h}h{m}m": "за {h}h{m}m"
 }

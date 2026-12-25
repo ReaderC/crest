@@ -122,3 +122,43 @@ export function scaleTicks(lo: number, hi: number): number[] {
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(Math.round(v * 10) / 10 || 0);
   return ticks;
 }
+
+/** How fast the water is moving now, in metres per hour (signed: positive coming in), from the eased curve either side. */
+export function rateAt(points: readonly TidePoint[], now: number): number | null {
+  const before = heightAt(points, Math.max(now - 30 * 60_000, points[0]?.at ?? now));
+  const after = heightAt(points, Math.min(now + 30 * 60_000, points[points.length - 1]?.at ?? now));
+  if (before === null || after === null) return null;
+  const spanH = (Math.min(now + 30 * 60_000, points[points.length - 1].at) - Math.max(now - 30 * 60_000, points[0].at)) / 3_600_000;
+  return spanH > 0 ? (after - before) / spanH : null;
+}
+
+/**
+ * Where now sits between the last turn and the next, as a time share (the progress bar on the stat card): the water's
+ * height share would read near-done long before the turn, because it moves fastest mid-tide.
+ */
+export function turnProgress(
+  points: readonly TidePoint[],
+  now: number,
+): { prev: TideExtreme | null; next: TideExtreme | null; percent: number } {
+  const all = extremes(points);
+  const next = all.find((e) => e.at > now) ?? null;
+  const prev = [...all].reverse().find((e) => e.at <= now) ?? null;
+  const percent = prev && next ? Math.round(Math.min(100, Math.max(0, ((now - prev.at) / (next.at - prev.at)) * 100))) : 0;
+  return { prev, next, percent };
+}
+
+/** The day's tidal range: its highest and lowest turns and the span between them, for the stat card. */
+export function dayRange(turns: readonly TideExtreme[]): { high: TideExtreme; low: TideExtreme; range: number } | null {
+  const highs = turns.filter((e) => e.kind === "high");
+  const lows = turns.filter((e) => e.kind === "low");
+  if (!highs.length || !lows.length) return null;
+  const high = highs.reduce((a, b) => (b.height > a.height ? b : a));
+  const low = lows.reduce((a, b) => (b.height < a.height ? b : a));
+  return { high, low, range: high.height - low.height };
+}
+
+/** A turn card's standing against now: gone, the one coming next, or later (with its wait, untilParts). */
+export function turnStanding(e: TideExtreme, now: number, nextAt: number | null): "past" | "next" | "later" {
+  if (e.at <= now) return "past";
+  return e.at === nextAt ? "next" : "later";
+}

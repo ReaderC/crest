@@ -2537,5 +2537,13 @@
  "Gezeiten gerade nicht erreichbar": "Tides unreachable right now",
  "Kein Meer an diesem Ort": "No sea at this place",
  "Für {name} gibt das Modell keine Gezeiten her.": "The model has no tides for {name}.",
- "Daten von Open-Meteo.com": "Data by Open-Meteo.com"
+ "Daten von Open-Meteo.com": "Data by Open-Meteo.com",
+ "Aktueller Wasserstand": "Current level",
+ "Bis {kind} {time}": "Until {kind} {time}",
+ "Ziel {height}": "Target {height}",
+ "{percent} % geschafft": "{percent}% done",
+ "Tageshub": "Today's range",
+ "Vorbei": "Passed",
+ "Nächste Gezeit": "Next tide",
+ "in {h}h{m}m": "in {h}h{m}m"
 }

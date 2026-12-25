@@ -2537,5 +2537,13 @@
  "Gezeiten gerade nicht erreichbar": "ज्वार-भाटा अभी उपलब्ध नहीं",
  "Kein Meer an diesem Ort": "इस स्थान पर समुद्र नहीं है",
  "Für {name} gibt das Modell keine Gezeiten her.": "मॉडल में {name} के लिए ज्वार-भाटा नहीं है।",
- "Daten von Open-Meteo.com": "डेटा Open-Meteo.com से"
+ "Daten von Open-Meteo.com": "डेटा Open-Meteo.com से",
+ "Aktueller Wasserstand": "वर्तमान स्तर",
+ "Bis {kind} {time}": "{kind} {time} तक",
+ "Ziel {height}": "लक्ष्य {height}",
+ "{percent} % geschafft": "{percent}% पूरा",
+ "Tageshub": "आज का अंतर",
+ "Vorbei": "बीत गया",
+ "Nächste Gezeit": "अगला ज्वार",
+ "in {h}h{m}m": "{h}h{m}m में"
 }

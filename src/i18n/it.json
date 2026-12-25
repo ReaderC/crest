@@ -2537,5 +2537,13 @@
  "Gezeiten gerade nicht erreichbar": "Maree non raggiungibili ora",
  "Kein Meer an diesem Ort": "Nessun mare in questo luogo",
  "Für {name} gibt das Modell keine Gezeiten her.": "Il modello non ha maree per {name}.",
- "Daten von Open-Meteo.com": "Dati di Open-Meteo.com"
+ "Daten von Open-Meteo.com": "Dati di Open-Meteo.com",
+ "Aktueller Wasserstand": "Livello attuale",
+ "Bis {kind} {time}": "Fino a {kind} {time}",
+ "Ziel {height}": "Obiettivo {height}",
+ "{percent} % geschafft": "{percent} % trascorso",
+ "Tageshub": "Escursione di oggi",
+ "Vorbei": "Passata",
+ "Nächste Gezeit": "Prossima marea",
+ "in {h}h{m}m": "tra {h}h{m}m"
 }

@@ -2537,5 +2537,13 @@
  "Gezeiten gerade nicht erreichbar": "暂时获取不到潮汐数据",
  "Kein Meer an diesem Ort": "此地没有海",
  "Für {name} gibt das Modell keine Gezeiten her.": "模型没有 {name} 的潮汐数据。",
- "Daten von Open-Meteo.com": "数据来自 Open-Meteo.com"
+ "Daten von Open-Meteo.com": "数据来自 Open-Meteo.com",
+ "Aktueller Wasserstand": "当前潮位",
+ "Bis {kind} {time}": "距{kind} {time}",
+ "Ziel {height}": "目标 {height}",
+ "{percent} % geschafft": "已完成 {percent} %",
+ "Tageshub": "今日潮差",
+ "Vorbei": "已过",
+ "Nächste Gezeit": "下一潮",
+ "in {h}h{m}m": "{h}h{m}m后"
 }

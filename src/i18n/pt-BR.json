@@ -2537,5 +2537,13 @@
  "Gezeiten gerade nicht erreichbar": "Marés indisponíveis agora",
  "Kein Meer an diesem Ort": "Sem mar neste lugar",
  "Für {name} gibt das Modell keine Gezeiten her.": "O modelo não tem marés para {name}.",
- "Daten von Open-Meteo.com": "Dados de Open-Meteo.com"
+ "Daten von Open-Meteo.com": "Dados de Open-Meteo.com",
+ "Aktueller Wasserstand": "Nível atual",
+ "Bis {kind} {time}": "Até {kind} {time}",
+ "Ziel {height}": "Meta {height}",
+ "{percent} % geschafft": "{percent} % concluído",
+ "Tageshub": "Amplitude de hoje",
+ "Vorbei": "Passou",
+ "Nächste Gezeit": "Próxima maré",
+ "in {h}h{m}m": "em {h}h{m}m"
 }

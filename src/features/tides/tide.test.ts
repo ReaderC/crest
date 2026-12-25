@@ -98,3 +98,23 @@ test("dots clamp to the drawn day's edges, outside turns dotted against the edge
   // Inside the window nothing moves, edges included.
   assert.deepEqual(turnsInWindow([{ kind: "high", at: T0, height: 1 }, { kind: "low", at: T0 + 23 * H, height: 0 }], T0, T0 + 23 * H).map((e) => e.at), [T0, T0 + 23 * H]);
 });
+
+test("rate, progress, range and standing for the stat cards", async () => {
+  const { rateAt, turnProgress, dayRange, turnStanding } = await import("./tide.ts");
+  // Mid-rise of the cosine (low at 6.2 h, high at 12.4 h): moving up, near the fastest.
+  const mid = T0 + 9.3 * H;
+  const rate = rateAt(semi, mid);
+  assert.ok(rate !== null && rate > 0.4, `rate ${rate}`);
+  assert.equal(rateAt([], mid), null);
+  const prog = turnProgress(semi, mid);
+  assert.equal(prog.prev?.kind, "low");
+  assert.equal(prog.next?.kind, "high");
+  assert.ok(prog.percent > 40 && prog.percent < 60, `percent ${prog.percent}`);
+  const turns = extremes(semi.slice(0, 25));
+  const range = dayRange(turns);
+  assert.ok(range && Math.abs(range.range - 2.4) < 0.1, `range ${range?.range}`);
+  assert.equal(dayRange(turns.filter((e) => e.kind === "high")), null);
+  assert.equal(turnStanding(turns[0], turns[0].at + 1, null), "past");
+  assert.equal(turnStanding(turns[1], turns[0].at, turns[1].at), "next");
+  assert.equal(turnStanding(turns[2], turns[0].at, turns[1].at), "later");
+});

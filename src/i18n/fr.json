@@ -2537,5 +2537,13 @@
  "Gezeiten gerade nicht erreichbar": "Marées injoignables pour le moment",
  "Kein Meer an diesem Ort": "Pas de mer à cet endroit",
  "Für {name} gibt das Modell keine Gezeiten her.": "Le modèle n'a pas de marées pour {name}.",
- "Daten von Open-Meteo.com": "Données : Open-Meteo.com"
+ "Daten von Open-Meteo.com": "Données : Open-Meteo.com",
+ "Aktueller Wasserstand": "Niveau actuel",
+ "Bis {kind} {time}": "Jusqu'à {kind} {time}",
+ "Ziel {height}": "Objectif {height}",
+ "{percent} % geschafft": "{percent} % écoulé",
+ "Tageshub": "Marnage du jour",
+ "Vorbei": "Passée",
+ "Nächste Gezeit": "Prochaine marée",
+ "in {h}h{m}m": "dans {h}h{m}m"
 }

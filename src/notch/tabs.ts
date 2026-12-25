@@ -38,6 +38,7 @@ import { QUOTE_LINE_H } from "../features/quotes/QuoteLine";
 import { SEARCH_LINE_H } from "../features/overview/SearchLine";
 import { overviewHeight } from "../features/overview/parts";
 import { settings } from "../settings/store";
+import { design } from "../design/design";
 import { Camera, VideoCamera, Waveform } from "../ui/iconset";
 import { CalendarCheck } from "../ui/iconset";
 import { Eyedropper } from "../ui/iconset";
@@ -106,7 +107,17 @@ export const tabs: NotchTab[] = ([
   { id: "trading", hue: "emerald", label: "Depot", icon: DepotIcon, size: { w: 560, h: 380 }, View: lazyView(() => import("../features/trading/TradingView").then((m) => m.TradingView)) },
   { id: "usage", hue: "purple", label: "AI-Nutzung", icon: Gauge, size: { w: 600, h: 320 }, View: lazyView(() => import("../features/usage/UsageView").then((m) => m.UsageView)) },
   { id: "weather", hue: "sky", label: "Wetter", icon: CloudSun, size: { w: 640, h: 330 }, View: lazyView(() => import("../features/weather/WeatherView").then((m) => m.WeatherView)) },
-  { id: "tides", hue: "blue", label: "Gezeiten", icon: Drop, size: { w: 720, h: 330 }, View: lazyView(() => import("../features/tides/TidesView").then((m) => m.TidesView)) },
+  {
+    id: "tides",
+    hue: "blue",
+    label: "Gezeiten",
+    icon: Drop,
+    // The Crest layout stacks stat cards, curve and turn cards; Material keeps its pill layout's size.
+    get size() {
+      return design.get() === "material" ? { w: 720, h: 330 } : { w: 740, h: 510 };
+    },
+    View: lazyView(() => import("../features/tides/TidesView").then((m) => m.TidesView)),
+  },
   { id: "system", hue: "red", label: "Hardware", icon: Cpu, size: { w: 720, h: 380 }, View: lazyView(() => import("../features/system/SystemView").then((m) => m.SystemView)) },
   { id: "discord", hue: "indigo", label: "Discord", icon: DiscordLogo, size: { w: 520, h: 210 }, View: lazyView(() => import("../features/discord/DiscordView").then((m) => m.DiscordView)) },
   { id: "vault", hue: "slate", label: "Tresor", icon: Vault, size: { w: 560, h: 324 }, View: lazyView(() => import("../features/vault/VaultView").then((m) => m.VaultView)) },
