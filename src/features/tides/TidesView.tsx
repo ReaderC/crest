@@ -460,7 +460,7 @@ function MaterialTides(props: Shown) {
         <div className={card}>
           <div className="flex items-start gap-2.5">
             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary-container">
-              <Waves size={18} weight="regular" className="text-on-secondary-container" />
+              <Waves size={18} weight="bold" className="text-on-secondary-container" />
             </span>
             <div className="min-w-0 flex-1">
               <ScrollLine text={t("Aktueller Wasserstand")} className={label} />

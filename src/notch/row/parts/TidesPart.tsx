@@ -49,7 +49,7 @@ export function TidesPart({ caption }: { caption: string }) {
   const color = useHue("blue");
   return (
     <span className="flex items-center whitespace-nowrap text-footnote font-medium text-label" style={{ gap: GAP, width: tidesWidth(caption) }} title={caption}>
-      <Waves size={ICON} weight="fill" className="shrink-0" style={color ? { color } : undefined} />
+      <Waves size={ICON} weight="bold" className="shrink-0" style={color ? { color } : undefined} />
       <span className="truncate" style={{ maxWidth: MAX }}>
         {caption}
       </span>
