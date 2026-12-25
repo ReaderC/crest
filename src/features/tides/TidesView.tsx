@@ -277,9 +277,9 @@ function CrestTides(props: Shown) {
   const prog = turnProgress(props.data.points, props.now);
   const range = dayRange(turns);
   const signed = (v: number) => `${v >= 0 ? "+" : "−"}${metres(Math.abs(v))}`;
-  const badge = "flex shrink-0 items-center gap-0.5 rounded-full bg-fill-2 px-2 py-0.5 text-caption font-semibold";
-  const card = "min-w-0 rounded-[14px] bg-fill-1 px-3.5 py-3";
-  const label = "truncate text-caption font-medium text-label-3";
+  const badge = "flex shrink-0 items-center gap-0.5 rounded-full bg-fill-2 px-1.5 py-0.5 text-caption whitespace-nowrap font-semibold";
+  const card = "min-w-0 rounded-[14px] bg-fill-1 px-3 py-2.5";
+  const label = "text-caption font-medium whitespace-nowrap text-label-3";
   return (
     <>
       <div className="flex items-center gap-2">
@@ -287,7 +287,7 @@ function CrestTides(props: Shown) {
         {props.credit}
         <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} />
       </div>
-      <div className="mt-1 grid grid-cols-[1.05fr_1.45fr_1fr] gap-2">
+      <div className="mt-1 grid grid-cols-[1.1fr_1.4fr_1.05fr] gap-1.5">
         <div className={card}>
           <div className="flex items-center justify-between gap-2">
             <span className={label}>{t("Aktueller Wasserstand")}</span>
@@ -298,7 +298,7 @@ function CrestTides(props: Shown) {
               </span>
             )}
           </div>
-          <div className="tabular mt-1 text-display font-semibold text-label">{height !== null ? metres(height) : "–"}</div>
+          <div className="tabular mt-0.5 text-[19px] leading-6 font-semibold whitespace-nowrap text-label">{height !== null ? metres(height) : "–"}</div>
           <div className="tabular mt-1 flex items-baseline justify-between text-caption text-label-3">
             <span>{formatTime(props.now)}</span>
             {rate !== null && (
@@ -314,19 +314,19 @@ function CrestTides(props: Shown) {
             <span className={label}>{next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTime(next.at) }) : "–"}</span>
             {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
           </div>
-          <div className="mt-3.5">
-            <Meter percent={prog.percent} height={7} color="var(--hue-blue)" />
+          <div className="mt-2.5">
+            <Meter percent={prog.percent} height={6} color="var(--hue-blue)" />
           </div>
-          <div className="tabular mt-2.5 flex items-baseline justify-between text-caption text-label-3">
+          <div className="tabular mt-2 flex items-baseline justify-between gap-2 text-caption whitespace-nowrap text-label-3">
             <span>{next ? t("Ziel {height}", { height: signed(next.height) }) : ""}</span>
             <span>{t("{percent} % geschafft", { percent: prog.percent })}</span>
           </div>
         </div>
         <div className={card}>
           <div className={label}>{t("Tageshub")}</div>
-          <div className="tabular mt-1 text-display font-semibold text-label">{range ? metres(range.range) : "–"}</div>
+          <div className="tabular mt-0.5 text-[19px] leading-6 font-semibold whitespace-nowrap text-label">{range ? metres(range.range) : "–"}</div>
           {range && (
-            <div className="tabular mt-1 flex items-baseline gap-3 text-caption">
+            <div className="tabular mt-0.5 flex items-baseline gap-2 text-caption whitespace-nowrap">
               <span style={{ color: "var(--color-green)" }}>
                 {t("Hochwasser")} {signed(range.high.height)}
               </span>
@@ -337,17 +337,17 @@ function CrestTides(props: Shown) {
           )}
         </div>
       </div>
-      <div className="mt-2 rounded-[14px] bg-fill-1 px-3 pt-2 pb-1">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={150} detailed />
+      <div className="mt-1.5 rounded-[14px] bg-fill-1 px-3 pt-1.5 pb-1">
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={132} detailed />
       </div>
-      <div className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
+      <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
         {turns.map((e) => {
           const standing = turnStanding(e, props.now, next?.at ?? null);
           const high = e.kind === "high";
           return (
             <div
               key={e.at}
-              className="min-w-0 rounded-[14px] border bg-fill-1 px-3 py-2.5"
+              className="min-w-0 rounded-[14px] border bg-fill-1 px-2.5 py-2"
               style={{ borderColor: standing === "next" ? "var(--hue-blue)" : "transparent" }}
             >
               <div className="flex items-center justify-between gap-1">
@@ -360,7 +360,7 @@ function CrestTides(props: Shown) {
                 </span>
               </div>
               <div className="tabular mt-1 flex items-baseline justify-between gap-1">
-                <span className="text-title font-semibold text-label">{formatTime(e.at)}</span>
+                <span className="text-[14px] leading-5 font-semibold whitespace-nowrap text-label">{formatTime(e.at)}</span>
                 <span className="text-footnote text-label-2">{signed(e.height)}</span>
               </div>
             </div>
@@ -388,9 +388,9 @@ function MaterialTides(props: Shown) {
   const prog = turnProgress(props.data.points, props.now);
   const range = dayRange(turns);
   const signed = (v: number) => `${v >= 0 ? "+" : "−"}${metres(Math.abs(v))}`;
-  const badge = "flex shrink-0 items-center gap-0.5 rounded-full bg-secondary-container px-2 py-0.5 text-caption font-semibold text-on-secondary-container";
-  const card = "min-w-0 rounded-[24px] bg-fill-1 px-4 py-3.5";
-  const label = "truncate text-caption font-medium text-label-3";
+  const badge = "flex shrink-0 items-center gap-0.5 rounded-full bg-secondary-container px-1.5 py-0.5 text-caption whitespace-nowrap font-semibold text-on-secondary-container";
+  const card = "min-w-0 rounded-[24px] bg-fill-1 px-3.5 py-3";
+  const label = "text-caption font-medium whitespace-nowrap text-label-3";
   return (
     <>
       <div className="flex items-center gap-2">
@@ -398,11 +398,11 @@ function MaterialTides(props: Shown) {
         {props.credit}
         <DaySwitch day={props.day} days={props.days} onDay={props.onDay} now={props.now} offset={props.data.offset} />
       </div>
-      <div className="mt-1 grid grid-cols-[1.05fr_1.45fr_1fr] gap-2">
+      <div className="mt-1 grid grid-cols-[1.1fr_1.4fr_1.05fr] gap-1.5">
         <div className={card}>
-          <div className="flex items-start gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary-container">
-              <Drop size={22} weight="regular" className="text-on-secondary-container" />
+          <div className="flex items-start gap-2.5">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary-container">
+              <Drop size={18} weight="regular" className="text-on-secondary-container" />
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
@@ -414,7 +414,7 @@ function MaterialTides(props: Shown) {
                   </span>
                 )}
               </div>
-              <div className="tabular mt-0.5 text-[28px] leading-tight font-medium text-primary">{height !== null ? metres(height) : "–"}</div>
+              <div className="tabular mt-0.5 text-[23px] leading-7 font-medium whitespace-nowrap text-primary">{height !== null ? metres(height) : "–"}</div>
             </div>
           </div>
           <div className="tabular mt-1.5 flex items-baseline justify-between text-caption text-label-3">
@@ -432,17 +432,17 @@ function MaterialTides(props: Shown) {
             <span className={label}>{next ? t("Bis {kind} {time}", { kind: turnWord(next.kind), time: formatTime(next.at) }) : "–"}</span>
             {next && <span className="tabular shrink-0 text-caption font-semibold text-link">{waitWord(next, props.now)}</span>}
           </div>
-          <div className="mt-4">
-            <Meter percent={prog.percent} height={8} color="var(--hue-blue)" />
+          <div className="mt-3">
+            <Meter percent={prog.percent} height={7} color="var(--hue-blue)" />
           </div>
-          <div className="tabular mt-3 flex items-baseline justify-between text-caption text-label-3">
+          <div className="tabular mt-2 flex items-baseline justify-between gap-2 text-caption whitespace-nowrap text-label-3">
             <span>{next ? t("Ziel {height}", { height: signed(next.height) }) : ""}</span>
             <span>{t("{percent} % geschafft", { percent: prog.percent })}</span>
           </div>
         </div>
         <div className={card}>
           <div className={label}>{t("Tageshub")}</div>
-          <div className="tabular mt-0.5 text-[28px] leading-tight font-medium text-primary">{range ? metres(range.range) : "–"}</div>
+          <div className="tabular mt-0.5 text-[23px] leading-7 font-medium whitespace-nowrap text-primary">{range ? metres(range.range) : "–"}</div>
           {range && (
             <div className="tabular mt-1.5 flex items-baseline gap-3 text-caption">
               <span style={{ color: "var(--color-green)" }}>
@@ -455,16 +455,16 @@ function MaterialTides(props: Shown) {
           )}
         </div>
       </div>
-      <div className="mt-2 rounded-[28px] bg-fill-1 px-4 pt-2.5 pb-1.5">
-        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={150} detailed />
+      <div className="mt-1.5 rounded-[28px] bg-fill-1 px-3.5 pt-2 pb-1">
+        <TideCurve points={points} turns={turns} now={props.day === 0 ? props.now : null} h={132} detailed />
       </div>
-      <div className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
+      <div className="mt-1.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${Math.max(1, turns.length)}, minmax(0, 1fr))` }}>
         {turns.map((e) => {
           const standing = turnStanding(e, props.now, next?.at ?? null);
           const high = e.kind === "high";
           const filled = standing === "next";
           return (
-            <div key={e.at} className={`min-w-0 rounded-[20px] px-3.5 py-3 ${filled ? "bg-secondary-container text-on-secondary-container" : "bg-fill-1"}`}>
+            <div key={e.at} className={`min-w-0 rounded-[20px] px-3 py-2.5 ${filled ? "bg-secondary-container text-on-secondary-container" : "bg-fill-1"}`}>
               <div className="flex items-center justify-between gap-1">
                 <span className="flex items-center gap-1 text-footnote font-semibold whitespace-nowrap" style={{ color: high ? "var(--color-green)" : "var(--color-orange)" }}>
                   {high ? <ArrowUp size={10} weight="bold" /> : <ArrowDown size={10} weight="bold" />}
@@ -474,7 +474,7 @@ function MaterialTides(props: Shown) {
                   {standing === "past" ? t("Vorbei") : waitWord(e, props.now)}
                 </span>
               </div>
-              <div className="tabular mt-1 text-title font-semibold">{formatTime(e.at)}</div>
+              <div className="tabular mt-0.5 text-[14px] leading-5 font-semibold whitespace-nowrap">{formatTime(e.at)}</div>
               <div className={`tabular text-footnote ${filled ? "" : "text-label-2"}`}>{signed(e.height)}</div>
             </div>
           );

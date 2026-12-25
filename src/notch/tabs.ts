@@ -111,8 +111,9 @@ export const tabs: NotchTab[] = ([
     hue: "blue",
     label: "Gezeiten",
     icon: Drop,
-    // Both designs stack stat cards, curve and turn cards (the Stitch sketches); the panel is sized for the stack.
-    size: { w: 740, h: 510 },
+    // Both designs stack stat cards, curve and turn cards (the Stitch sketches); the panel takes the whole notch
+    // (740 x 540 is the window's max) and keeps most of the height when shrunk, or the stack truncates.
+    size: { w: 740, h: 540, minH: 500 },
     View: lazyView(() => import("../features/tides/TidesView").then((m) => m.TidesView)),
   },
   { id: "system", hue: "red", label: "Hardware", icon: Cpu, size: { w: 720, h: 380 }, View: lazyView(() => import("../features/system/SystemView").then((m) => m.SystemView)) },
