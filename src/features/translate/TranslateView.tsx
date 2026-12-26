@@ -252,7 +252,7 @@ export function TranslateView() {
   })();
 
   // The right padding is a gutter the corner button sits in: text wraps before it, so the button never covers a line.
-  const field = "h-full w-full resize-none rounded-[12px] bg-fill-1 pt-2 pr-12 pb-2 pl-3 text-body text-label outline-none [scrollbar-width:thin] placeholder:text-label-4";
+  const field = "h-full w-full resize-none rounded-[12px] bg-fill-1 pt-2 pr-9 pb-2 pl-3 text-body text-label outline-none [scrollbar-width:thin] placeholder:text-label-4";
 
   return (
     <div className="flex h-full flex-col gap-2 px-4 pt-1 pb-2">
@@ -296,7 +296,7 @@ export function TranslateView() {
             placeholder={t("Text eingeben oder einfügen")}
             className={field}
           />
-          <div className="absolute right-3 bottom-2">
+          <div className="absolute right-1 bottom-2">
             <HeaderButton label={t("Leeren")} disabled={!text && !shown} onClick={() => clear(true)}>
               <Trash size={14} weight="bold" />
             </HeaderButton>
@@ -304,7 +304,7 @@ export function TranslateView() {
         </div>
         <div className="relative min-w-0 flex-1">
           <textarea readOnly value={shown} aria-label={t("Übersetzung")} placeholder={t("Übersetzung")} className={`${field} text-label-2`} />
-          <div className="absolute right-3 bottom-2">
+          <div className="absolute right-1 bottom-2">
             <HeaderButton label={copied === "ok" ? t("Kopiert") : copied === "failed" ? t("Kopieren fehlgeschlagen") : t("Kopieren")} disabled={!shown} onClick={() => void copy()}>
               {copied === "ok" ? <Check size={14} weight="bold" /> : copied === "failed" ? <X size={14} weight="bold" className="text-red" /> : <Copy size={14} weight="bold" />}
             </HeaderButton>
