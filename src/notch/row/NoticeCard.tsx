@@ -66,7 +66,9 @@ function CardText({ text, textWidth, width, read, speed, busy }: { text: string;
   const [hovered, setHovered] = useState(false);
   return (
     <span className="flex h-[15px] items-center text-label-2" title={read ? text : undefined} onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
-      <Marquee text={text} textWidth={textWidth} width={busy ? width - DOTS_W : width} paused={hovered} once={!read} speed={speed} className="text-caption font-medium text-label-2" />
+      {/* Busy, the text's box shrinks to the text itself when it fits, so the dots sit right after it instead of
+          at the far edge of a column the title stretched; a text too wide still gets the whole room to scroll in. */}
+      <Marquee text={text} textWidth={textWidth} width={busy ? Math.min(textWidth, width - DOTS_W) : width} paused={hovered} once={!read} speed={speed} className="text-caption font-medium text-label-2" />
       {busy && (
         <span className="flex shrink-0 ps-[3px]" style={{ width: DOTS_W }}>
           <BusyDots />
