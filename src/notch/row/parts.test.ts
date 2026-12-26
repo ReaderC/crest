@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BAR_ONLY, CLOSED_DEFAULTS, HIDE_WHEN_PAUSED_DEFAULTS, PART_IDS, besideLyric, closedLyrics, closedLyricsPatch, lyricsButtonAllows, normalizeClosed, normalizeHideWhenPaused, normalizePet, partTool, pausedMusicVisibility, shownLoads, shownWhileMusicOnly, trackCaption } from "./parts.ts";
+import { BAR_ONLY, CLOSED_DEFAULTS, HIDE_WHEN_PAUSED_DEFAULTS, PART_IDS, besideLyric, closedLyrics, closedLyricsActive, closedLyricsPatch, lyricsButtonAllows, normalizeClosed, normalizeHideWhenPaused, normalizePet, partTool, pausedMusicVisibility, shownLoads, shownWhileMusicOnly, trackCaption } from "./parts.ts";
 
 test("defaults and upgrade", () => {
   assert.deepEqual(normalizeClosed(undefined), CLOSED_DEFAULTS);
@@ -112,6 +112,14 @@ test("the title part's Lyrics switch shows and turns off every lyric in the clos
   assert.equal(closedLyrics({ titleLyrics: false, notchLyrics: true }), true);
   assert.deepEqual(closedLyricsPatch(false), { titleLyrics: false, notchLyrics: false });
   assert.deepEqual(closedLyricsPatch(true), { titleLyrics: true });
+});
+
+test("closedLyricsActive requires notchLyrics or an enabled title part (#255)", () => {
+  // Taskbar title lyrics can set titleLyrics while the closed notch Title part stays off.
+  assert.equal(closedLyricsActive({ parts: { title: false } }, { titleLyrics: true, notchLyrics: false }), false);
+  assert.equal(closedLyricsActive({ parts: { title: true } }, { titleLyrics: true, notchLyrics: false }), true);
+  assert.equal(closedLyricsActive({ parts: { title: false } }, { titleLyrics: false, notchLyrics: true }), true);
+  assert.equal(closedLyricsActive({ parts: { title: false } }, { titleLyrics: false, notchLyrics: false }), false);
 });
 
 test("with its switch on, the lyrics button in Music also shows and hides the closed notch's lyrics (#209)", () => {

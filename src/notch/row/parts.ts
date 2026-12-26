@@ -91,6 +91,10 @@ export const shownWhileMusicOnly = (id: PartId, gaming: boolean, titleLyric: boo
 export const closedLyrics = (music: { titleLyrics: boolean; notchLyrics: boolean }) => music.titleLyrics || music.notchLyrics;
 export const closedLyricsPatch = (on: boolean): { titleLyrics: boolean; notchLyrics?: boolean } => (on ? { titleLyrics: true } : { titleLyrics: false, notchLyrics: false });
 
+/** Whether closed-notch lyrics can actually show: `titleLyrics` also drives the taskbar widget, so in the closed notch it counts only while the Title part is on (#255). */
+export const closedLyricsActive = (closed: { parts: { title: boolean } }, music: { titleLyrics: boolean; notchLyrics: boolean }) =>
+  music.notchLyrics || (closed.parts.title && music.titleLyrics);
+
 /** With its switch on (Settings > Display > Music), the closed notch shows lyrics only while the lyrics button in Music is on (#209). */
 export const lyricsButtonAllows = (music: { lyricsOpen: boolean; closedFollowsButton: boolean }) => !music.closedFollowsButton || music.lyricsOpen;
 
