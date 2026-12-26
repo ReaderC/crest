@@ -2537,6 +2537,7 @@
  "Modell aus Ask": "Ask 的模型",
  "Modell zum Übersetzen": "翻译用模型",
  "Nichts markiert": "没有选中文本",
+ "Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "密码框不自动读取。如需翻译，请自行复制并粘贴到翻译工具",
  "Übersetzung in der Notch": "刘海中的译文",
  "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "译文在刘海上滚动显示的最大字数；全文在工具中查看。",
  "bis {n} Zeichen": "最多 {n} 字",

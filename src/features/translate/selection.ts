@@ -203,15 +203,17 @@ async function translate(id: number, source: string, stop: AbortController) {
 
 /** The shortcut's text: "" when nothing was selected. Started once in the notch window (main.tsx). */
 export function startTranslateSelection() {
-  windowShell.onTranslateSelection((text) => {
+  windowShell.onTranslateSelection((text, password) => {
     const source = text.trim();
     if (!source) {
       // Nothing selected is a stray press, not a new translation: it must not cancel one already running,
-      // and while one runs its busy card is feedback enough.
+      // and while one runs its busy card is feedback enough. A password field says so, rather than
+      // "nothing selected" over a selection the user can see.
       if (selectionCard.get()?.state === "busy") return;
       const id = nextId++;
-      pendingSelection.set({ id, source: "", text: "", error: t("Nichts markiert") });
-      return show({ id, state: "error", origin: "selection", source: "", text: t("Nichts markiert"), truncated: false }, 4000);
+      const note = password ? t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen") : t("Nichts markiert");
+      pendingSelection.set({ id, source: "", text: "", error: note });
+      return show({ id, state: "error", origin: "selection", source: "", text: note, truncated: false }, 4000);
     }
     const { id, stop } = beginTranslateRun(source, "selection", true);
     void translate(id, source, stop);

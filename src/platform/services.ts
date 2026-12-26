@@ -2277,10 +2277,10 @@ export const windowShell = {
     const off = listen("notch://todo-done", handler);
     return () => void off.then((f) => f());
   },
-  /** The translate-selection shortcut: the selected text, "" when nothing was selected. */
-  onTranslateSelection: (handler: (text: string) => void): (() => void) => {
+  /** The translate-selection shortcut: the selected text ("" when nothing was selected), and whether it sits in a password field, which is refused. */
+  onTranslateSelection: (handler: (text: string, password: boolean) => void): (() => void) => {
     if (!isNative || !isNotchWindow) return () => {};
-    const off = listen<string>("notch://translate-selection", (e) => handler(e.payload));
+    const off = listen<{ text: string; password: boolean }>("notch://translate-selection", (e) => handler(e.payload.text, e.payload.password));
     return () => void off.then((f) => f());
   },
   crashLog: (text: string) => {

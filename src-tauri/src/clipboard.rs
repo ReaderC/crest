@@ -362,37 +362,38 @@ static CAPTURE_LOCK: Mutex<()> = Mutex::new(());
 /// app in front decides what its copy carries, and no private mark can be added to it from here.
 static CAPTURING: AtomicBool = AtomicBool::new(false);
 
-/// The selected text in the app in front, for translating it (shell.rs). First UI Automation reads the
-/// selection directly, leaving the clipboard alone; apps that expose none (self-drawn ones like WeChat)
-/// fall back to Ctrl+C, read, put the old text back. "" when nothing was selected or the app would not copy.
+/// The selected text in the app in front, for translating it (shell.rs), and whether it sits in a password
+/// field. First UI Automation reads the selection directly, leaving the clipboard alone; apps that expose
+/// none (self-drawn ones like WeChat) fall back to Ctrl+C, read, put the old text back. "" when nothing was
+/// selected or the app would not copy. A password field is refused either way — read or copied, never — and
+/// told apart from an empty selection, so the notch can say why instead of "nothing selected".
 /// Only text is saved and restored on the fallback: an image, files or rich-text formatting on the clipboard
 /// are lost to the copy, as with any Ctrl+C. The restore is marked private (vault.rs), so histories do not
 /// record it; the selection itself may still land in one (not Crest's own, see CAPTURING).
 #[cfg(windows)]
-pub fn capture_selection(uia: bool) -> String {
+pub fn capture_selection(uia: bool) -> (String, bool) {
     let _guard = CAPTURE_LOCK.lock().unwrap();
-    if uia {
-        if let Some(text) = uia_selection() {
-            return text;
-        }
+    if let Some(found) = uia_selection(uia) {
+        return found;
     }
-    copy_selection()
+    (copy_selection(), false)
 }
 
 /// The selection through UI Automation's TextPattern, on its own thread with a short wait: a hung app
 /// must not hold the shortcut (the thread is left to finish on its own then). None when the focused
-/// element has no text pattern or no selection — the caller copies instead.
+/// element has no text pattern or no selection — the caller copies instead. The password check runs even
+/// with direct reading switched off (`read` false): copying a password field's selection is no better.
 #[cfg(windows)]
-fn uia_selection() -> Option<String> {
+fn uia_selection(read: bool) -> Option<(String, bool)> {
     let (tx, rx) = std::sync::mpsc::channel();
     thread::spawn(move || {
-        let _ = tx.send(uia_read());
+        let _ = tx.send(uia_read(read));
     });
     rx.recv_timeout(Duration::from_millis(300)).ok().flatten()
 }
 
 #[cfg(windows)]
-fn uia_read() -> Option<String> {
+fn uia_read(read: bool) -> Option<(String, bool)> {
     use windows::core::Interface;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::System::Variant::{VariantClear, VariantToBoolean};
@@ -402,13 +403,16 @@ fn uia_read() -> Option<String> {
         let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
         let focused = automation.GetFocusedElement().ok()?;
         // A password field's selection is never read — and the caller must not copy it either, so this
-        // answers Some("") rather than None: capture_selection takes it as the (empty) selection.
+        // answers the refusal rather than None, which would fall through to the copy.
         if let Ok(mut value) = focused.GetCurrentPropertyValue(UIA_IsPasswordPropertyId) {
             let password = VariantToBoolean(&value).is_ok_and(|b| b.as_bool());
             let _ = VariantClear(&mut value);
             if password {
-                return Some(String::new());
+                return Some((String::new(), true));
             }
+        }
+        if !read {
+            return None;
         }
         let pattern: IUIAutomationTextPattern = focused.GetCurrentPattern(UIA_TextPatternId).ok()?.cast().ok()?;
         let ranges = pattern.GetSelection().ok()?;
@@ -418,7 +422,7 @@ fn uia_read() -> Option<String> {
         // One past the tool's 5,000-character limit, so an over-long selection still reads as over-long
         // there without hauling the whole of it through first.
         let text = ranges.GetElement(0).ok()?.GetText(5001).ok()?.to_string();
-        (!text.trim().is_empty()).then_some(text)
+        (!text.trim().is_empty()).then_some((text, false))
     }
 }
 
@@ -538,7 +542,7 @@ unsafe extern "system" fn double_copy_proc(code: i32, wparam: windows::Win32::Fo
                             String::new()
                         };
                         if let Some(app) = DOUBLE_COPY_APP.get() {
-                            let _ = app.emit_to("notch", "notch://translate-selection", text);
+                            let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": false }));
                         }
                     });
                     return CallNextHookEx(None, code, wparam, lparam);

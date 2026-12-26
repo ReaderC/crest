@@ -2537,6 +2537,7 @@
  "Modell aus Ask": "Model from Ask",
  "Modell zum Übersetzen": "Model for translating",
  "Nichts markiert": "Nothing selected",
+ "Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "Password fields are not read automatically. To translate, copy it yourself and paste it into the tool",
  "Übersetzung in der Notch": "Translation in the notch",
  "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "Maximum number of characters of the translation scrolling in the notch; the full text is in the tool",
  "bis {n} Zeichen": "up to {n} characters",

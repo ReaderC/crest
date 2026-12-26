@@ -2537,6 +2537,7 @@
  "Modell aus Ask": "نموذج Ask",
  "Modell zum Übersetzen": "نموذج الترجمة",
  "Nichts markiert": "لا شيء محدد",
+ "Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "لا تُقرأ حقول كلمة المرور تلقائيًا. للترجمة، انسخها بنفسك والصقها في الأداة",
  "Übersetzung in der Notch": "الترجمة في الشق",
  "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "الحد الأقصى لعدد أحرف الترجمة التي تمرّ في الشق؛ النص الكامل موجود في الأداة",
  "bis {n} Zeichen": "حتى {n} حرفًا",

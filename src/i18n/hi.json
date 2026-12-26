@@ -2537,6 +2537,7 @@
  "Modell aus Ask": "Ask का मॉडल",
  "Modell zum Übersetzen": "अनुवाद के लिए मॉडल",
  "Nichts markiert": "कुछ चयनित नहीं",
+ "Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "पासवर्ड फ़ील्ड अपने आप नहीं पढ़े जाते। अनुवाद के लिए खुद कॉपी करके टूल में पेस्ट करें",
  "Übersetzung in der Notch": "नॉच में अनुवाद",
  "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "नॉच में स्क्रॉल होने वाले अनुवाद के अक्षरों की अधिकतम संख्या; पूरा पाठ टूल में है",
  "bis {n} Zeichen": "{n} अक्षरों तक",

@@ -2537,6 +2537,7 @@
  "Modell aus Ask": "Modèle d'Ask",
  "Modell zum Übersetzen": "Modèle pour traduire",
  "Nichts markiert": "Rien de sélectionné",
+ "Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "Les champs de mot de passe ne sont pas lus automatiquement. Pour traduire, copiez-le vous-même et collez-le dans l'outil",
  "Übersetzung in der Notch": "Traduction dans l'encoche",
  "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "Nombre maximal de caractères de la traduction qui défile dans l'encoche ; le texte entier se trouve dans l'outil",
  "bis {n} Zeichen": "jusqu'à {n} caractères",

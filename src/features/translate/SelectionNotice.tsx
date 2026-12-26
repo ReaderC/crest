@@ -1,4 +1,6 @@
-import { ArrowsOutSimple, Copy, Translate, X } from "../../ui/iconset";
+import type { ReactNode } from "react";
+import { ArrowsOutSimple, CheckCircle, Copy, Translate, WarningCircle, X } from "../../ui/iconset";
+import { BusyDots } from "../../ui/BusyDots";
 import { NOTICE_BUTTON, NoticeButton, useNoticeHover } from "../../notch/row/NoticeButton";
 import { noticeCard } from "../../notch/row/NoticeCard";
 import { openOn } from "../../notch/nav";
@@ -18,12 +20,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
   const done = card.state === "done";
   const openable = card.state !== "busy";
   const buttons = openable ? 3 : 1;
-  const open = () => {
-    dismissSelection(true);
-    // The tool may be off (the shortcut stands alone): keep it visible for this open (selection.ts).
-    selectionPanel.set(true);
-    openOn("translate");
-  };
+  const open = openSelection;
   return noticeCard(
     {
       key: `translate:${card.id}:${card.state}`,
@@ -79,4 +76,46 @@ function ExpandButton({ label, onClick }: { label: string; onClick: () => void }
       <ArrowsOutSimple size={12} weight="bold" />
     </button>
   );
+}
+
+/** Open the tool on the card's whole text (the tool may be off — the shortcut stands alone — so keep it visible for this open). */
+function openSelection() {
+  dismissSelection(true);
+  selectionPanel.set(true);
+  openOn("translate");
+}
+
+/**
+ * The same translation on a side edge, where the column has no room for the card's text: the state as an
+ * icon — translating with its animated dots, done, failed — and a click that opens the tool with the whole
+ * text, as the card's does. The busy icon cancels instead, like the busy card's close button: there is
+ * nothing whole to show yet. Unlike the passive text notices that stay off the column, this one is an
+ * answer the user is waiting for, so its state must show there too.
+ */
+export function selectionColumn(card: SelectionCard): { w: number; h: number; draw: () => ReactNode } {
+  const busy = card.state === "busy";
+  const label = busy ? card.text : card.state === "done" ? t("Im Werkzeug öffnen") : card.text;
+  return {
+    w: 17,
+    h: busy ? 24 : 20,
+    draw: () => (
+      <button
+        aria-label={label}
+        title={label}
+        className="pointer-events-auto flex flex-col items-center justify-center"
+        style={{ gap: 4, color: card.state === "error" ? "var(--color-red)" : card.state === "done" ? "var(--color-green)" : "var(--accent)" }}
+        onClick={(e) => {
+          if (busy) {
+            e.stopPropagation();
+            dismissSelection();
+          } else {
+            openSelection();
+          }
+        }}
+      >
+        {busy ? <Translate size={17} weight="fill" /> : card.state === "done" ? <CheckCircle size={17} weight="fill" /> : <WarningCircle size={17} weight="fill" />}
+        {busy && <BusyDots />}
+      </button>
+    ),
+  };
 }

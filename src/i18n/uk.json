@@ -2536,6 +2536,7 @@
  "Modell aus Ask": "Модель з Ask",
  "Modell zum Übersetzen": "Модель для перекладу",
  "Nichts markiert": "Нічого не виділено",
+ "Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "Поля пароля не читаються автоматично. Щоб перекласти, скопіюйте самі й вставте в інструмент",
  "Übersetzung in der Notch": "Переклад у виїмці",
  "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "Максимальна кількість символів перекладу, що прокручується у виїмці; весь текст міститься в інструменті",
  "bis {n} Zeichen": "до {n} символів",
