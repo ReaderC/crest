@@ -410,14 +410,7 @@ fn copy_selection() -> String {
     }
     let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
     // Back what was there before ("" clears it when there was no text).
-    match &before {
-        Some(old) => {
-            let _ = crate::vault::copy_private(old, false);
-        }
-        None => {
-            let _ = crate::vault::copy_private("", false);
-        }
-    }
+    let _ = crate::vault::copy_private(before.as_deref().unwrap_or(""), false);
     text
 }
 

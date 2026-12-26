@@ -2196,7 +2196,7 @@ export interface HotkeyConfig {
   search: string;
   /** Complete the bar's Next to-do objective: only while the bar and Next to-do widget are on. */
   todoDone: string;
-  /** Translate the selected text in the closed notch: only while the Translate tool is on. */
+  /** Translate the selected text in the closed notch, also with the Translate tool off; clearing the shortcut turns it off. */
   translateSelection: string;
   /** Read the selection through UI Automation before copying it (clipboard.rs). */
   translateUia: boolean;

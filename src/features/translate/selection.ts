@@ -7,7 +7,7 @@ import { settings } from "../../settings/store";
 import { providerInfo, streamChat } from "../ask/providers";
 import { offlineStatus, translateOffline } from "../now-playing/offlineEngine";
 import { askReady } from "../taskbar/search/understand";
-import { cardMs, cardText, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic";
+import { cardMs, cardText, joinLines, linesOf, MAX_CHARS, plan, providerPrompt, sourceOf, targetOf } from "./logic";
 
 /*
  * Translate the selection (the shortcut in shell.rs copies it and sends the text here): the same engines as the
@@ -70,7 +70,7 @@ async function translate(id: number, source: string) {
     pendingSelection.set({ source, text: "", error: text });
     show({ id, state: "error", source, text, truncated: false }, cardMs(text, s.translate.cardSpeed));
   };
-  if (p.kind === "too-long") return fail(t("Zu lang: höchstens {max} Zeichen", { max: 5000 }));
+  if (p.kind === "too-long") return fail(t("Zu lang: höchstens {max} Zeichen", { max: MAX_CHARS }));
   if (p.kind === "same") return fail(t("Der Text ist schon auf {lang}", { lang: new Intl.DisplayNames([lang()], { type: "language" }).of(to) ?? to }));
   if (p.kind === "pick") return fail(t("Sprache nicht erkannt, bitte oben wählen"));
   if (p.kind === "download") return fail(t("Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten"));
