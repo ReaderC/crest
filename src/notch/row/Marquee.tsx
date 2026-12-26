@@ -8,7 +8,7 @@ export function Marquee({ text, textWidth, width, paused, once, stay, endless, s
   const overflow = textWidth - width;
   const cycle = useMemo(() => {
     if (overflow <= 0.5) return null;
-    if (stay) return stayCycle(overflow, speed);
+    if (stay) return stayCycle(overflow);
     const c = marqueeCycle(overflow, speed);
     return once ? { ...c, done: (played: number) => played >= c.period - 1e-9 } : c;
   }, [overflow, once, stay, speed]);

@@ -28,6 +28,7 @@ import { normalizeRainRadius, type RainRadius } from "../features/weather/rain";
 import { LYRIC_SOURCE_DEFAULTS, normalizeSources, type LyricSourceSetting } from "../features/now-playing/lyricSources";
 import { normalizeSearch, type SearchSetting } from "../features/overview/search";
 import { TASKBAR_DEFAULTS, normalizeTaskbar, type TaskbarSettings } from "../features/taskbar/model";
+import { CARD_MAXES, CARD_SPEEDS } from "../features/translate/logic";
 import { normalizeCloudflare, type CloudflareZone } from "../features/cloudflare/cloudflare";
 import { WALLPAPER_DEFAULTS, normalizeWallpapers, type WallpaperSettings } from "../features/wallpapers/model";
 
@@ -217,7 +218,7 @@ export interface Settings {
   clipPaste: boolean;
   /** Note tool: lines that start with "- ", "1. " or "- [ ] " are drawn as bullets, numbers and checkboxes (ListNote in NotesView). Off by default: the note stays the plain text field. */
   noteLists: boolean;
-  /** Translate tool: the target language ("" = Crest's own), whether DeepL (with saved API key, #207) or the Ask provider translates. Both off by default: text would leave the PC. */
+  /** Translate tool and selection: the target language ("" = Crest's own), whether DeepL (with saved API key, #207) or the Ask provider translates (both off by default: text would leave the PC), a model of its own for translating, the card's length and speed, direct selection reading, and double Ctrl+C. */
   translate: { target: string; provider: boolean; deepl: boolean; model: string; cardMax: number; cardSpeed: number; uia: boolean; doubleCopy: boolean };
   /** Crest's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
@@ -460,8 +461,8 @@ function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s 
       // A model of its own for translating ("" = the one set in Ask): a flagship there need not bill every selection.
       model: typeof s.translate?.model === "string" ? s.translate.model.trim().slice(0, 200) : "",
       // How much of a translation the closed notch's card scrolls through; the rest waits in the tool.
-      cardMax: [80, 160, 320].includes(s.translate?.cardMax as number) ? (s.translate!.cardMax as number) : 160,
-      cardSpeed: [16, 24, 40].includes(s.translate?.cardSpeed as number) ? (s.translate!.cardSpeed as number) : 24,
+      cardMax: (CARD_MAXES as readonly number[]).includes(s.translate?.cardMax as number) ? (s.translate!.cardMax as number) : 160,
+      cardSpeed: (CARD_SPEEDS as readonly number[]).includes(s.translate?.cardSpeed as number) ? (s.translate!.cardSpeed as number) : 24,
       // UI Automation first, copying only as the fallback; off only when switched off.
       uia: s.translate?.uia !== false,
       doubleCopy: s.translate?.doubleCopy === true,

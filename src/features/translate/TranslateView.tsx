@@ -14,7 +14,7 @@ import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
 import { notchOpen } from "../../notch/useNotchState";
 import { LANGS, MAX_CHARS, joinLines, linesOf, panelCardAction, panelCardOnHide, plan, providerPrompt, sourceOf, targetOf } from "./logic";
-import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, pendingSelection, selectionCard, showTranslateCard } from "./selection";
+import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, onTranslateRunSuperseded, pendingSelection, selectionCard, showTranslateCard } from "./selection";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -63,9 +63,18 @@ function panelGone() {
   lastOutcome = null;
   if (!outcome || !panelCardOnHide(Date.now() - outcome.at)) return;
   const card = selectionCard.get();
-  if (card?.id === outcome.id && card.state !== "busy") return;
+  if (card && card.id >= outcome.id) return;
   showTranslateCard(outcome.id, outcome.source, outcome.state, outcome.text);
 }
+
+// Superseded by a newer translation (the shortcut's, say): the tool is no longer busy, even though the old
+// engine — DeepL or the local worker, neither takes a signal — may answer late. Its answer is dropped by
+// the stale check in translate(); the busy state must not wait for it.
+onTranslateRunSuperseded((id) => {
+  if (currentRun?.id !== id) return;
+  currentRun = null;
+  busyState.set(false);
+});
 
 /** A pause after the last keystroke before the local models translate on their own. */
 const AUTO_MS = 600;
@@ -104,7 +113,7 @@ export function TranslateView() {
     return () => {
       live = false;
     };
-  }, [ask, s.translate.deepl]);
+  }, [ask, s.translate.deepl, s.translate.model]);
 
   // Expanded from the selection's card: its source and whole translation, without translating again;
   // a failed selection brings its whole error instead.
@@ -164,6 +173,8 @@ export function TranslateView() {
     // its answer is dropped here instead of overwriting the newer state or carding itself.
     const stale = () => stop.signal.aborted || currentRun?.id !== id;
     const finish = (out: string) => {
+      // An empty answer is a failure, not a blank translation. German, like a backend error: tBackend below.
+      if (!out.trim()) throw new Error("Übersetzung fehlgeschlagen");
       result.set({ key, text: out, via: p.kind });
       const action = panelCardAction(manual, panelVisible);
       if (action === "show") finishTranslateCard(id, out, p.kind);
@@ -273,6 +284,8 @@ export function TranslateView() {
     // Cancels the tool's run and takes its card down; a run the shortcut already superseded is not this one's
     // to cancel, and its card is not this one's to clear (selection.ts cancelTranslateRun).
     if (currentRun) cancelTranslateRun(currentRun.id);
+    const card = selectionCard.get();
+    if (card?.origin === "panel") clearTranslateCard(card.id);
     lastOutcome = null;
     if (withResult) result.set({ key: "", text: "", via: null });
     errorState.set(null);

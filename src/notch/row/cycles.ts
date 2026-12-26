@@ -51,8 +51,8 @@ export function marqueeCycle(overflow: number, speed: number = MARQUEE.speed): C
 }
 
 /** A lyric line: one lap of the marquee, then it stays at its end until the next line replaces it, however long the line lasts. */
-export function stayCycle(overflow: number, speed?: number): Cycle & { done(played: number): boolean } {
-  const c = marqueeCycle(overflow, speed);
+export function stayCycle(overflow: number): Cycle & { done(played: number): boolean } {
+  const c = marqueeCycle(overflow);
   return { ...c, done: (played) => Number.isFinite(played) && played >= c.period - 1e-9, doneAt: c.period - MARQUEE.rest };
 }
 

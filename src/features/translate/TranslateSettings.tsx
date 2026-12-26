@@ -5,7 +5,7 @@ import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
 import { noWinApis } from "../../platform/native";
 import { HotkeyRow } from "../window/WindowSettings";
-import { CARD_SPEEDS, LANGS } from "./logic";
+import { CARD_MAXES, CARD_SPEEDS, LANGS } from "./logic";
 
 /**
  * Settings > Tools: the Translate tool's target language, DeepL API key (#207), and the provider set in Ask.
@@ -65,7 +65,7 @@ export function TranslateSettings() {
       <Row icon="keyboard" label={t("Übersetzung in der Notch")} hint={t("Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug")}>
         <Select
           value={String(s.translate.cardMax)}
-          options={[80, 160, 320].map((n) => ({ value: String(n), label: t("bis {n} Zeichen", { n }) }))}
+          options={CARD_MAXES.map((n) => ({ value: String(n), label: t("bis {n} Zeichen", { n }) }))}
           onChange={(v) => set({ cardMax: Number(v) })}
         />
       </Row>

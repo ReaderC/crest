@@ -28,7 +28,7 @@ interface Status {
   pairs: [string, number, boolean][];
 }
 
-export type Plan =
+type Plan =
   | { kind: "empty" }
   | { kind: "too-long" }
   /** The text is already in the target language. */
@@ -107,6 +107,8 @@ export function cardMs(text: string, speed = 24): number {
 
 /** The card's marquee speeds in px/s (Settings): slow, the row's own, fast. */
 export const CARD_SPEEDS = [16, 24, 40] as const;
+/** How much of a translation the card scrolls through (Settings), in characters. */
+export const CARD_MAXES = [80, 160, 320] as const;
 
 /**
  * What a tool translation's end does with its card: one started by hand shows its answer or failure on the
@@ -128,7 +130,7 @@ export function panelCardOnHide(ageMs: number): boolean {
 }
 
 /** How a selection translation ended: the card shows done and error, stays quiet on cancelled. */
-export type SelectionRun =
+type SelectionRun =
   | { kind: "done"; text: string }
   | { kind: "timeout" }
   | { kind: "cancelled" }

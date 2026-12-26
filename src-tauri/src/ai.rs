@@ -111,12 +111,17 @@ pub async fn stream_chat(
         other => return Err(format!("Unbekannter Anbieter: {other}")),
     };
 
-    let client = reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         // Reasoning models can think for a while before the first token.
-        .read_timeout(Duration::from_secs(180))
-        .build()
-        .map_err(|e| e.to_string())?;
+        .read_timeout(Duration::from_secs(180));
+    if config.provider == "custom" {
+        // A redirect would re-send the request body — the text being asked about or translated — to
+        // wherever it points. The named providers' own endpoints are fixed; a custom one is the user's
+        // address and gets no say in forwarding it.
+        builder = builder.redirect(reqwest::redirect::Policy::none());
+    }
+    let client = builder.build().map_err(|e| e.to_string())?;
 
     let request = if anthropic {
         let mut body = json!({
@@ -196,7 +201,7 @@ pub async fn stream_chat(
     if !got_text {
         let body: Value = serde_json::from_slice(&plain).unwrap_or_default();
         if let Some(err) = body.get("error") {
-            return Err(err["message"].as_str().unwrap_or("Fehler vom Anbieter").to_string());
+            return Err(short(err["message"].as_str().unwrap_or("Fehler vom Anbieter")));
         }
         let text = if anthropic { &body["content"][0]["text"] } else { &body["choices"][0]["message"]["content"] };
         match text.as_str().filter(|t| !t.is_empty()) {
@@ -222,7 +227,9 @@ fn sse_line(line: &str, anthropic: bool, on_delta: &mut impl FnMut(&str), got_te
     }
     let Ok(event) = serde_json::from_str::<Value>(data) else { return Ok(false) };
     if let Some(err) = event.get("error") {
-        return Err(err["message"].as_str().unwrap_or("Fehler vom Anbieter").to_string());
+        // Capped like an HTTP error's detail: a provider echoing the input back in its error must not put
+        // the whole of it on the notch card, and a broken endpoint must not hand back an unbounded string.
+        return Err(short(err["message"].as_str().unwrap_or("Fehler vom Anbieter")));
     }
     let text = if anthropic {
         (event["type"] == "content_block_delta" && event["delta"]["type"] == "text_delta")

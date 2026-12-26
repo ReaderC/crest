@@ -19,7 +19,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
   const openable = card.state !== "busy";
   const buttons = openable ? 3 : 1;
   const open = () => {
-    dismissSelection();
+    dismissSelection(true);
     // The tool may be off (the shortcut stands alone): keep it visible for this open (selection.ts).
     selectionPanel.set(true);
     openOn("translate");
@@ -28,6 +28,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
     {
       key: `translate:${card.id}:${card.state}`,
       icon: <Translate size={16} weight="fill" />,
+      // Required by the card spec but never drawn: the colour below replaces it.
       hue: "cyan",
       // The theme's accent, not a fixed hue: the card follows the chosen theme (closed-notch ink sets --accent).
       color: "var(--accent)",
@@ -48,7 +49,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
             </NoticeButton>
           )}
           {openable && <ExpandButton label={card.truncated ? t("Ganze Übersetzung im Werkzeug öffnen") : t("Im Werkzeug öffnen")} onClick={open} />}
-          <NoticeButton label={t("Schließen")} onClick={dismissSelection}>
+          <NoticeButton label={t("Schließen")} onClick={() => dismissSelection()}>
             <X size={12} weight="bold" />
           </NoticeButton>
         </>

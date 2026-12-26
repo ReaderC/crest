@@ -10,7 +10,8 @@ import { askReady } from "../taskbar/search/understand";
 import { cardMs, cardText, joinLines, linesOf, MAX_CHARS, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
 
 /*
- * Translate the selection (the shortcut in shell.rs copies it and sends the text here): the same engines as the
+ * Translate the selection (shell.rs reads it — UI Automation first, a copy as fallback — or a double Ctrl+C
+ * sends what was copied): the same engines as the
  * tool, the answer on a card in the closed notch (SelectionNotice.tsx) that scrolls through it once and goes.
  * Long answers are capped on the card; the whole text waits in the tool (pendingSelection). A translation
  * started by hand in the tool (TranslateView.tsx) shares the card and the one running slot below, so leaving
@@ -40,17 +41,28 @@ export const selectionCard = createStore<SelectionCard | null>(null);
  */
 export const selectionPanel = createStore(false);
 /** What expanding the card puts into the tool: the source and its whole translation, or the whole error. */
-export const pendingSelection = createStore<{ source: string; text: string; error?: string; via?: "local" | "provider" | "deepl" } | null>(null);
+export const pendingSelection = createStore<{ id: number; source: string; text: string; error?: string; via?: "local" | "provider" | "deepl" } | null>(null);
 
 let nextId = 1;
 let timer: number | undefined;
 /** The one translation running, the shortcut's or the tool's: a newer one takes its place and aborts it. */
 let running: { id: number; stop: AbortController } | null = null;
+/** Told when a run is superseded, so the tool can drop its busy state at once instead of when the old engine
+ * (DeepL, the local worker — neither takes a signal) eventually answers. */
+let superseded: ((id: number) => void) | null = null;
+export function onTranslateRunSuperseded(fn: (id: number) => void) {
+  superseded = fn;
+}
 
 function show(card: SelectionCard, ms?: number) {
   window.clearTimeout(timer);
   selectionCard.set({ ...card, ms });
-  if (ms) timer = window.setTimeout(() => selectionCard.set((c) => (c?.id === card.id ? null : c)), ms);
+  if (ms)
+    timer = window.setTimeout(() => {
+      // The card going takes its pending text with it: the selection is not kept past its card.
+      if (pendingSelection.get()?.id === card.id) pendingSelection.set(null);
+      selectionCard.set((c) => (c?.id === card.id ? null : c));
+    }, ms);
 }
 
 /**
@@ -59,6 +71,7 @@ function show(card: SelectionCard, ms?: number) {
  * without, a busy card the aborted run left behind goes, but a done or error card stays for its own time.
  */
 export function beginTranslateRun(source: string, origin: SelectionCard["origin"], card: boolean): { id: number; stop: AbortController } {
+  if (running) superseded?.(running.id);
   running?.stop.abort();
   const id = nextId++;
   const stop = new AbortController();
@@ -84,22 +97,31 @@ export function cancelTranslateRun(id: number) {
   clearTranslateCard(id);
 }
 
-/** The busy card becomes the answer, capped and timed as the selection's is; a card no longer this run's stays. */
+/** An outcome card: the answer capped and timed as the selection's is, the failure whole, so it can be read and copied. */
+function outcomeCard(id: number, origin: SelectionCard["origin"], source: string, state: "done" | "error", text: string) {
+  const s = settings.get().translate;
+  if (state === "done") {
+    const capped = cardText(text, s.cardMax);
+    show({ id, state, origin, source, text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
+  } else {
+    show({ id, state, origin, source, text, truncated: false }, cardMs(text, s.cardSpeed));
+  }
+}
+
+/** The busy card becomes the answer; a card no longer this run's stays. */
 export function finishTranslateCard(id: number, text: string, via?: "local" | "provider" | "deepl") {
   const card = selectionCard.get();
   if (card?.id !== id || card.state !== "busy") return;
-  const s = settings.get().translate;
-  const capped = cardText(text, s.cardMax);
-  if (card.origin === "selection") pendingSelection.set({ source: card.source, text, via });
-  show({ ...card, state: "done", text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
+  if (card.origin === "selection") pendingSelection.set({ id, source: card.source, text, via });
+  outcomeCard(id, card.origin, card.source, "done", text);
 }
 
-/** The busy card becomes the failure, whole, so it can be read and copied; a card no longer this run's stays. */
+/** The busy card becomes the failure; a card no longer this run's stays. */
 export function failTranslateCard(id: number, text: string) {
   const card = selectionCard.get();
   if (card?.id !== id || card.state !== "busy") return;
-  if (card.origin === "selection") pendingSelection.set({ source: card.source, text: "", error: text });
-  show({ ...card, state: "error", text, truncated: false }, cardMs(text, settings.get().translate.cardSpeed));
+  if (card.origin === "selection") pendingSelection.set({ id, source: card.source, text: "", error: text });
+  outcomeCard(id, card.origin, card.source, "error", text);
 }
 
 /**
@@ -108,23 +130,18 @@ export function failTranslateCard(id: number, text: string) {
  * (TranslateView.tsx). The result and the whole error already wait in the tool, as a panel card's do.
  */
 export function showTranslateCard(id: number, source: string, state: "done" | "error", text: string) {
-  const s = settings.get().translate;
-  if (state === "done") {
-    const capped = cardText(text, s.cardMax);
-    show({ id, state, origin: "panel", source, text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
-  } else {
-    show({ id, state, origin: "panel", source, text, truncated: false }, cardMs(text, s.cardSpeed));
-  }
+  outcomeCard(id, "panel", source, state, text);
 }
 
 /**
  * The card's close button, and opening the tool from it. Only a busy card cancels its run: closing a done or
  * error card must not abort an unrelated translation (the tool's automatic one, or a newer run) behind it.
  */
-export function dismissSelection() {
+export function dismissSelection(keepPending = false) {
   const card = selectionCard.get();
   window.clearTimeout(timer);
   if (card?.state === "busy" && running?.id === card.id) running.stop.abort();
+  if (!keepPending && card && pendingSelection.get()?.id === card.id) pendingSelection.set(null);
   selectionCard.set(null);
 }
 
@@ -143,6 +160,8 @@ async function translate(id: number, source: string, stop: AbortController) {
       secrets.has(`ai.${ask.provider}`).catch(() => false),
       secrets.has("translate.deepl").catch(() => false),
     ]);
+    // Cancelled or superseded while the keys were checked: the text goes nowhere.
+    if (stop.signal.aborted) return;
     // The model set for translating stands in for Ask's, so a flagship there need not bill every selection.
     const config = { ...ask.configs[ask.provider], ...(s.translate.model ? { model: s.translate.model } : {}), effort: "off" as const };
     const useProvider = s.translate.provider && askReady(ask.provider, config, askKey);
@@ -154,7 +173,8 @@ async function translate(id: number, source: string, stop: AbortController) {
     if (p.kind === "same") return fail(t("Der Text ist schon auf {lang}", { lang: new Intl.DisplayNames([lang()], { type: "language" }).of(to) ?? to }));
     if (p.kind === "pick") return fail(t("Sprache nicht erkannt, bitte oben wählen"));
     if (p.kind === "download") return fail(t("Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten"));
-    if (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl") return clearTranslateCard(id);
+    // The entry already turned an empty selection away; this only narrows the plan to its engines.
+    if (p.kind === "empty") return clearTranslateCard(id);
     kind = p.kind;
     const work = async (signal: AbortSignal): Promise<string> => {
       if (p.kind === "local") {
@@ -172,6 +192,7 @@ async function translate(id: number, source: string, stop: AbortController) {
     if (run.kind === "cancelled" || selectionCard.get()?.id !== id) return;
     if (run.kind === "timeout") return fail(t("Zeitüberschreitung: keine Antwort nach 60 Sekunden"));
     if (run.kind === "error") throw run.error;
+    if (!run.text.trim()) return fail(t("Übersetzung fehlgeschlagen"));
     finishTranslateCard(id, run.text, p.kind);
   } catch (e) {
     if (stop.signal.aborted || selectionCard.get()?.id !== id) return;
@@ -185,9 +206,12 @@ export function startTranslateSelection() {
   windowShell.onTranslateSelection((text) => {
     const source = text.trim();
     if (!source) {
-      const { id } = beginTranslateRun(source, "selection", false);
-      pendingSelection.set({ source: "", text: "", error: t("Nichts markiert") });
-      return show({ id, state: "error", origin: "selection", source: "", text: t("Nichts markiert"), truncated: false }, 3000);
+      // Nothing selected is a stray press, not a new translation: it must not cancel one already running,
+      // and while one runs its busy card is feedback enough.
+      if (selectionCard.get()?.state === "busy") return;
+      const id = nextId++;
+      pendingSelection.set({ id, source: "", text: "", error: t("Nichts markiert") });
+      return show({ id, state: "error", origin: "selection", source: "", text: t("Nichts markiert"), truncated: false }, 4000);
     }
     const { id, stop } = beginTranslateRun(source, "selection", true);
     void translate(id, source, stop);

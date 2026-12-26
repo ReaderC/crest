@@ -114,9 +114,21 @@ export async function translateOffline(pairs: [string, string][], lines: string[
   const transfer = [wasm, ...models.flatMap((m) => Object.values(m))].filter((b): b is ArrayBuffer => b instanceof ArrayBuffer);
   const result = new Promise<string[]>((resolve, reject) => waiting.set(id, { resolve, reject }));
   worker.postMessage({ id, wasm, models, lines }, transfer);
+  // The worker takes no signal and answers in order: one stuck task would block every later local
+  // translation behind it. A minute is far past any real answer, so past it the worker is replaced.
+  let watchdog = 0;
   try {
-    return await result;
+    return await Promise.race([
+      result,
+      new Promise<never>((_, reject) => {
+        watchdog = window.setTimeout(() => {
+          closeWorker();
+          reject(new Error("timeout"));
+        }, 60_000);
+      }),
+    ]);
   } finally {
+    window.clearTimeout(watchdog);
     if (waiting.size === 0) idle = window.setTimeout(closeWorker, IDLE_MS);
   }
 }

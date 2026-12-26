@@ -353,14 +353,24 @@ fn ctrl_v() -> [INPUT; 4] {
     [key(VK_CONTROL, Default::default()), key(VK_V, Default::default()), key(VK_V, KEYEVENTF_KEYUP), key(VK_CONTROL, KEYEVENTF_KEYUP)]
 }
 
+/// One capture at a time: a repeated shortcut must not interleave two save-copy-restore rounds, whose
+/// "old text" would then be the first round's selection, left on the clipboard at the end.
+#[cfg(windows)]
+static CAPTURE_LOCK: Mutex<()> = Mutex::new(());
+/// While a capture's simulated copy is on the clipboard, Crest's own history poll (spawn) records nothing:
+/// the selection is not a copy the user made. Other histories (Win+V, cloud) may still take it — only the
+/// app in front decides what its copy carries, and no private mark can be added to it from here.
+static CAPTURING: AtomicBool = AtomicBool::new(false);
+
 /// The selected text in the app in front, for translating it (shell.rs). First UI Automation reads the
 /// selection directly, leaving the clipboard alone; apps that expose none (self-drawn ones like WeChat)
 /// fall back to Ctrl+C, read, put the old text back. "" when nothing was selected or the app would not copy.
-/// Only text is saved and restored on the fallback: an image or files on the clipboard are lost to the copy,
-/// as with any Ctrl+C. The restore is marked private (vault.rs), so histories do not record it; the
-/// selection itself may still land in one.
+/// Only text is saved and restored on the fallback: an image, files or rich-text formatting on the clipboard
+/// are lost to the copy, as with any Ctrl+C. The restore is marked private (vault.rs), so histories do not
+/// record it; the selection itself may still land in one (not Crest's own, see CAPTURING).
 #[cfg(windows)]
 pub fn capture_selection(uia: bool) -> String {
+    let _guard = CAPTURE_LOCK.lock().unwrap();
     if uia {
         if let Some(text) = uia_selection() {
             return text;
@@ -385,17 +395,29 @@ fn uia_selection() -> Option<String> {
 fn uia_read() -> Option<String> {
     use windows::core::Interface;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
-    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_TextPatternId};
+    use windows::Win32::System::Variant::{VariantClear, VariantToBoolean};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_IsPasswordPropertyId, UIA_TextPatternId};
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
         let focused = automation.GetFocusedElement().ok()?;
+        // A password field's selection is never read — and the caller must not copy it either, so this
+        // answers Some("") rather than None: capture_selection takes it as the (empty) selection.
+        if let Ok(mut value) = focused.GetCurrentPropertyValue(UIA_IsPasswordPropertyId) {
+            let password = VariantToBoolean(&value).is_ok_and(|b| b.as_bool());
+            let _ = VariantClear(&mut value);
+            if password {
+                return Some(String::new());
+            }
+        }
         let pattern: IUIAutomationTextPattern = focused.GetCurrentPattern(UIA_TextPatternId).ok()?.cast().ok()?;
         let ranges = pattern.GetSelection().ok()?;
         if ranges.Length().ok()? < 1 {
             return None;
         }
-        let text = ranges.GetElement(0).ok()?.GetText(-1).ok()?.to_string();
+        // One past the tool's 5,000-character limit, so an over-long selection still reads as over-long
+        // there without hauling the whole of it through first.
+        let text = ranges.GetElement(0).ok()?.GetText(5001).ok()?.to_string();
         (!text.trim().is_empty()).then_some(text)
     }
 }
@@ -404,13 +426,26 @@ fn uia_read() -> Option<String> {
 fn copy_selection() -> String {
     let before = arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
     let seq = unsafe { GetClipboardSequenceNumber() };
+    CAPTURING.store(true, Ordering::Relaxed);
     unsafe { SendInput(&ctrl_c(), std::mem::size_of::<INPUT>() as i32) };
     if !wait_for(Duration::from_millis(600), || unsafe { GetClipboardSequenceNumber() } != seq) {
+        CAPTURING.store(false, Ordering::Relaxed);
         return String::new();
     }
+    let copied = unsafe { GetClipboardSequenceNumber() };
     let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
-    // Back what was there before ("" clears it when there was no text).
-    let _ = crate::vault::copy_private(before.as_deref().unwrap_or(""), false);
+    // Back what was there before ("" clears it when there was no text) — but only while the clipboard still
+    // holds this capture's copy: a newer copy by the user or another app is theirs, not ours to overwrite.
+    // One retry, so a momentarily held clipboard does not leave the selection behind to be pasted later.
+    if unsafe { GetClipboardSequenceNumber() } == copied
+        && crate::vault::copy_private(before.as_deref().unwrap_or(""), false).is_err()
+    {
+        thread::sleep(Duration::from_millis(50));
+        if unsafe { GetClipboardSequenceNumber() } == copied {
+            let _ = crate::vault::copy_private(before.as_deref().unwrap_or(""), false);
+        }
+    }
+    CAPTURING.store(false, Ordering::Relaxed);
     text
 }
 
@@ -471,12 +506,20 @@ pub fn set_double_copy(app: &AppHandle, on: bool) {
 
 #[cfg(windows)]
 unsafe extern "system" fn double_copy_proc(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_C, VK_CONTROL};
-    use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, WM_KEYDOWN};
-    if code >= 0 && wparam.0 as u32 == WM_KEYDOWN && DOUBLE_COPY.load(Ordering::Relaxed) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_C, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
+    use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, WM_KEYDOWN, WM_KEYUP};
+    // Holding Ctrl+C down repeats keydown with no keyup between: only a press after a release counts, so a
+    // held copy (a terminal's, say) never adds up to a double. Ctrl+Shift+C and friends are other commands,
+    // not copies, and do not count either.
+    static C_DOWN: AtomicBool = AtomicBool::new(false);
+    if code >= 0 && DOUBLE_COPY.load(Ordering::Relaxed) {
         let key = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-        let ctrl = GetAsyncKeyState(VK_CONTROL.0 as i32) < 0;
-        if key.vkCode == VK_C.0 as u32 && ctrl && !key.flags.contains(LLKHF_INJECTED) && !own_window_in_front() {
+        if key.vkCode == VK_C.0 as u32 && wparam.0 as u32 == WM_KEYUP {
+            C_DOWN.store(false, Ordering::Relaxed);
+        }
+        let down = |vk: VIRTUAL_KEY| GetAsyncKeyState(vk.0 as i32) < 0;
+        let plain_copy = down(VK_CONTROL) && !down(VK_MENU) && !down(VK_SHIFT) && !down(VK_LWIN) && !down(VK_RWIN);
+        if wparam.0 as u32 == WM_KEYDOWN && key.vkCode == VK_C.0 as u32 && plain_copy && !C_DOWN.swap(true, Ordering::Relaxed) && !key.flags.contains(LLKHF_INJECTED) && !own_window_in_front() {
             let now = Instant::now();
             let mut last = LAST_COPY.lock().unwrap();
             if let Some((at, before)) = *last {
@@ -703,6 +746,11 @@ pub fn spawn(app: AppHandle) {
             thread::sleep(POLL);
             let seq = unsafe { GetClipboardSequenceNumber() };
             if seq == *state.last_seq.lock().unwrap() {
+                continue;
+            }
+            // A selection capture's simulated copy is not the user's copy (CAPTURING): step over it.
+            if CAPTURING.load(Ordering::Relaxed) {
+                *state.last_seq.lock().unwrap() = seq;
                 continue;
             }
 

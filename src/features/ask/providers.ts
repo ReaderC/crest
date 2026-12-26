@@ -49,8 +49,12 @@ export async function streamChat(
   });
   const onAbort = () => void invoke("ai_cancel", { id });
   signal.addEventListener("abort", onAbort);
-  // Stop pressed while the listener was being set up.
-  if (signal.aborted) onAbort();
+  // Stop pressed while the listener was being set up: the text is not sent at all.
+  if (signal.aborted) {
+    signal.removeEventListener("abort", onAbort);
+    off();
+    return;
+  }
   try {
     await invoke("ai_chat", { id, config: { provider, ...config, system }, messages });
   } catch (e) {
