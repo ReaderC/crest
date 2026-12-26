@@ -2553,19 +2553,19 @@
  "Ganze Übersetzung im Werkzeug öffnen": "ツールで訳文全体を開く",
  "Im Werkzeug öffnen": "ツールで開く",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "翻訳エンジンがありません：「翻訳」ツールでモデルをダウンロードするか、プロバイダーをオンにしてください",
- "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "空欄の場合は Ask のモデルが使われます。ここに入力したモデルは翻訳にのみ適用されます。",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.": "空欄の場合は Ask で設定したモデルを使います。ここに入力したモデルは翻訳専用で、同じプロバイダーのものである必要があります。",
  "Modell aus Ask": "Ask のモデル",
  "Modell zum Übersetzen": "翻訳用モデル",
  "Nichts markiert": "何も選択されていません",
  "Übersetzung in der Notch": "ノッチ内の翻訳",
- "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "翻訳は閉じたノッチを一度スクロールします。最大でこの文字数までで、全文はツール内にあります",
+ "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "ノッチでスクロールする翻訳の最大文字数。全文はツール内にあります",
  "bis {n} Zeichen": "最大 {n} 文字",
  "Laufgeschwindigkeit in der Notch": "ノッチ内のスクロール速度",
  "Wie schnell die Übersetzung durch die geschlossene Notch läuft": "閉じたノッチを訳文がスクロールする速さ",
  "Langsam": "遅い",
  "Zeitüberschreitung: keine Antwort nach 60 Sekunden": "タイムアウト：60秒経っても応答がありません",
  "Auswahl direkt lesen": "選択範囲を直接読む",
- "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.": "Windowsのアクセシビリティで選択テキストを読み、クリップボードに触れません。読めない場合はコピーして元の内容に戻します。",
+ "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Windows のアクセシビリティで選択テキストを読み取ります。クリップボードは使いません。失敗した場合はコピーに切り替え、元のクリップボードのテキストを復元します。",
  "Zweimal Strg+C übersetzt": "Ctrl+Cを2回で翻訳",
- "Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch": "続けて2回コピーすると、閉じたノッチでコピーしたテキストを翻訳します"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "続けて2回コピーするとノッチで選択範囲の翻訳が始まります"
 }

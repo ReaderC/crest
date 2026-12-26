@@ -2553,19 +2553,19 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Open the whole translation in the tool",
  "Im Werkzeug öffnen": "Open in the tool",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "No translator ready: download a model or turn on a provider in the Translate tool",
- "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Left empty, the model from Ask is used. A model entered here applies to translating only.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.": "Leave empty to use the model set in Ask. A model entered here is only used for translation and must come from the same provider.",
  "Modell aus Ask": "Model from Ask",
  "Modell zum Übersetzen": "Model for translating",
  "Nichts markiert": "Nothing selected",
  "Übersetzung in der Notch": "Translation in the notch",
- "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "The translation scrolls through the closed notch once, up to this many characters; the whole text is in the tool",
+ "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "Maximum number of characters of the translation scrolling in the notch; the full text is in the tool",
  "bis {n} Zeichen": "up to {n} characters",
  "Laufgeschwindigkeit in der Notch": "Scroll speed in the notch",
  "Wie schnell die Übersetzung durch die geschlossene Notch läuft": "How fast the translation scrolls through the closed notch",
  "Langsam": "Slow",
  "Zeitüberschreitung: keine Antwort nach 60 Sekunden": "Timed out: no answer after 60 seconds",
  "Auswahl direkt lesen": "Read the selection directly",
- "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.": "Reads the marked text through Windows accessibility, without touching the clipboard. Where that fails, it copies and puts the old content back.",
+ "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Reads the selected text through Windows accessibility, without using the clipboard. If that fails, it falls back to copying and restores the previous clipboard text.",
  "Zweimal Strg+C übersetzt": "Double Ctrl+C translates",
- "Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch": "Copying twice in a row translates the copied text in the closed notch"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Copying twice in a row triggers selection translation in the notch"
 }

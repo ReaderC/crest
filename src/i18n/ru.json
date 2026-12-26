@@ -2553,19 +2553,19 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Открыть весь перевод в инструменте",
  "Im Werkzeug öffnen": "Открыть в инструменте",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Переводчик не готов: загрузите модель или включите поставщика в инструменте «Перевод»",
- "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Если оставить пустым, используется модель из Ask. Модель, указанная здесь, применяется только к переводу.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.": "Оставьте пустым, чтобы использовать модель из Ask. Модель, указанная здесь, используется только для перевода и должна быть от того же провайдера.",
  "Modell aus Ask": "Модель из Ask",
  "Modell zum Übersetzen": "Модель для перевода",
  "Nichts markiert": "Ничего не выделено",
  "Übersetzung in der Notch": "Перевод в выемке",
- "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "Перевод один раз прокручивается в закрытой выемке, не более этого числа символов; весь текст находится в инструменте",
+ "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "Максимальное число символов перевода, прокручиваемого в выемке; весь текст находится в инструменте",
  "bis {n} Zeichen": "до {n} символов",
  "Laufgeschwindigkeit in der Notch": "Скорость прокрутки в выемке",
  "Wie schnell die Übersetzung durch die geschlossene Notch läuft": "Как быстро перевод прокручивается в закрытой выемке",
  "Langsam": "Медленно",
  "Zeitüberschreitung: keine Antwort nach 60 Sekunden": "Время вышло: нет ответа через 60 секунд",
  "Auswahl direkt lesen": "Читать выделение напрямую",
- "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.": "Читает выделенный текст через специальные возможности Windows, не трогая буфер обмена. Если не выходит, копирует и возвращает прежнее содержимое.",
+ "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Читает выделенный текст через специальные возможности Windows, не используя буфер обмена. Если не получится, копирует и восстанавливает прежний текст буфера обмена.",
  "Zweimal Strg+C übersetzt": "Двойное Ctrl+C переводит",
- "Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch": "Копирование дважды подряд переводит скопированный текст в закрытой чёлке"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Копирование дважды подряд запускает перевод выделенного в чёлке"
 }

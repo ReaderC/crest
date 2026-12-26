@@ -2553,19 +2553,19 @@
  "Ganze Übersetzung im Werkzeug öffnen": "فتح الترجمة كاملة في الأداة",
  "Im Werkzeug öffnen": "الفتح في الأداة",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "لا مترجم جاهز: نزّل نموذجًا أو شغّل مزوّدًا في أداة الترجمة",
- "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "إذا تُرك فارغًا يُستخدم نموذج Ask. النموذج المُدخل هنا ينطبق على الترجمة فقط.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.": "اتركه فارغًا لاستخدام النموذج المضبوط في Ask. النموذج المُدخل هنا يُستخدم للترجمة فقط ويجب أن يكون من نفس المزوّد.",
  "Modell aus Ask": "نموذج Ask",
  "Modell zum Übersetzen": "نموذج الترجمة",
  "Nichts markiert": "لا شيء محدد",
  "Übersetzung in der Notch": "الترجمة في الشق",
- "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "تمرّ الترجمة مرة واحدة في الشق المغلق، حتى هذا العدد من الأحرف؛ النص الكامل موجود في الأداة",
+ "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "الحد الأقصى لعدد أحرف الترجمة التي تمرّ في الشق؛ النص الكامل موجود في الأداة",
  "bis {n} Zeichen": "حتى {n} حرفًا",
  "Laufgeschwindigkeit in der Notch": "سرعة التمرير في الشق",
  "Wie schnell die Übersetzung durch die geschlossene Notch läuft": "مدى سرعة تمرير الترجمة عبر الشق المغلق",
  "Langsam": "بطيء",
  "Zeitüberschreitung: keine Antwort nach 60 Sekunden": "انتهت المهلة: لا رد بعد 60 ثانية",
  "Auswahl direkt lesen": "قراءة التحديد مباشرة",
- "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.": "يقرأ النص المحدد عبر إمكانية الوصول في Windows دون لمس الحافظة. وإن تعذّر، ينسخ ويعيد المحتوى السابق.",
+ "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "يقرأ النص المحدد عبر إمكانية الوصول في Windows دون استخدام الحافظة. إذا فشل ذلك، يلجأ إلى النسخ ويستعيد نص الحافظة السابق.",
  "Zweimal Strg+C übersetzt": "النقر المزدوج على Ctrl+C يترجم",
- "Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch": "النسخ مرتين متتاليتين يترجم النص المنسوخ في النتوء المغلق"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "النسخ مرتين متتاليتين يُطلق ترجمة التحديد في النتوء"
 }

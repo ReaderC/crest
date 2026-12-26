@@ -2553,19 +2553,19 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Відкрити весь переклад в інструменті",
  "Im Werkzeug öffnen": "Відкрити в інструменті",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Перекладач не готовий: завантажте модель або увімкніть постачальника в інструменті «Переклад»",
- "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Якщо залишити порожнім, використовується модель з Ask. Модель, вказана тут, застосовується лише до перекладу.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.": "Залиште порожнім, щоб використовувати модель із Ask. Модель, вказана тут, використовується лише для перекладу й має бути від того самого провайдера.",
  "Modell aus Ask": "Модель з Ask",
  "Modell zum Übersetzen": "Модель для перекладу",
  "Nichts markiert": "Нічого не виділено",
  "Übersetzung in der Notch": "Переклад у виїмці",
- "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "Переклад один раз прокручується в закритій виїмці, не більше цієї кількості символів; весь текст міститься в інструменті",
+ "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "Максимальна кількість символів перекладу, що прокручується у виїмці; весь текст міститься в інструменті",
  "bis {n} Zeichen": "до {n} символів",
  "Laufgeschwindigkeit in der Notch": "Швидкість прокручування у вирізі",
  "Wie schnell die Übersetzung durch die geschlossene Notch läuft": "Як швидко переклад прокручується в закритому вирізі",
  "Langsam": "Повільно",
  "Zeitüberschreitung: keine Antwort nach 60 Sekunden": "Час вийшов: немає відповіді через 60 секунд",
  "Auswahl direkt lesen": "Читати виділення напряму",
- "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.": "Читає виділений текст через спеціальні можливості Windows, не чіпаючи буфер обміну. Якщо не вдається, копіює й повертає попередній вміст.",
+ "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Читає виділений текст через спеціальні можливості Windows, не використовуючи буфер обміну. Якщо не вдасться, копіює й відновлює попередній текст буфера обміну.",
  "Zweimal Strg+C übersetzt": "Подвійне Ctrl+C перекладає",
- "Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch": "Копіювання двічі поспіль перекладає скопійований текст у закритій чубці"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Копіювання двічі поспіль запускає переклад виділеного в чубці"
 }

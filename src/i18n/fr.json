@@ -2553,19 +2553,19 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Ouvrir toute la traduction dans l'outil",
  "Im Werkzeug öffnen": "Ouvrir dans l'outil",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Aucun traducteur prêt : téléchargez un modèle ou activez un fournisseur dans l'outil Traduire",
- "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Laissé vide, le modèle d'Ask est utilisé. Un modèle saisi ici ne s'applique qu'à la traduction.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.": "Laissez vide pour utiliser le modèle défini dans Ask. Un modèle saisi ici ne sert qu'à la traduction et doit venir du même fournisseur.",
  "Modell aus Ask": "Modèle d'Ask",
  "Modell zum Übersetzen": "Modèle pour traduire",
  "Nichts markiert": "Rien de sélectionné",
  "Übersetzung in der Notch": "Traduction dans l'encoche",
- "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "La traduction défile une fois dans l'encoche fermée, jusqu'à ce nombre de caractères ; le texte entier se trouve dans l'outil",
+ "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "Nombre maximal de caractères de la traduction qui défile dans l'encoche ; le texte entier se trouve dans l'outil",
  "bis {n} Zeichen": "jusqu'à {n} caractères",
  "Laufgeschwindigkeit in der Notch": "Vitesse de défilement dans l'encoche",
  "Wie schnell die Übersetzung durch die geschlossene Notch läuft": "La vitesse à laquelle la traduction défile dans l'encoche fermée",
  "Langsam": "Lente",
  "Zeitüberschreitung: keine Antwort nach 60 Sekunden": "Délai dépassé : aucune réponse après 60 secondes",
  "Auswahl direkt lesen": "Lire la sélection directement",
- "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.": "Lit le texte marqué via l'accessibilité de Windows, sans toucher au presse-papiers. Sinon, il copie et remet l'ancien contenu.",
+ "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Lit le texte sélectionné via l'accessibilité de Windows, sans utiliser le presse-papiers. En cas d'échec, il recourt à la copie et restaure l'ancien texte du presse-papiers.",
  "Zweimal Strg+C übersetzt": "Double Ctrl+C traduit",
- "Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch": "Copier deux fois de suite traduit le texte copié dans l'encoche fermée"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Copier deux fois de suite déclenche la traduction de la sélection dans l'encoche"
 }

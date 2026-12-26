@@ -47,22 +47,22 @@ export function TranslateSettings() {
         <Switch label={t("Anbieter von Ask nutzen")} checked={s.translate.provider} onChange={(provider) => set({ provider })} />
       </Row>
       {s.translate.provider && (
-        <Row icon="smart_toy" label={t("Modell zum Übersetzen")} hint={t("Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.")}>
+        <Row icon="smart_toy" label={t("Modell zum Übersetzen")} hint={t("Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.")}>
           <TextField value={s.translate.model} onChange={(model) => set({ model })} placeholder={t("Modell aus Ask")} width="w-48" />
         </Row>
       )}
       {!noWinApis && <HotkeyRow kind="translateSelection" icon="translate" />}
       {!noWinApis && (
-        <Row icon="visibility" label={t("Auswahl direkt lesen")} hint={t("Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.")}>
+        <Row icon="visibility" label={t("Auswahl direkt lesen")} hint={t("Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.")}>
           <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />
         </Row>
       )}
       {!noWinApis && (
-        <Row icon="content_copy" label={t("Zweimal Strg+C übersetzt")} hint={t("Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch")}>
+        <Row icon="content_copy" label={t("Zweimal Strg+C übersetzt")} hint={t("Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus")}>
           <Switch label={t("Zweimal Strg+C übersetzt")} checked={s.translate.doubleCopy} onChange={(doubleCopy) => set({ doubleCopy })} />
         </Row>
       )}
-      <Row icon="keyboard" label={t("Übersetzung in der Notch")} hint={t("Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug")}>
+      <Row icon="keyboard" label={t("Übersetzung in der Notch")} hint={t("Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug")}>
         <Select
           value={String(s.translate.cardMax)}
           options={[80, 160, 320].map((n) => ({ value: String(n), label: t("bis {n} Zeichen", { n }) }))}

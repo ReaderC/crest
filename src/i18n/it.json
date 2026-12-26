@@ -2553,19 +2553,19 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Apri l'intera traduzione nello strumento",
  "Im Werkzeug öffnen": "Apri nello strumento",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Nessun traduttore pronto: scarica un modello o attiva un provider nello strumento Traduci",
- "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Se lasciato vuoto, viene usato il modello di Ask. Un modello inserito qui vale solo per la traduzione.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.": "Lascia vuoto per usare il modello impostato in Ask. Un modello inserito qui serve solo per la traduzione e deve essere dello stesso fornitore.",
  "Modell aus Ask": "Modello di Ask",
  "Modell zum Übersetzen": "Modello per tradurre",
  "Nichts markiert": "Nessuna selezione",
  "Übersetzung in der Notch": "Traduzione nella tacca",
- "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "La traduzione scorre una volta nella tacca chiusa, fino a questo numero di caratteri; il testo intero è nello strumento",
+ "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "Numero massimo di caratteri della traduzione che scorre nella tacca; il testo intero è nello strumento",
  "bis {n} Zeichen": "fino a {n} caratteri",
  "Laufgeschwindigkeit in der Notch": "Velocità di scorrimento nella tacca",
  "Wie schnell die Übersetzung durch die geschlossene Notch läuft": "La velocità con cui la traduzione scorre nella tacca chiusa",
  "Langsam": "Lenta",
  "Zeitüberschreitung: keine Antwort nach 60 Sekunden": "Tempo scaduto: nessuna risposta dopo 60 secondi",
  "Auswahl direkt lesen": "Leggi la selezione direttamente",
- "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.": "Legge il testo selezionato tramite l'accessibilità di Windows, senza toccare gli appunti. Se non riesce, copia e ripristina il contenuto precedente.",
+ "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Legge il testo selezionato tramite l'accessibilità di Windows, senza usare gli appunti. Se non riesce, ricorre alla copia e ripristina il testo precedente degli appunti.",
  "Zweimal Strg+C übersetzt": "Doppio Ctrl+C traduce",
- "Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch": "Copiare due volte di seguito traduce il testo copiato nella tacca chiusa"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Copiare due volte di seguito attiva la traduzione della selezione nella tacca"
 }

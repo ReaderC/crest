@@ -2553,19 +2553,19 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Abrir toda la traducción en la herramienta",
  "Im Werkzeug öffnen": "Abrir en la herramienta",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Sin traductor listo: descarga un modelo o activa un proveedor en la herramienta Traducir",
- "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Si se deja vacío, se usa el modelo de Ask. Un modelo indicado aquí se aplica solo a la traducción.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.": "Déjalo vacío para usar el modelo configurado en Ask. Un modelo introducido aquí solo se usa para traducir y debe ser del mismo proveedor.",
  "Modell aus Ask": "Modelo de Ask",
  "Modell zum Übersetzen": "Modelo para traducir",
  "Nichts markiert": "Nada seleccionado",
  "Übersetzung in der Notch": "Traducción en la muesca",
- "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "La traducción se desplaza una vez por la muesca cerrada, hasta este número de caracteres; el texto completo está en la herramienta",
+ "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "Número máximo de caracteres de la traducción que se desplaza en la muesca; el texto completo está en la herramienta",
  "bis {n} Zeichen": "hasta {n} caracteres",
  "Laufgeschwindigkeit in der Notch": "Velocidad de desplazamiento en la muesca",
  "Wie schnell die Übersetzung durch die geschlossene Notch läuft": "La rapidez con la que la traducción se desplaza por la muesca cerrada",
  "Langsam": "Lenta",
  "Zeitüberschreitung: keine Antwort nach 60 Sekunden": "Tiempo agotado: sin respuesta tras 60 segundos",
  "Auswahl direkt lesen": "Leer la selección directamente",
- "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.": "Lee el texto marcado mediante la accesibilidad de Windows, sin tocar el portapapeles. Si no puede, copia y restaura el contenido anterior.",
+ "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Lee el texto seleccionado mediante la accesibilidad de Windows, sin usar el portapapeles. Si eso falla, recurre a copiar y restaura el texto anterior del portapapeles.",
  "Zweimal Strg+C übersetzt": "Doble Ctrl+C traduce",
- "Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch": "Copiar dos veces seguidas traduce el texto copiado en la muesca cerrada"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Copiar dos veces seguidas activa la traducción de la selección en la muesca"
 }

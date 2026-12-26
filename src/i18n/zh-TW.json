@@ -2553,19 +2553,19 @@
  "Ganze Übersetzung im Werkzeug öffnen": "在工具中開啟完整譯文",
  "Im Werkzeug öffnen": "在工具中開啟",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "沒有可用的翻譯來源：在「翻譯」工具中下載模型或開啟一個提供商",
- "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "留空時使用 Ask 中設定的模型；在此填寫的模型僅用於翻譯。",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.": "留空時使用 Ask 中設定的模型；在此填寫的模型僅用於翻譯，且須為同一服務商提供的模型。",
  "Modell aus Ask": "Ask 的模型",
  "Modell zum Übersetzen": "翻譯用模型",
  "Nichts markiert": "沒有選取文字",
  "Übersetzung in der Notch": "瀏海中的譯文",
- "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "譯文在收起的瀏海上滾動一遍，最多顯示所選字數；全文在工具中查看",
+ "Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug": "譯文在瀏海上滾動顯示的最大字數；全文在工具中查看。",
  "bis {n} Zeichen": "最多 {n} 字",
  "Laufgeschwindigkeit in der Notch": "瀏海捲動速度",
  "Wie schnell die Übersetzung durch die geschlossene Notch läuft": "譯文在收起的瀏海上捲動的速度",
  "Langsam": "慢",
  "Zeitüberschreitung: keine Antwort nach 60 Sekunden": "逾時：60 秒沒有回應",
  "Auswahl direkt lesen": "直接讀取選取文字",
- "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.": "透過 Windows 輔助功能讀取選取文字，不碰剪貼簿。讀不到時才複製，並還原原內容。",
+ "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "透過 Windows 輔助功能讀取選取文字，不使用剪貼簿；讀取失敗時將退回使用複製，並恢復原剪貼簿文字。",
  "Zweimal Strg+C übersetzt": "連按兩次 Ctrl+C 翻譯",
- "Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch": "連續複製兩次，在收起的瀏海翻譯複製的文字"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "連續複製兩次，在瀏海上觸發取詞翻譯。"
 }
