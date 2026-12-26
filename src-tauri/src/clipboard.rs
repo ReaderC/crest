@@ -442,7 +442,18 @@ static DOUBLE_COPY: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static DOUBLE_COPY_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 #[cfg(windows)]
-static LAST_COPY: Mutex<Option<Instant>> = Mutex::new(None);
+static LAST_COPY: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
+
+/// Whether a copy landed since `before`: the clipboard sequence number moved. For double Ctrl+C the
+/// baseline is taken before the first press, not the second: the first press is the one that copies the
+/// selection, and the second copy of the same selection does not move the number in apps that no-op a
+/// copy that changes nothing, so a baseline before the second press would turn those away. A baseline
+/// before the first press still proves a copy landed during the gesture — a stale clipboard from before
+/// it (a password copied earlier, a copy that failed) keeps its number and is never sent on.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn copy_landed(before: u32, now: u32) -> bool {
+    before != now
+}
 
 #[cfg(windows)]
 pub fn set_double_copy(app: &AppHandle, on: bool) {
@@ -468,19 +479,29 @@ unsafe extern "system" fn double_copy_proc(code: i32, wparam: windows::Win32::Fo
         if key.vkCode == VK_C.0 as u32 && ctrl && !key.flags.contains(LLKHF_INJECTED) && !own_window_in_front() {
             let now = Instant::now();
             let mut last = LAST_COPY.lock().unwrap();
-            if last.is_some_and(|at| now.duration_since(at) < Duration::from_millis(500)) {
-                *last = None;
-                drop(last);
-                // The second copy lands a moment later; read once it has.
-                thread::spawn(|| {
-                    thread::sleep(Duration::from_millis(150));
-                    if let (Some(app), Ok(text)) = (DOUBLE_COPY_APP.get(), arboard::Clipboard::new().and_then(|mut c| c.get_text())) {
-                        let _ = app.emit_to("notch", "notch://translate-selection", text);
-                    }
-                });
-            } else {
-                *last = Some(now);
+            if let Some((at, before)) = *last {
+                if now.duration_since(at) < Duration::from_millis(500) {
+                    *last = None;
+                    drop(last);
+                    thread::spawn(move || {
+                        // The copy lands a moment later (a slow app may only deliver the first one now):
+                        // wait for the sequence number to move, as the shortcut's copy does. Unmoved means
+                        // nothing was selected or the copy failed, and what is on the clipboard is not the
+                        // selection — send the empty text that shows "nothing selected", never the stale one.
+                        let landed = wait_for(Duration::from_millis(600), || copy_landed(before, unsafe { GetClipboardSequenceNumber() }));
+                        let text = if landed {
+                            arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default()
+                        } else {
+                            String::new()
+                        };
+                        if let Some(app) = DOUBLE_COPY_APP.get() {
+                            let _ = app.emit_to("notch", "notch://translate-selection", text);
+                        }
+                    });
+                    return CallNextHookEx(None, code, wparam, lparam);
+                }
             }
+            *last = Some((now, unsafe { GetClipboardSequenceNumber() }));
         }
     }
     CallNextHookEx(None, code, wparam, lparam)
@@ -1024,6 +1045,15 @@ mod tests {
             polls == 3
         }));
         assert_eq!(polls, 3);
+    }
+
+    #[test]
+    fn a_copy_counts_only_once_the_sequence_number_moves() {
+        // Nothing copied during the gesture: what is on the clipboard is stale and must not be sent on.
+        assert!(!copy_landed(41, 41));
+        // The first press copied the selection; the second may no-op, so one move is enough.
+        assert!(copy_landed(41, 42));
+        assert!(copy_landed(41, 43));
     }
 
     #[test]
