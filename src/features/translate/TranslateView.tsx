@@ -12,8 +12,9 @@ import { downloadPairs, offlineStatus, translateOffline } from "../now-playing/o
 import { providerInfo, streamChat } from "../ask/providers";
 import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
-import { LANGS, MAX_CHARS, joinLines, linesOf, panelCardAction, plan, providerPrompt, sourceOf, targetOf } from "./logic";
-import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, pendingSelection, selectionCard } from "./selection";
+import { notchOpen } from "../../notch/useNotchState";
+import { LANGS, MAX_CHARS, joinLines, linesOf, panelCardAction, panelCardOnHide, plan, providerPrompt, sourceOf, targetOf } from "./logic";
+import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, pendingSelection, selectionCard, showTranslateCard } from "./selection";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -49,6 +50,22 @@ const errorState = createStore<string | null>(null);
 let currentRun: { id: number; manual: boolean; key: string } | null = null;
 /** Whether the tool is on screen, so a hand-started translation knows if its end needs a card (logic.ts). */
 let panelVisible = false;
+/**
+ * The last hand-started outcome that ended in plain sight, so the card was taken down as read. If the panel
+ * goes within a moment of it (logic.ts panelCardOnHide), it was not read after all — the pointer was already
+ * leaving — and the card goes up as the panel goes.
+ */
+let lastOutcome: { id: number; source: string; state: "done" | "error"; text: string; at: number } | null = null;
+
+function panelGone() {
+  panelVisible = false;
+  const outcome = lastOutcome;
+  lastOutcome = null;
+  if (!outcome || !panelCardOnHide(Date.now() - outcome.at)) return;
+  const card = selectionCard.get();
+  if (card?.id === outcome.id && card.state !== "busy") return;
+  showTranslateCard(outcome.id, outcome.source, outcome.state, outcome.text);
+}
 
 /** A pause after the last keystroke before the local models translate on their own. */
 const AUTO_MS = 600;
@@ -103,15 +120,24 @@ export function TranslateView() {
   }, [pending]);
 
   useEffect(() => {
-    panelVisible = true;
-    // A hand-started translation that ended away from the panel left its card up; opening the tool is reading
-    // it, so the card does not come back when the notch closes again. A busy card stays: it is the progress.
+    // On screen while the notch is open, not merely while mounted: the view outlives the closing animation,
+    // and a failure landing in it was taken down as read while the panel was already going.
+    panelVisible = notchOpen.get();
+    const off = notchOpen.subscribe(() => {
+      if (notchOpen.get()) panelVisible = true;
+      else if (panelVisible) panelGone();
+    });
+    // A hand-started translation that ended away from the panel left its card up; staying in the tool is
+    // reading it, so the card does not come back when the notch closes again. A glance — the pointer crossing
+    // the notch opens it for a moment — leaves the card to return. A busy card stays: it is the progress.
     const card = selectionCard.get();
-    if (card?.origin === "panel" && card.state !== "busy") clearTranslateCard(card.id);
+    const read = card?.origin === "panel" && card.state !== "busy" ? window.setTimeout(() => clearTranslateCard(card.id), 2000) : undefined;
     area.current?.focus({ preventScroll: true });
     // Leaving the panel does not cancel a translation: it finishes behind the closed notch, on its card.
     return () => {
-      panelVisible = false;
+      off();
+      window.clearTimeout(read);
+      if (panelVisible) panelGone();
     };
   }, []);
 
@@ -131,6 +157,7 @@ export function TranslateView() {
     if (p.kind === "deepl" && done.via === "deepl" && done.key === key && done.text) return;
     const { id, stop } = beginTranslateRun(text, "panel", manual);
     currentRun = { id, manual, key };
+    lastOutcome = null;
     busyState.set(true);
     errorState.set(null);
     // DeepL and the local worker take no AbortSignal, so a cancelled or superseded run can still answer late:
@@ -140,7 +167,10 @@ export function TranslateView() {
       result.set({ key, text: out, via: p.kind });
       const action = panelCardAction(manual, panelVisible);
       if (action === "show") finishTranslateCard(id, out, p.kind);
-      else if (action === "clear") clearTranslateCard(id);
+      else if (action === "clear") {
+        lastOutcome = { id, source: text, state: "done", text: out, at: Date.now() };
+        clearTranslateCard(id);
+      }
     };
     try {
       if (p.kind === "local") {
@@ -173,7 +203,10 @@ export function TranslateView() {
       errorState.set(shown);
       const action = panelCardAction(manual, panelVisible);
       if (action === "show") failTranslateCard(id, shown);
-      else if (action === "clear") clearTranslateCard(id);
+      else if (action === "clear") {
+        lastOutcome = { id, source: text, state: "error", text: shown, at: Date.now() };
+        clearTranslateCard(id);
+      }
     } finally {
       // A superseded run settling late must not clear the newer run's busy state; one the shortcut took the
       // slot from is still the tool's current run, so its settling is what ends the tool's busy state.
@@ -240,6 +273,7 @@ export function TranslateView() {
     // Cancels the tool's run and takes its card down; a run the shortcut already superseded is not this one's
     // to cancel, and its card is not this one's to clear (selection.ts cancelTranslateRun).
     if (currentRun) cancelTranslateRun(currentRun.id);
+    lastOutcome = null;
     if (withResult) result.set({ key: "", text: "", via: null });
     errorState.set(null);
     const el = area.current;
@@ -340,6 +374,7 @@ export function TranslateView() {
             value={text}
             onChange={(e) => {
               errorState.set(null);
+              lastOutcome = null;
               draft.set((d) => ({ ...d, text: e.target.value }));
             }}
             onKeyDown={onKeyDown}

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_CHARS, cardMs, cardText, joinLines, linesOf, panelCardAction, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic.ts";
+import { MAX_CHARS, cardMs, cardText, joinLines, linesOf, panelCardAction, panelCardOnHide, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic.ts";
 
 const none = { engine: false, pairs: [] as [string, number, boolean][] };
 const have = (...pairs: string[]) => ({ engine: true, pairs: pairs.map((p) => [p, 40_000_000, false] as [string, number, boolean]) });
@@ -109,6 +109,12 @@ test("a tool translation cards its end only when started by hand and the tool is
   assert.equal(panelCardAction(true, true), "clear");
   assert.equal(panelCardAction(false, false), "none");
   assert.equal(panelCardAction(false, true), "none");
+});
+
+test("an outcome the closing panel barely showed cards on hide, one read in the tool does not", () => {
+  assert.equal(panelCardOnHide(0), true);
+  assert.equal(panelCardOnHide(3000), true);
+  assert.equal(panelCardOnHide(3001), false);
 });
 
 /** A deadline the test fires by hand. */

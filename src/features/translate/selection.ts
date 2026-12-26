@@ -103,6 +103,21 @@ export function failTranslateCard(id: number, text: string) {
 }
 
 /**
+ * The tool's outcome as a card, put up after the fact: its translation ended while the panel was closing, so
+ * the busy card was taken down as if read, and the panel going away brings the answer or failure back
+ * (TranslateView.tsx). The result and the whole error already wait in the tool, as a panel card's do.
+ */
+export function showTranslateCard(id: number, source: string, state: "done" | "error", text: string) {
+  const s = settings.get().translate;
+  if (state === "done") {
+    const capped = cardText(text, s.cardMax);
+    show({ id, state, origin: "panel", source, text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
+  } else {
+    show({ id, state, origin: "panel", source, text, truncated: false }, cardMs(text, s.cardSpeed));
+  }
+}
+
+/**
  * The card's close button, and opening the tool from it. Only a busy card cancels its run: closing a done or
  * error card must not abort an unrelated translation (the tool's automatic one, or a newer run) behind it.
  */

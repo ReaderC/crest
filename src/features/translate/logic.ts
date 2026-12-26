@@ -118,6 +118,15 @@ export function panelCardAction(manual: boolean, panelVisible: boolean): "show" 
   return panelVisible ? "clear" : "show";
 }
 
+/**
+ * A hand-started translation that ends just as the panel is closing counts as unseen — the error of a wrong
+ * model name is back in under a second, while the pointer is already leaving — so its card goes up as the
+ * panel goes. One that ended a while ago was read in the tool and stays there.
+ */
+export function panelCardOnHide(ageMs: number): boolean {
+  return ageMs <= 3000;
+}
+
 /** How a selection translation ended: the card shows done and error, stays quiet on cancelled. */
 export type SelectionRun =
   | { kind: "done"; text: string }
