@@ -261,6 +261,7 @@ export function TranslateView() {
       <div className="flex min-h-0 flex-1 gap-2">
         <textarea
           ref={area}
+          dir="auto"
           value={text}
           onChange={(e) => {
             setError(null);
@@ -272,7 +273,7 @@ export function TranslateView() {
           placeholder={t("Text eingeben oder einfügen")}
           className={field}
         />
-        <textarea readOnly value={shown} aria-label={t("Übersetzung")} placeholder={t("Übersetzung")} className={`${field} text-label-2`} />
+        <textarea readOnly dir="auto" value={shown} aria-label={t("Übersetzung")} placeholder={t("Übersetzung")} className={`${field} text-label-2`} />
       </div>
 
       <div className="flex h-7 items-center gap-2 text-caption text-label-3">
