@@ -22,6 +22,8 @@ export interface SelectionCard {
   /** The translation (done) or the message (error). */
   text: string;
   truncated: boolean;
+  /** How long the card stays, when it goes by itself: its bottom line warns over the last stretch. */
+  ms?: number;
 }
 
 export const selectionCard = createStore<SelectionCard | null>(null);
@@ -40,7 +42,7 @@ let running: AbortController | null = null;
 
 function show(card: SelectionCard, ms?: number) {
   window.clearTimeout(timer);
-  selectionCard.set(card);
+  selectionCard.set({ ...card, ms });
   if (ms) timer = window.setTimeout(() => selectionCard.set((c) => (c?.id === card.id ? null : c)), ms);
 }
 

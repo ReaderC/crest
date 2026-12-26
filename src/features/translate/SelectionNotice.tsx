@@ -33,6 +33,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
       title: card.source.replace(/\s+/g, " ").trim() || t("Übersetzen"),
       text: card.text,
       speed: settings.get().translate.cardSpeed,
+      lifetimeMs: card.ms,
       onOpen: openable ? open : undefined,
       actionsWidth: buttons * NOTICE_BUTTON + (buttons - 1) * 6,
       actions: (

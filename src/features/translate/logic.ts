@@ -94,13 +94,15 @@ export function cardText(text: string, max: number): { text: string; truncated: 
 }
 
 /**
- * How long the card stays: one marquee lap of the text (cycles.ts: 1.5 s rest, 24 px/s, 1.5 s rest) at an
- * estimated caption width, at least a glance. The card's room is at most 300 px (NoticeCard TEXT_MAX).
+ * How long the card stays: one marquee lap of the text (cycles.ts: 1.5 s rest, the set speed, 1.5 s rest) at an
+ * estimated caption width, at least a glance and at most 20 s — a longer text is read whole in the tool, the
+ * card does not scroll on. Wide characters take about twice a Latin one's room at caption size; counting them
+ * alike closed the card mid-scroll. The card's room is at most 300 px (NoticeCard TEXT_MAX).
  */
 export function cardMs(text: string, speed = 24): number {
-  const width = text.length * 5.5;
+  const width = [...text].reduce((sum, ch) => sum + (/[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/.test(ch) ? 11 : 5.5), 0);
   const overflow = Math.max(0, width - 300);
-  return Math.round(Math.max(4000, 3000 + (overflow / speed) * 1000));
+  return Math.round(Math.min(20_000, Math.max(4000, 3000 + (overflow / speed) * 1000)));
 }
 
 /** The card's marquee speeds in px/s (Settings): slow, the row's own, fast. */

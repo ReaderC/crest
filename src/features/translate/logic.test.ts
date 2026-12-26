@@ -83,8 +83,10 @@ test("cardText caps a translation at a word and marks the cut", () => {
   assert.equal(cardText("x".repeat(50), 10).text, `${"x".repeat(10)}…`);
 });
 
-test("cardMs gives a short text a glance and a long one its scroll", () => {
+test("cardMs gives a short text a glance and a long one its scroll, capped at 20 s", () => {
   assert.equal(cardMs("hi"), 4000);
-  assert.ok(cardMs("x".repeat(160)) > 20000);
-  assert.ok(cardMs("x".repeat(160), 40) < cardMs("x".repeat(160), 16));
+  assert.equal(cardMs("x".repeat(160)), 20000);
+  assert.ok(cardMs("x".repeat(80), 40) < cardMs("x".repeat(80), 16));
+  // Wide characters are twice a Latin one's width: the same count stays longer, so the scroll finishes.
+  assert.ok(cardMs("译".repeat(60)) > cardMs("x".repeat(60)));
 });

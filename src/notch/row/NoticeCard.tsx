@@ -47,6 +47,8 @@ export interface CardSpec {
   hoverOpen?: () => void;
   /** No colour line along the bottom edge: an app's notice, whose icon already says where it comes from (issue #31). */
   plain?: boolean;
+  /** The card goes by itself after this long: the bottom line shrinks away over its last two seconds, warning of the close. */
+  lifetimeMs?: number;
 }
 
 /** The light shade of a hue: the card always sits on the black notch. */
@@ -97,8 +99,19 @@ export function noticeCard(spec: CardSpec, max: number): { width: number; height
           </span>
         </button>
         {spec.actions && <span className="flex shrink-0 items-center gap-1.5">{spec.actions}</span>}
-        {/* The notice's colour along the bottom edge, drawn out from the middle as the card arrives. */}
-        {!spec.plain && (
+        {/* The notice's colour along the bottom edge, drawn out from the middle as the card arrives. A card with a
+            lifetime (lifetimeMs) draws it back in over the last two seconds, so the close is seen coming and the
+            card can still be clicked open for the whole text. */}
+        {!spec.plain && (spec.lifetimeMs && spec.lifetimeMs >= 4000 ? (
+          <motion.span
+            aria-hidden
+            className="pointer-events-none absolute bottom-[3px] h-[2px] rounded-full"
+            style={{ left: PAD + 8, right: PAD + 8, background: tint, transformOrigin: "50% 50%" }}
+            initial={{ opacity: 0, transform: "scaleX(0)" }}
+            animate={{ opacity: [0, 0.85, 0.85, 0.25], transform: ["scaleX(0)", "scaleX(1)", "scaleX(1)", "scaleX(0)"] }}
+            transition={{ duration: spec.lifetimeMs / 1000, times: [0, 0.62 / (spec.lifetimeMs / 1000), (spec.lifetimeMs - 2000) / spec.lifetimeMs, 1], ease: "linear" }}
+          />
+        ) : (
           <motion.span
             aria-hidden
             className="pointer-events-none absolute bottom-[3px] h-[2px] rounded-full"
@@ -107,7 +120,7 @@ export function noticeCard(spec: CardSpec, max: number): { width: number; height
             animate={{ opacity: 0.85, transform: "scaleX(1)" }}
             transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.12 }}
           />
-        )}
+        ))}
       </span>
     ),
   };
