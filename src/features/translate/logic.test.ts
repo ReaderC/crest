@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_CHARS, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic.ts";
+import { MAX_CHARS, cardMs, cardText, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic.ts";
 
 const none = { engine: false, pairs: [] as [string, number, boolean][] };
 const have = (...pairs: string[]) => ({ engine: true, pairs: pairs.map((p) => [p, 40_000_000, false] as [string, number, boolean]) });
@@ -86,4 +86,20 @@ test("the provider is told the languages and to answer with the translation only
   assert.match(providerPrompt("it", "de"), /from Italian into German\./);
   assert.match(providerPrompt(null, "ja"), /message into Japanese\./);
   assert.match(providerPrompt(null, "ja"), /translation only/);
+});
+
+test("cardText caps a translation at a word and marks the cut", () => {
+  assert.deepEqual(cardText("  hello\n world ", 160), { text: "hello world", truncated: false });
+  const long = cardText("one two three four five six seven eight nine ten", 20);
+  assert.equal(long.truncated, true);
+  assert.ok(long.text.endsWith("…") && long.text.length <= 21);
+  assert.equal(cardText("x".repeat(50), 10).text, `${"x".repeat(10)}…`);
+});
+
+test("cardMs gives a short text a glance and a long one its scroll, capped at 20 s", () => {
+  assert.equal(cardMs("hi"), 4000);
+  assert.equal(cardMs("x".repeat(160)), 20000);
+  assert.ok(cardMs("x".repeat(80), 40) < cardMs("x".repeat(80), 16));
+  // Wide characters are twice a Latin one's width: the same count stays longer, so the scroll finishes.
+  assert.ok(cardMs("译".repeat(60)) > cardMs("x".repeat(60)));
 });

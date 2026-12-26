@@ -7,7 +7,7 @@
 use std::future::Future;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,7 +28,9 @@ use windows::Win32::System::DataExchange::{
 #[cfg(windows)]
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 #[cfg(windows)]
-use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_C, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
@@ -349,6 +351,148 @@ fn ctrl_v() -> [INPUT; 4] {
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
     };
     [key(VK_CONTROL, Default::default()), key(VK_V, Default::default()), key(VK_V, KEYEVENTF_KEYUP), key(VK_CONTROL, KEYEVENTF_KEYUP)]
+}
+
+/// The selected text in the app in front, for translating it (shell.rs). First UI Automation reads the
+/// selection directly, leaving the clipboard alone; apps that expose none (self-drawn ones like WeChat)
+/// fall back to Ctrl+C, read, put the old text back. "" when nothing was selected or the app would not copy.
+/// Only text is saved and restored on the fallback: an image or files on the clipboard are lost to the copy,
+/// as with any Ctrl+C. The restore is marked private (vault.rs), so histories do not record it; the
+/// selection itself may still land in one.
+#[cfg(windows)]
+pub fn capture_selection(uia: bool) -> String {
+    if uia {
+        if let Some(text) = uia_selection() {
+            return text;
+        }
+    }
+    copy_selection()
+}
+
+/// The selection through UI Automation's TextPattern, on its own thread with a short wait: a hung app
+/// must not hold the shortcut (the thread is left to finish on its own then). None when the focused
+/// element has no text pattern or no selection — the caller copies instead.
+#[cfg(windows)]
+fn uia_selection() -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(uia_read());
+    });
+    rx.recv_timeout(Duration::from_millis(300)).ok().flatten()
+}
+
+#[cfg(windows)]
+fn uia_read() -> Option<String> {
+    use windows::core::Interface;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_TextPatternId};
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let focused = automation.GetFocusedElement().ok()?;
+        let pattern: IUIAutomationTextPattern = focused.GetCurrentPattern(UIA_TextPatternId).ok()?.cast().ok()?;
+        let ranges = pattern.GetSelection().ok()?;
+        if ranges.Length().ok()? < 1 {
+            return None;
+        }
+        let text = ranges.GetElement(0).ok()?.GetText(-1).ok()?.to_string();
+        (!text.trim().is_empty()).then_some(text)
+    }
+}
+
+#[cfg(windows)]
+fn copy_selection() -> String {
+    let before = arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
+    let seq = unsafe { GetClipboardSequenceNumber() };
+    unsafe { SendInput(&ctrl_c(), std::mem::size_of::<INPUT>() as i32) };
+    if !wait_for(Duration::from_millis(600), || unsafe { GetClipboardSequenceNumber() } != seq) {
+        return String::new();
+    }
+    let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+    // Back what was there before ("" clears it when there was no text).
+    let _ = crate::vault::copy_private(before.as_deref().unwrap_or(""), false);
+    text
+}
+
+/// Ctrl+C, with the shortcut's other modifiers let go first: held Alt or Shift would turn it into another
+/// combination in the app in front. Their physical release afterwards is harmless.
+#[cfg(windows)]
+fn ctrl_c() -> [INPUT; 8] {
+    let key = |vk: VIRTUAL_KEY, flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
+    };
+    [
+        key(VK_MENU, KEYEVENTF_KEYUP),
+        key(VK_SHIFT, KEYEVENTF_KEYUP),
+        key(VK_LWIN, KEYEVENTF_KEYUP),
+        key(VK_RWIN, KEYEVENTF_KEYUP),
+        key(VK_CONTROL, Default::default()),
+        key(VK_C, Default::default()),
+        key(VK_C, KEYEVENTF_KEYUP),
+        key(VK_CONTROL, KEYEVENTF_KEYUP),
+    ]
+}
+
+/// Translating by double Ctrl+C: a low-level keyboard hook watches for two real Ctrl+C presses close
+/// together (Crest's own simulated copy is injected and never counts), then the copied text is sent to
+/// the notch like the shortcut's. The hook thread is installed once and only acts while switched on.
+#[cfg(windows)]
+static DOUBLE_COPY: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static DOUBLE_COPY_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+#[cfg(windows)]
+static LAST_COPY: Mutex<Option<Instant>> = Mutex::new(None);
+
+#[cfg(windows)]
+pub fn set_double_copy(app: &AppHandle, on: bool) {
+    DOUBLE_COPY.store(on, Ordering::Relaxed);
+    if on && DOUBLE_COPY_APP.set(app.clone()).is_ok() {
+        thread::spawn(|| unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, SetWindowsHookExW, MSG, WH_KEYBOARD_LL};
+            if SetWindowsHookExW(WH_KEYBOARD_LL, Some(double_copy_proc), None, 0).is_ok() {
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+            }
+        });
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn double_copy_proc(code: i32, wparam: windows::Win32::Foundation::WPARAM, lparam: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_C, VK_CONTROL};
+    use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, WM_KEYDOWN};
+    if code >= 0 && wparam.0 as u32 == WM_KEYDOWN && DOUBLE_COPY.load(Ordering::Relaxed) {
+        let key = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+        let ctrl = GetAsyncKeyState(VK_CONTROL.0 as i32) < 0;
+        if key.vkCode == VK_C.0 as u32 && ctrl && !key.flags.contains(LLKHF_INJECTED) && !own_window_in_front() {
+            let now = Instant::now();
+            let mut last = LAST_COPY.lock().unwrap();
+            if last.is_some_and(|at| now.duration_since(at) < Duration::from_millis(500)) {
+                *last = None;
+                drop(last);
+                // The second copy lands a moment later; read once it has.
+                thread::spawn(|| {
+                    thread::sleep(Duration::from_millis(150));
+                    if let (Some(app), Ok(text)) = (DOUBLE_COPY_APP.get(), arboard::Clipboard::new().and_then(|mut c| c.get_text())) {
+                        let _ = app.emit_to("notch", "notch://translate-selection", text);
+                    }
+                });
+            } else {
+                *last = Some(now);
+            }
+        }
+    }
+    CallNextHookEx(None, code, wparam, lparam)
+}
+
+/// Copying inside Crest itself (the tool's fields) is not a selection to translate.
+#[cfg(windows)]
+fn own_window_in_front() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    pid == std::process::id()
 }
 
 #[tauri::command]

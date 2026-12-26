@@ -2186,7 +2186,7 @@ export interface RunningApp {
 /** in-use: another program holds the combination. */
 export type HotkeyState = "unset" | "active" | "in-use" | "invalid";
 /** `tools`: each tool shortcut sent, by tool id (an older backend leaves it out). */
-export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; tools?: Record<string, HotkeyState> };
+export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; translateSelection?: HotkeyState; tools?: Record<string, HotkeyState> };
 export interface HotkeyConfig {
   open: string;
   hide: string;
@@ -2197,6 +2197,12 @@ export interface HotkeyConfig {
   search: string;
   /** Complete the bar's Next to-do objective: only while the bar and Next to-do widget are on. */
   todoDone: string;
+  /** Translate the selected text in the closed notch, also with the Translate tool off; clearing the shortcut turns it off. */
+  translateSelection: string;
+  /** Read the selection through UI Automation before copying it (clipboard.rs). */
+  translateUia: boolean;
+  /** Translate on a double Ctrl+C as well. */
+  translateDoubleCopy: boolean;
   /** The tools' own shortcuts: each opens the notch on its tool (shell.rs). */
   tools: { id: string; keys: string }[];
   openLabel: string;
@@ -2244,6 +2250,7 @@ export const windowShell = {
           mic: config.mic ? "active" : "unset",
           search: config.search ? "active" : "unset",
           todoDone: config.todoDone ? "active" : "unset",
+          translateSelection: config.translateSelection ? "active" : "unset",
           tools: Object.fromEntries(config.tools.map((x) => [x.id, "active" as const])),
         }),
   /** The Find on screen shortcut. */
@@ -2268,6 +2275,12 @@ export const windowShell = {
   onTodoDoneKey: (handler: () => void): (() => void) => {
     if (!isNative || !isNotchWindow) return () => {};
     const off = listen("notch://todo-done", handler);
+    return () => void off.then((f) => f());
+  },
+  /** The translate-selection shortcut: the selected text, "" when nothing was selected. */
+  onTranslateSelection: (handler: (text: string) => void): (() => void) => {
+    if (!isNative || !isNotchWindow) return () => {};
+    const off = listen<string>("notch://translate-selection", (e) => handler(e.payload));
     return () => void off.then((f) => f());
   },
   crashLog: (text: string) => {
