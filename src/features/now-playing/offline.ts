@@ -38,8 +38,8 @@ const COMMON: Record<string, string[]> = {
   it: ["il", "la", "di", "che", "e", "non", "io", "tu", "un", "una", "per", "mi", "ti", "sono", "con", "come", "del", "della", "è"],
 };
 
-/** Common Persian words used as a fallback when a short Persian phrase has no Persian-specific letters. */
-const PERSIAN_WORDS = new Set(["است", "در", "به", "از", "با", "این", "من", "تو", "ما", "شما", "او", "را", "هم", "نه", "بله", "سلام", "دوست", "عشق", "شب", "دل", "هست", "بود", "شد", "خود"]);
+/** Persian words Arabic does not have, for a short phrase without a letter of Persian alone. */
+const PERSIAN_WORDS = new Set(["است", "در", "از", "را", "شما", "بله", "دوست", "هست", "هستم", "بود"]);
 
 /**
  * The language of a song from its lines, or null when unclear. Scripts decide for Japanese (any kana), Korean, Chinese,
@@ -60,6 +60,8 @@ export function detectLanguage(texts: string[], minWords = 5): string | null {
   if (han / letters > 0.2) return "zh";
   if (cyrillic / letters > 0.4) return "ru";
   if (arabic / letters > 0.4) {
+    // Urdu, Pashto and Kurdish: a letter of the script that neither Arabic nor Persian writes.
+    if (/(?![پچژکگیۀ])[\u0671-\u06D5]/.test(all)) return null;
     // Persian-specific letters (پ چ ژ گ ک ی) distinguish Persian from Arabic; Arabic-only letters (ة ى ي ك) stay null.
     const persian = count(/[\u067E\u0686\u0698\u06A9\u06AF\u06CC]/g);
     const arabicOnly = count(/[\u0629\u0649\u064A\u0643]/g);

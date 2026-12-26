@@ -23,6 +23,11 @@ test("a short sentence is recognised, an unclear one asks for the language", () 
   assert.equal(sourceOf("auto", "سلام، حالت چطوره؟"), "fa");
   assert.equal(sourceOf("auto", "مرحبا كيف حالك اليوم؟"), null);
   assert.equal(sourceOf("fa", "سلام"), "fa");
+  assert.equal(sourceOf("auto", "من در تهران هستم"), "fa");
+  // Arabic, Urdu, Kurdish and Pashto share the script, and some short words, with Persian.
+  for (const other of ["هل أنت من مصر أم من لبنان؟", "ما هذا؟ من أنت؟", "من هم؟", "میں آپ سے محبت کرتا ہوں", "من کوردم و لە هەولێر دەژیم", "ته څنګه یې؟"]) {
+    assert.equal(sourceOf("auto", other), null, other);
+  }
   assert.equal(sourceOf("auto", "Ciao"), null);
   assert.equal(sourceOf("auto", "12345 !!"), null);
   // A language picked by hand stands, whatever the text.
