@@ -195,6 +195,36 @@ fn handle(v: u32) -> HWND {
     HWND(v as i32 as isize as _)
 }
 
+// Diagnostic logging for the tray popup position investigation (tray-popup-diag branch; not for merging as-is):
+// every line starts with [tray-diag] so a dev run's terminal output can be filtered for it.
+fn diag(line: String) {
+    eprintln!("[tray-diag] {line}");
+}
+
+/// A process as `exe-name(pid)`, for the diagnostic lines.
+fn who(pid: u32) -> String {
+    let name = mixer::process_path(pid)
+        .and_then(|p| p.rsplit(['\\', '/']).next().map(str::to_owned))
+        .unwrap_or_else(|| "?".into());
+    format!("{name}({pid})")
+}
+
+/// The sender of a `WM_COPYDATA` to the spy (its wParam is the sending window).
+fn sender(wparam: WPARAM) -> String {
+    who(window_pid(HWND(wparam.0 as _)))
+}
+
+fn rect_text(r: RECT) -> String {
+    format!("({},{})-({},{})", r.left, r.top, r.right, r.bottom)
+}
+
+fn key_text_diag(key: &IconKey) -> String {
+    match key {
+        IconKey::Guid(g) => format!("guid {:08x}-{:04x}-{:04x}", g.data1, g.data2, g.data3),
+        IconKey::Id { hwnd, uid } => format!("hwnd {hwnd:#x} uid {uid}"),
+    }
+}
+
 /// Whether the spy should run: the tray is wanted and the bar's thread runs.
 fn wanted() -> bool {
     WISH.load(Ordering::SeqCst) && super::running()
@@ -310,6 +340,11 @@ pub fn taskbar_tray_click(key: String, button: String, rect: HitRect, window: We
     if window_pid(hwnd) != owner {
         return Err("gone".into());
     }
+    diag(format!(
+        "click {button:?} key={key} owner={} uid={uid} callback={callback:#x} version={version} rect={}",
+        who(owner),
+        rect_text(rect)
+    ));
     if button == Button::Right {
         *menu() = Some(Menu { owner, bar: window.label().to_owned(), open: 0 });
     }
@@ -450,6 +485,7 @@ unsafe fn run(ready: Sender<u32>) {
 
 /// The window; it checks at once that it is first.
 unsafe fn appear() {
+    diag("tray spy appearing; hover the icon whose popup is misplaced, then copy the [tray-diag] lines".into());
     publish();
     let Some(spy) = (unsafe { window() }) else { return };
     SPY.store(spy.0 as isize, Ordering::SeqCst);
@@ -560,6 +596,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     }
     if traywire::forwards(msg) {
+        diag(format!("forwarded message {msg:#x} wparam={:#x} lparam={:#x}", wparam.0, lparam.0));
         return LRESULT(forward(msg, wparam, lparam, false));
     }
     // Only `vanish` ends the window, else `SPY` names a dead one; WM_SYSCOMMAND's SC_CLOSE comes here too, through DefWindowProcW.
@@ -575,16 +612,43 @@ unsafe fn copy_data(spy: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
     let Some(data) = (unsafe { (lparam.0 as *const COPYDATASTRUCT).as_ref() }) else { return 0 };
     let bytes = if data.lpData.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize) } };
     match traywire::parse(data.dwData, bytes) {
-        Msg::GetRect { corner, .. } => store().clicked.map_or(0, |rect| traywire::rect_reply(corner, rect)),
+        Msg::GetRect { key, corner } => {
+            let clicked = store().clicked;
+            diag(format!(
+                "get-rect from {} {} corner={corner} answer={}",
+                sender(wparam),
+                key_text_diag(&key),
+                clicked.map_or("none".to_string(), rect_text)
+            ));
+            clicked.map_or(0, |rect| traywire::rect_reply(corner, rect))
+        }
         Msg::AppBar => {
             // Crest's own auto-hide calls wait on Explorer as before the spy: its safety net reads a timeout's 0 as an answer.
             let wait = traywire::waits_for_explorer(bytes, std::process::id());
+            let message = bytes.get(40..44).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
+            diag(format!(
+                "appbar from {} message={message}{} wait={wait}",
+                sender(wparam),
+                if message == 5 { " (ABM_GETTASKBARPOS)" } else { "" }
+            ));
             unsafe { appbar(wparam, bytes, wait) }.unwrap_or_else(|| forward(WM_COPYDATA, wparam, lparam, wait))
         }
         Msg::Icon(op, icon) => {
             // A copy handed back (COPYING): the message it copies goes on to Explorer once the copy returns.
             if COPYING.with_borrow(|c| c.as_deref() == Some(bytes)) {
                 return 1;
+            }
+            // Modify is left out: animated and flashing icons send it constantly.
+            if op != IconOp::Modify {
+                diag(format!(
+                    "icon {op:?} from {} {} hwnd={:#x} uid={} version={:?} tip={:?}",
+                    sender(wparam),
+                    key_text_diag(&icon.key),
+                    icon.hwnd,
+                    icon.uid,
+                    icon.version,
+                    icon.tip
+                ));
             }
             let reregister = keep(spy, op, icon);
             // Another program's tray keeps its icons too; Explorer's answer is the one that goes back.
@@ -609,7 +673,10 @@ unsafe fn copy_data(spy: HWND, wparam: WPARAM, lparam: LPARAM) -> isize {
             }
             answer.unwrap_or(0)
         }
-        Msg::Other => forward(WM_COPYDATA, wparam, lparam, false),
+        Msg::Other => {
+            diag(format!("other copy-data from {} dwData={} len={}", sender(wparam), data.dwData, bytes.len()));
+            forward(WM_COPYDATA, wparam, lparam, false)
+        }
     }
 }
 
@@ -983,6 +1050,21 @@ unsafe fn appbar(wparam: WPARAM, bytes: &[u8], wait: bool) -> Option<isize> {
             }
             Some(answer.unwrap_or(0))
         };
+        // What Explorer answered in the shared APPBARDATA: uEdge at 12, rc at 16.
+        if answer.is_some() {
+            let abd = std::slice::from_raw_parts(mine as *const u8, ABD_LEN);
+            let at = |o: usize| i32::from_le_bytes(abd[o..o + 4].try_into().unwrap());
+            let message = bytes.get(40..44).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
+            diag(format!(
+                "appbar answer message={message} edge={} rc=({},{})-({},{}) return={:?}",
+                at(12),
+                at(16),
+                at(20),
+                at(24),
+                at(28),
+                answer
+            ));
+        }
         let _ = SHUnlockShared(mine);
         answer
     }
