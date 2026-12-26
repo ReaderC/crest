@@ -2547,5 +2547,16 @@
  "Tief": "Baixa",
  "Zeitangabe": "Horário exibido",
  "Ortszeit": "Horário local",
- "Systemzeit": "Horário do sistema"
+ "Systemzeit": "Horário do sistema",
+ "Auswahl übersetzen": "Traduzir a seleção",
+ "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch (Werkzeug „Übersetzen“ muss an sein)": "Traduz o texto selecionado e mostra a tradução no entalhe fechado (a ferramenta Traduzir precisa estar ligada)",
+ "Ganze Übersetzung im Werkzeug öffnen": "Abrir a tradução inteira na ferramenta",
+ "Im Werkzeug öffnen": "Abrir na ferramenta",
+ "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Nenhum tradutor pronto: baixe um modelo ou ligue um provedor na ferramenta Traduzir",
+ "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Vazio: o modelo do Ask. Um modelo mais barato aqui poupa o caro de lá.",
+ "Modell aus Ask": "Modelo do Ask",
+ "Modell zum Übersetzen": "Modelo para traduzir",
+ "Nichts markiert": "Nada selecionado",
+ "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Atalho em Configurações › Comportamento › Atalhos; a tradução rola uma vez pelo entalhe fechado",
+ "bis {n} Zeichen": "até {n} caracteres"
 }

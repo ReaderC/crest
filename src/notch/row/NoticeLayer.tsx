@@ -24,6 +24,8 @@ import { waterDue } from "../../features/water/store";
 import { waterNotice } from "../../features/water/WaterNotice";
 import { breakShown } from "../../features/breaks/store";
 import { breaksNotice } from "../../features/breaks/BreakNotice";
+import { selectionCard } from "../../features/translate/selection";
+import { selectionNotice } from "../../features/translate/SelectionNotice";
 import { calendarDue } from "../../features/calendar/store";
 import { calendarNotice } from "../../features/calendar/CalendarNotice";
 import { useWhatsNew } from "../../features/whatsnew/store";
@@ -148,6 +150,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const due = dueTasks.use();
   const drink = waterDue.use();
   const brk = breakShown.use();
+  const sel = selectionCard.use();
   const meeting = calendarDue.use();
   const news = useWhatsNew();
   const rec = recording.use();
@@ -167,6 +170,8 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     timer: finished,
     // A question shows on the idle line too: a coding agent waits on it.
     ask: !!ask,
+    // Asked for by the shortcut just now: shows on the idle line too, like a question.
+    translate: !!sel,
     saved: !urgentOnly && !!shot && !presenting,
     download: !urgentOnly && !!download && !presenting,
     status: !!status,
@@ -316,6 +321,8 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
         <span dir="auto" className={`truncate text-footnote font-medium ${bar ? "tabular" : ""}`} style={{ width: textW }}>{status.text}</span>
       </span>
     );
+  } else if (kind === "translate" && sel) {
+    ({ width, height, key, body } = selectionNotice(sel, max));
   } else if (kind === "ask" && ask) {
     ({ width, height, key, body } = askNotice(ask, max));
   } else if (kind === "notice" && pop) {

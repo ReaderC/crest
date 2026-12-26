@@ -2547,5 +2547,16 @@
  "Tief": "Basse",
  "Zeitangabe": "Heure affichée",
  "Ortszeit": "Heure locale",
- "Systemzeit": "Heure système"
+ "Systemzeit": "Heure système",
+ "Auswahl übersetzen": "Traduire la sélection",
+ "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch (Werkzeug „Übersetzen“ muss an sein)": "Traduit le texte sélectionné et affiche la traduction dans l'encoche fermée (l'outil Traduire doit être activé)",
+ "Ganze Übersetzung im Werkzeug öffnen": "Ouvrir toute la traduction dans l'outil",
+ "Im Werkzeug öffnen": "Ouvrir dans l'outil",
+ "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Aucun traducteur prêt : téléchargez un modèle ou activez un fournisseur dans l'outil Traduire",
+ "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Vide : le modèle d'Ask. Un modèle moins cher ici évite celui, coûteux, de là-bas.",
+ "Modell aus Ask": "Modèle d'Ask",
+ "Modell zum Übersetzen": "Modèle pour traduire",
+ "Nichts markiert": "Rien de sélectionné",
+ "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Raccourci dans Réglages › Comportement › Raccourcis ; la traduction défile une fois dans l'encoche fermée",
+ "bis {n} Zeichen": "jusqu'à {n} caractères"
 }

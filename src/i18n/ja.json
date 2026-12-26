@@ -2547,5 +2547,16 @@
  "Tief": "干潮",
  "Zeitangabe": "表示時刻",
  "Ortszeit": "現地時間",
- "Systemzeit": "システム時刻"
+ "Systemzeit": "システム時刻",
+ "Auswahl übersetzen": "選択範囲を翻訳",
+ "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch (Werkzeug „Übersetzen“ muss an sein)": "選択したテキストを翻訳し、閉じたノッチに訳文を表示します（「翻訳」ツールがオンである必要があります）",
+ "Ganze Übersetzung im Werkzeug öffnen": "ツールで訳文全体を開く",
+ "Im Werkzeug öffnen": "ツールで開く",
+ "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "翻訳エンジンがありません：「翻訳」ツールでモデルをダウンロードするか、プロバイダーをオンにしてください",
+ "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "空欄：Ask のモデル。ここに安いモデルを指定すれば、高価なモデルを使わずに済みます。",
+ "Modell aus Ask": "Ask のモデル",
+ "Modell zum Übersetzen": "翻訳用モデル",
+ "Nichts markiert": "何も選択されていません",
+ "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "ショートカットは 設定 › 動作 › ショートカット で変更できます。訳文は閉じたノッチを一度スクロールします",
+ "bis {n} Zeichen": "最大 {n} 文字"
 }

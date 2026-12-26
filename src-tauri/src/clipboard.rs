@@ -28,7 +28,9 @@ use windows::Win32::System::DataExchange::{
 #[cfg(windows)]
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 #[cfg(windows)]
-use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_C, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+};
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
@@ -349,6 +351,51 @@ fn ctrl_v() -> [INPUT; 4] {
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
     };
     [key(VK_CONTROL, Default::default()), key(VK_V, Default::default()), key(VK_V, KEYEVENTF_KEYUP), key(VK_CONTROL, KEYEVENTF_KEYUP)]
+}
+
+/// The selected text in the app in front, for translating it (shell.rs): Ctrl+C, read, put the old text back.
+/// "" when nothing was selected (the clipboard never changed) or the app would not copy. Only text is saved and
+/// restored: an image or files on the clipboard are lost to the copy, as with any Ctrl+C. The restore is marked
+/// private (vault.rs), so histories do not record it; the selection itself may still land in one.
+#[cfg(windows)]
+pub fn capture_selection() -> String {
+    let before = arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
+    let seq = unsafe { GetClipboardSequenceNumber() };
+    unsafe { SendInput(&ctrl_c(), std::mem::size_of::<INPUT>() as i32) };
+    if !wait_for(Duration::from_millis(600), || unsafe { GetClipboardSequenceNumber() } != seq) {
+        return String::new();
+    }
+    let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+    // Back what was there before ("" clears it when there was no text).
+    match &before {
+        Some(old) => {
+            let _ = crate::vault::copy_private(old, false);
+        }
+        None => {
+            let _ = crate::vault::copy_private("", false);
+        }
+    }
+    text
+}
+
+/// Ctrl+C, with the shortcut's other modifiers let go first: held Alt or Shift would turn it into another
+/// combination in the app in front. Their physical release afterwards is harmless.
+#[cfg(windows)]
+fn ctrl_c() -> [INPUT; 8] {
+    let key = |vk: VIRTUAL_KEY, flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
+    };
+    [
+        key(VK_MENU, KEYEVENTF_KEYUP),
+        key(VK_SHIFT, KEYEVENTF_KEYUP),
+        key(VK_LWIN, KEYEVENTF_KEYUP),
+        key(VK_RWIN, KEYEVENTF_KEYUP),
+        key(VK_CONTROL, Default::default()),
+        key(VK_C, Default::default()),
+        key(VK_C, KEYEVENTF_KEYUP),
+        key(VK_CONTROL, KEYEVENTF_KEYUP),
+    ]
 }
 
 #[tauri::command]

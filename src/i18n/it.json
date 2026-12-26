@@ -2547,5 +2547,16 @@
  "Tief": "Bassa",
  "Zeitangabe": "Ora mostrata",
  "Ortszeit": "Ora locale",
- "Systemzeit": "Ora di sistema"
+ "Systemzeit": "Ora di sistema",
+ "Auswahl übersetzen": "Traduci la selezione",
+ "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch (Werkzeug „Übersetzen“ muss an sein)": "Traduce il testo selezionato e mostra la traduzione nella tacca chiusa (lo strumento Traduci deve essere attivo)",
+ "Ganze Übersetzung im Werkzeug öffnen": "Apri l'intera traduzione nello strumento",
+ "Im Werkzeug öffnen": "Apri nello strumento",
+ "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Nessun traduttore pronto: scarica un modello o attiva un provider nello strumento Traduci",
+ "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Vuoto: il modello di Ask. Un modello più economico qui evita quello costoso di là.",
+ "Modell aus Ask": "Modello di Ask",
+ "Modell zum Übersetzen": "Modello per tradurre",
+ "Nichts markiert": "Nessuna selezione",
+ "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Scorciatoia in Impostazioni › Comportamento › Scorciatoie; la traduzione scorre una volta nella tacca chiusa",
+ "bis {n} Zeichen": "fino a {n} caratteri"
 }

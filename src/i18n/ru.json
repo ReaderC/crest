@@ -2547,5 +2547,16 @@
  "Tief": "Малая",
  "Zeitangabe": "Отображаемое время",
  "Ortszeit": "Местное время",
- "Systemzeit": "Системное время"
+ "Systemzeit": "Системное время",
+ "Auswahl übersetzen": "Перевести выделение",
+ "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch (Werkzeug „Übersetzen“ muss an sein)": "Переводит выделенный текст и показывает перевод в закрытой чёлке (инструмент «Перевод» должен быть включён)",
+ "Ganze Übersetzung im Werkzeug öffnen": "Открыть весь перевод в инструменте",
+ "Im Werkzeug öffnen": "Открыть в инструменте",
+ "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Переводчик не готов: загрузите модель или включите поставщика в инструменте «Перевод»",
+ "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Пусто: модель из Ask. Дешёвая модель здесь сэкономит дорогую там.",
+ "Modell aus Ask": "Модель из Ask",
+ "Modell zum Übersetzen": "Модель для перевода",
+ "Nichts markiert": "Ничего не выделено",
+ "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Сочетание клавиш в Настройки › Поведение › Сочетания клавиш; перевод один раз прокручивается в закрытой чёлке",
+ "bis {n} Zeichen": "до {n} символов"
 }

@@ -2547,5 +2547,16 @@
  "Tief": "Bajamar",
  "Zeitangabe": "Hora mostrada",
  "Ortszeit": "Hora local",
- "Systemzeit": "Hora del sistema"
+ "Systemzeit": "Hora del sistema",
+ "Auswahl übersetzen": "Traducir la selección",
+ "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch (Werkzeug „Übersetzen“ muss an sein)": "Traduce el texto seleccionado y muestra la traducción en la muesca cerrada (la herramienta Traducir debe estar activada)",
+ "Ganze Übersetzung im Werkzeug öffnen": "Abrir toda la traducción en la herramienta",
+ "Im Werkzeug öffnen": "Abrir en la herramienta",
+ "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Sin traductor listo: descarga un modelo o activa un proveedor en la herramienta Traducir",
+ "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Vacío: el modelo de Ask. Un modelo más barato aquí evita el caro de allí.",
+ "Modell aus Ask": "Modelo de Ask",
+ "Modell zum Übersetzen": "Modelo para traducir",
+ "Nichts markiert": "Nada seleccionado",
+ "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Atajo en Ajustes › Comportamiento › Atajos; la traducción se desplaza una vez por la muesca cerrada",
+ "bis {n} Zeichen": "hasta {n} caracteres"
 }

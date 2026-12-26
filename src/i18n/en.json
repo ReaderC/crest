@@ -2547,5 +2547,16 @@
  "Tief": "Low",
  "Zeitangabe": "Time shown",
  "Ortszeit": "Local time",
- "Systemzeit": "System time"
+ "Systemzeit": "System time",
+ "Auswahl übersetzen": "Translate selection",
+ "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch (Werkzeug „Übersetzen“ muss an sein)": "Translates the selected text and shows the translation in the closed notch (the Translate tool must be on)",
+ "Ganze Übersetzung im Werkzeug öffnen": "Open the whole translation in the tool",
+ "Im Werkzeug öffnen": "Open in the tool",
+ "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "No translator ready: download a model or turn on a provider in the Translate tool",
+ "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Empty: the model from Ask. A cheaper model here spares the expensive one there.",
+ "Modell aus Ask": "Model from Ask",
+ "Modell zum Übersetzen": "Model for translating",
+ "Nichts markiert": "Nothing selected",
+ "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Shortcut under Settings › Behavior › Shortcuts; the translation scrolls through the closed notch once",
+ "bis {n} Zeichen": "up to {n} characters"
 }

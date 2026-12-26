@@ -12,6 +12,7 @@ import { providerInfo, streamChat } from "../ask/providers";
 import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
 import { LANGS, MAX_CHARS, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic";
+import { pendingSelection } from "./selection";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -70,12 +71,23 @@ export function TranslateView() {
   const ask = s.ask;
   useEffect(() => {
     let live = true;
-    void secrets.has(`ai.${ask.provider}`).catch(() => false).then((key) => live && setAskOn(askReady(ask.provider, ask.configs[ask.provider], key)));
+    void secrets.has(`ai.${ask.provider}`).catch(() => false).then((key) => live && setAskOn(askReady(ask.provider, { ...ask.configs[ask.provider], ...(settings.get().translate.model ? { model: settings.get().translate.model } : {}) }, key)));
     void secrets.has("translate.deepl").catch(() => false).then((key) => live && setDeeplOn(isNative && key));
     return () => {
       live = false;
     };
   }, [ask, s.translate.deepl]);
+
+  // Expanded from the selection's card: its source and whole translation, without translating again.
+  const pending = pendingSelection.use();
+  useEffect(() => {
+    if (!pending) return;
+    pendingSelection.set(null);
+    draft.set((d) => ({ ...d, text: pending.source, from: "auto" }));
+    const to = targetOf(draft.get().to, settings.get().translate.target, lang());
+    const from = sourceOf("auto", pending.source);
+    result.set({ key: `${from ?? "auto"}|${to}|${pending.source}`, text: pending.text, via: null });
+  }, [pending]);
 
   useEffect(() => {
     area.current?.focus({ preventScroll: true });
@@ -109,7 +121,7 @@ export function TranslateView() {
       } else {
         let reply = "";
         result.set({ key, text: "", via: "provider" });
-        const config = { ...ask.configs[ask.provider], effort: "off" as const };
+        const config = { ...ask.configs[ask.provider], ...(s.translate.model ? { model: s.translate.model } : {}), effort: "off" as const };
         await streamChat(ask.provider, config, [{ role: "user", content: text }], (d) => {
           reply += d;
           result.set({ key, text: reply, via: "provider" });

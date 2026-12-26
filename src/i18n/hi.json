@@ -2547,5 +2547,16 @@
  "Tief": "नीचा",
  "Zeitangabe": "दिखाया गया समय",
  "Ortszeit": "स्थानीय समय",
- "Systemzeit": "सिस्टम समय"
+ "Systemzeit": "सिस्टम समय",
+ "Auswahl übersetzen": "चयन का अनुवाद करें",
+ "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch (Werkzeug „Übersetzen“ muss an sein)": "चयनित पाठ का अनुवाद करके बंद नॉच में अनुवाद दिखाता है (अनुवाद टूल चालू होना चाहिए)",
+ "Ganze Übersetzung im Werkzeug öffnen": "टूल में पूरा अनुवाद खोलें",
+ "Im Werkzeug öffnen": "टूल में खोलें",
+ "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "कोई अनुवादक तैयार नहीं: अनुवाद टूल में मॉडल डाउनलोड करें या प्रदाता चालू करें",
+ "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "खाली: Ask का मॉडल। यहाँ सस्ता मॉडल वहाँ के महंगे मॉडल को बचाता है।",
+ "Modell aus Ask": "Ask का मॉडल",
+ "Modell zum Übersetzen": "अनुवाद के लिए मॉडल",
+ "Nichts markiert": "कुछ चयनित नहीं",
+ "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "शॉर्टकट सेटिंग्स › व्यवहार › शॉर्टकट में है; अनुवाद बंद नॉच में एक बार स्क्रॉल होता है",
+ "bis {n} Zeichen": "{n} अक्षरों तक"
 }

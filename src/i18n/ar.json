@@ -2547,5 +2547,16 @@
  "Tief": "جزر",
  "Zeitangabe": "الوقت المعروض",
  "Ortszeit": "التوقيت المحلي",
- "Systemzeit": "توقيت النظام"
+ "Systemzeit": "توقيت النظام",
+ "Auswahl übersetzen": "ترجمة التحديد",
+ "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch (Werkzeug „Übersetzen“ muss an sein)": "يترجم النص المحدد ويعرض الترجمة في النتوء المغلق (يجب تشغيل أداة الترجمة)",
+ "Ganze Übersetzung im Werkzeug öffnen": "فتح الترجمة كاملة في الأداة",
+ "Im Werkzeug öffnen": "الفتح في الأداة",
+ "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "لا مترجم جاهز: نزّل نموذجًا أو شغّل مزوّدًا في أداة الترجمة",
+ "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "فارغ: نموذج Ask. نموذج أرخص هنا يوفّر النموذج الغالي هناك.",
+ "Modell aus Ask": "نموذج Ask",
+ "Modell zum Übersetzen": "نموذج الترجمة",
+ "Nichts markiert": "لا شيء محدد",
+ "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "الاختصار في الإعدادات › السلوك › الاختصارات؛ تمر الترجمة مرة واحدة في النتوء المغلق",
+ "bis {n} Zeichen": "حتى {n} حرفًا"
 }

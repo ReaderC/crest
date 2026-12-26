@@ -69,7 +69,7 @@ export type RulesPayload = WindowSettings["rules"] & { apps: AppRule[] };
 export const WINDOW_DEFAULTS: WindowSettings = {
   rules: { maximized: "normal", borderless: "normal", exclusive: "normal", background: true },
   apps: [],
-  hotkeys: { open: "Ctrl+Alt+Space", hide: "", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "" },
+  hotkeys: { open: "Ctrl+Alt+Space", hide: "", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "", translateSelection: "Ctrl+Alt+KeyT" },
   toolHotkeys: {},
   sizes: {},
   textSizes: {},
@@ -171,6 +171,8 @@ export function normalizeWindow(saved: unknown, legacyVisibility?: string): Wind
       // Unset unless asked for: the offer in the bar's search panel sets Alt+Space, which Windows and PowerToys Run use too.
       search: normalize("search", text(h.search)),
       todoDone: normalize("todoDone", text(h.todoDone)),
+      // A saved empty text is "unset" on purpose; only a missing one takes the default.
+      translateSelection: typeof h.translateSelection === "string" ? normalize("translateSelection", h.translateSelection) : d.hotkeys.translateSelection,
     },
     toolHotkeys: toolHotkeys(s.toolHotkeys),
     sizes: normalizeSizes(s.sizes),

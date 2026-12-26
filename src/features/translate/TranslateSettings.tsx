@@ -1,5 +1,5 @@
 import { settings, updateSettings } from "../../settings/store";
-import { Group, Row, Select, Switch } from "../../ui/controls";
+import { Group, Row, Select, Switch, TextField } from "../../ui/controls";
 import { SecretRow } from "../settings/SettingsView";
 import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
@@ -41,6 +41,18 @@ export function TranslateSettings() {
       )}
       <Row icon="cloud" label={t("Anbieter von Ask nutzen")} hint={t("Fehlt das Modell für zwei Sprachen, übersetzt der in Ask eingestellte Anbieter. Der Text geht dann an ihn.")}>
         <Switch label={t("Anbieter von Ask nutzen")} checked={s.translate.provider} onChange={(provider) => set({ provider })} />
+      </Row>
+      {s.translate.provider && (
+        <Row icon="smart_toy" label={t("Modell zum Übersetzen")} hint={t("Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.")}>
+          <TextField value={s.translate.model} onChange={(model) => set({ model })} placeholder={t("Modell aus Ask")} width="w-48" />
+        </Row>
+      )}
+      <Row icon="keyboard" label={t("Auswahl übersetzen")} hint={t("Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch")}>
+        <Select
+          value={String(s.translate.cardMax)}
+          options={[80, 160, 320].map((n) => ({ value: String(n), label: t("bis {n} Zeichen", { n }) }))}
+          onChange={(v) => set({ cardMax: Number(v) })}
+        />
       </Row>
     </Group>
   );
