@@ -234,7 +234,7 @@ export function TranslateView() {
     }
   })();
 
-  const field = "min-h-0 flex-1 resize-none rounded-[12px] bg-fill-1 px-3 py-2 text-body text-label outline-none [scrollbar-width:thin] placeholder:text-label-4";
+  const field = "h-full w-full resize-none rounded-[12px] bg-fill-1 px-3 pt-2 pb-10 text-body text-label outline-none [scrollbar-width:thin] placeholder:text-label-4";
 
   return (
     <div className="flex h-full flex-col gap-2 px-4 pt-1 pb-2">
@@ -273,20 +273,44 @@ export function TranslateView() {
       </div>
 
       <div className="flex min-h-0 flex-1 gap-2">
-        <textarea
-          ref={area}
-          value={text}
-          onChange={(e) => {
-            setError(null);
-            draft.set((d) => ({ ...d, text: e.target.value }));
-          }}
-          onKeyDown={onKeyDown}
-          spellCheck={false}
-          aria-label={t("Text zum Übersetzen")}
-          placeholder={t("Text eingeben oder einfügen")}
-          className={field}
-        />
-        <textarea readOnly value={shown} aria-label={t("Übersetzung")} placeholder={t("Übersetzung")} className={`${field} text-label-2`} />
+        <div className="relative min-w-0 flex-1">
+          <textarea
+            ref={area}
+            value={text}
+            onChange={(e) => {
+              setError(null);
+              draft.set((d) => ({ ...d, text: e.target.value }));
+            }}
+            onKeyDown={onKeyDown}
+            spellCheck={false}
+            aria-label={t("Text zum Übersetzen")}
+            placeholder={t("Text eingeben oder einfügen")}
+            className={field}
+          />
+          <div className="absolute right-2 bottom-2">
+            <HeaderButton
+              label={t("Leeren")}
+              disabled={!text && !shown}
+              onClick={() => {
+                run.current?.abort();
+                draft.set((d) => ({ ...d, text: "" }));
+                result.set({ key: "", text: "", via: null });
+                setError(null);
+                area.current?.focus();
+              }}
+            >
+              <Trash size={14} weight="bold" />
+            </HeaderButton>
+          </div>
+        </div>
+        <div className="relative min-w-0 flex-1">
+          <textarea readOnly value={shown} aria-label={t("Übersetzung")} placeholder={t("Übersetzung")} className={`${field} text-label-2`} />
+          <div className="absolute right-2 bottom-2">
+            <HeaderButton label={copied === "ok" ? t("Kopiert") : copied === "failed" ? t("Kopieren fehlgeschlagen") : t("Kopieren")} disabled={!shown} onClick={() => void copy()}>
+              {copied === "ok" ? <Check size={14} weight="bold" /> : copied === "failed" ? <X size={14} weight="bold" className="text-red" /> : <Copy size={14} weight="bold" />}
+            </HeaderButton>
+          </div>
+        </div>
       </div>
 
       {error && (
