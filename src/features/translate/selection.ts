@@ -12,15 +12,21 @@ import { cardMs, cardText, joinLines, linesOf, MAX_CHARS, plan, providerPrompt, 
 /*
  * Translate the selection (the shortcut in shell.rs copies it and sends the text here): the same engines as the
  * tool, the answer on a card in the closed notch (SelectionNotice.tsx) that scrolls through it once and goes.
- * Long answers are capped on the card; the whole text waits in the tool (pendingSelection).
+ * Long answers are capped on the card; the whole text waits in the tool (pendingSelection). A translation
+ * started by hand in the tool (TranslateView.tsx) shares the card and the one running slot below, so leaving
+ * the panel mid-translation still shows its progress, and then its answer, on the closed notch.
  */
 
 export interface SelectionCard {
   id: number;
   state: "busy" | "done" | "error";
+  /** The shortcut's card expands through pendingSelection; the tool's own result already waits in the tool. */
+  origin: "selection" | "panel";
   source: string;
-  /** The translation (done) or the message (error). */
+  /** The translation (done) or the message (error), capped for the card. */
   text: string;
+  /** The whole translation (done), for copying; the card itself only scrolls its capped share. */
+  full?: string;
   truncated: boolean;
   /** How long the card stays, when it goes by itself: its bottom line warns over the last stretch. */
   ms?: number;
@@ -38,7 +44,8 @@ export const pendingSelection = createStore<{ source: string; text: string; erro
 
 let nextId = 1;
 let timer: number | undefined;
-let running: AbortController | null = null;
+/** The one translation running, the shortcut's or the tool's: a newer one takes its place and aborts it. */
+let running: { id: number; stop: AbortController } | null = null;
 
 function show(card: SelectionCard, ms?: number) {
   window.clearTimeout(timer);
@@ -46,22 +53,74 @@ function show(card: SelectionCard, ms?: number) {
   if (ms) timer = window.setTimeout(() => selectionCard.set((c) => (c?.id === card.id ? null : c)), ms);
 }
 
-export function dismissSelection() {
+/**
+ * Start a translation in the shared slot, aborting the one before it. With `card` the busy card goes up at
+ * once (the notch only draws it while closed, so the tool starting one by hand sees no card until it closes);
+ * without, a busy card the aborted run left behind goes, but a done or error card stays for its own time.
+ */
+export function beginTranslateRun(source: string, origin: SelectionCard["origin"], card: boolean): { id: number; stop: AbortController } {
+  running?.stop.abort();
+  const id = nextId++;
+  const stop = new AbortController();
+  running = { id, stop };
+  if (card) show({ id, state: "busy", origin, source, text: t("Wird übersetzt …"), truncated: false });
+  else {
+    const shown = selectionCard.get();
+    if (shown?.state === "busy") clearTranslateCard(shown.id);
+  }
+  return { id, stop };
+}
+
+/** Take the card down if it is still this run's: the tool finished in plain sight, or its text was cleared. */
+export function clearTranslateCard(id: number) {
+  if (selectionCard.get()?.id !== id) return;
   window.clearTimeout(timer);
-  running?.abort();
   selectionCard.set(null);
 }
 
-async function translate(id: number, source: string) {
+/** Cancel this run and take its card down, unless a newer run has already taken the slot and the card. */
+export function cancelTranslateRun(id: number) {
+  if (running?.id === id) running.stop.abort();
+  clearTranslateCard(id);
+}
+
+/** The busy card becomes the answer, capped and timed as the selection's is; a card no longer this run's stays. */
+export function finishTranslateCard(id: number, text: string, via?: "local" | "provider" | "deepl") {
+  const card = selectionCard.get();
+  if (card?.id !== id || card.state !== "busy") return;
+  const s = settings.get().translate;
+  const capped = cardText(text, s.cardMax);
+  if (card.origin === "selection") pendingSelection.set({ source: card.source, text, via });
+  show({ ...card, state: "done", text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
+}
+
+/** The busy card becomes the failure, whole, so it can be read and copied; a card no longer this run's stays. */
+export function failTranslateCard(id: number, text: string) {
+  const card = selectionCard.get();
+  if (card?.id !== id || card.state !== "busy") return;
+  if (card.origin === "selection") pendingSelection.set({ source: card.source, text: "", error: text });
+  show({ ...card, state: "error", text, truncated: false }, cardMs(text, settings.get().translate.cardSpeed));
+}
+
+/**
+ * The card's close button, and opening the tool from it. Only a busy card cancels its run: closing a done or
+ * error card must not abort an unrelated translation (the tool's automatic one, or a newer run) behind it.
+ */
+export function dismissSelection() {
+  const card = selectionCard.get();
+  window.clearTimeout(timer);
+  if (card?.state === "busy" && running?.id === card.id) running.stop.abort();
+  selectionCard.set(null);
+}
+
+async function translate(id: number, source: string, stop: AbortController) {
   const s = settings.get();
   const ask = s.ask;
-  const stop = (running = new AbortController());
   // Every failure ends the busy card with an error card, wherever it is thrown; only a cancel (the card
-  // dismissed, a newer selection) or a card that is no longer this one stays quiet.
+  // dismissed, a newer translation) or a card that is no longer this one stays quiet.
   const fail = (text: string) => {
     if (selectionCard.get()?.id !== id) return;
-    pendingSelection.set({ source, text: "", error: text });
-    show({ id, state: "error", source, text, truncated: false }, cardMs(text, s.translate.cardSpeed));
+    failTranslateCard(id, text);
   };
   let kind: "local" | "provider" | "deepl" | null = null;
   try {
@@ -80,7 +139,7 @@ async function translate(id: number, source: string) {
     if (p.kind === "same") return fail(t("Der Text ist schon auf {lang}", { lang: new Intl.DisplayNames([lang()], { type: "language" }).of(to) ?? to }));
     if (p.kind === "pick") return fail(t("Sprache nicht erkannt, bitte oben wählen"));
     if (p.kind === "download") return fail(t("Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten"));
-    if (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl") return dismissSelection();
+    if (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl") return clearTranslateCard(id);
     kind = p.kind;
     const work = async (signal: AbortSignal): Promise<string> => {
       if (p.kind === "local") {
@@ -98,9 +157,7 @@ async function translate(id: number, source: string) {
     if (run.kind === "cancelled" || selectionCard.get()?.id !== id) return;
     if (run.kind === "timeout") return fail(t("Zeitüberschreitung: keine Antwort nach 60 Sekunden"));
     if (run.kind === "error") throw run.error;
-    const capped = cardText(run.text, s.translate.cardMax);
-    pendingSelection.set({ source, text: run.text, via: p.kind });
-    show({ id, state: "done", source, text: capped.text, truncated: capped.truncated }, cardMs(capped.text, s.translate.cardSpeed));
+    finishTranslateCard(id, run.text, p.kind);
   } catch (e) {
     if (stop.signal.aborted || selectionCard.get()?.id !== id) return;
     const msg = e instanceof Error ? e.message : String(e);
@@ -112,13 +169,12 @@ async function translate(id: number, source: string) {
 export function startTranslateSelection() {
   windowShell.onTranslateSelection((text) => {
     const source = text.trim();
-    const id = nextId++;
-    running?.abort();
     if (!source) {
+      const { id } = beginTranslateRun(source, "selection", false);
       pendingSelection.set({ source: "", text: "", error: t("Nichts markiert") });
-      return show({ id, state: "error", source: "", text: t("Nichts markiert"), truncated: false }, 3000);
+      return show({ id, state: "error", origin: "selection", source: "", text: t("Nichts markiert"), truncated: false }, 3000);
     }
-    show({ id, state: "busy", source, text: t("Wird übersetzt …"), truncated: false });
-    void translate(id, source);
+    const { id, stop } = beginTranslateRun(source, "selection", true);
+    void translate(id, source, stop);
   });
 }

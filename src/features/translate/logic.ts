@@ -108,6 +108,16 @@ export function cardMs(text: string, speed = 24): number {
 /** The card's marquee speeds in px/s (Settings): slow, the row's own, fast. */
 export const CARD_SPEEDS = [16, 24, 40] as const;
 
+/**
+ * What a tool translation's end does with its card: one started by hand shows its answer or failure on the
+ * closed notch when the tool is no longer in front of the user, and takes the busy card down when it is —
+ * the result is already on screen there. The local models translating on their own never put a card up.
+ */
+export function panelCardAction(manual: boolean, panelVisible: boolean): "show" | "clear" | "none" {
+  if (!manual) return "none";
+  return panelVisible ? "clear" : "show";
+}
+
 /** How a selection translation ended: the card shows done and error, stays quiet on cancelled. */
 export type SelectionRun =
   | { kind: "done"; text: string }

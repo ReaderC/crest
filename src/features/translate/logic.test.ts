@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_CHARS, cardMs, cardText, joinLines, linesOf, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic.ts";
+import { MAX_CHARS, cardMs, cardText, joinLines, linesOf, panelCardAction, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic.ts";
 
 const none = { engine: false, pairs: [] as [string, number, boolean][] };
 const have = (...pairs: string[]) => ({ engine: true, pairs: pairs.map((p) => [p, 40_000_000, false] as [string, number, boolean]) });
@@ -102,6 +102,13 @@ test("cardMs gives a short text a glance and a long one its scroll, capped at 20
   assert.ok(cardMs("x".repeat(80), 40) < cardMs("x".repeat(80), 16));
   // Wide characters are twice a Latin one's width: the same count stays longer, so the scroll finishes.
   assert.ok(cardMs("译".repeat(60)) > cardMs("x".repeat(60)));
+});
+
+test("a tool translation cards its end only when started by hand and the tool is away", () => {
+  assert.equal(panelCardAction(true, false), "show");
+  assert.equal(panelCardAction(true, true), "clear");
+  assert.equal(panelCardAction(false, false), "none");
+  assert.equal(panelCardAction(false, true), "none");
 });
 
 /** A deadline the test fires by hand. */

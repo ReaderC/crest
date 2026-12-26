@@ -4,14 +4,15 @@ import { noticeCard } from "../../notch/row/NoticeCard";
 import { openOn } from "../../notch/nav";
 import { t } from "../../i18n";
 import { settings } from "../../settings/store";
-import { dismissSelection, pendingSelection, selectionPanel, type SelectionCard } from "./selection";
+import { dismissSelection, selectionPanel, type SelectionCard } from "./selection";
 
 /**
- * The selection's translation in the closed notch: the source as the title, the translation scrolling through
- * once under it (selection.ts times the card to that lap, then it goes). Clicking the card (or expand) opens
- * the tool with the whole text; copy takes the whole translation, not the card's capped share. The error card
- * opens and copies the same way, so a failure can be read whole and handed to whoever fixes it. Only the busy
- * card does not open: there is nothing whole to show yet.
+ * A translation in the closed notch — the selection's, or one started by hand in the tool and left running:
+ * the source as the title, the translation scrolling through once under it (selection.ts times the card to
+ * that lap, then it goes). Clicking the card (or expand) opens the tool with the whole text; copy takes the
+ * whole translation, not the card's capped share. The error card opens and copies the same way, so a failure
+ * can be read whole and handed to whoever fixes it. Only the busy card does not open: there is nothing whole
+ * to show yet, and its close button cancels the translation instead.
  */
 export function selectionNotice(card: SelectionCard, max: number) {
   const done = card.state === "done";
@@ -31,7 +32,10 @@ export function selectionNotice(card: SelectionCard, max: number) {
       // The theme's accent, not a fixed hue: the card follows the chosen theme (closed-notch ink sets --accent).
       color: "var(--accent)",
       title: card.source.replace(/\s+/g, " ").trim() || t("Übersetzen"),
-      text: card.text,
+      // The busy text's own ellipsis gives way to the card's animated dots (NoticeCard.tsx), so a long wait
+      // still reads as working rather than stuck.
+      text: card.state === "busy" ? card.text.replace(/\s*…$/, "") : card.text,
+      busy: card.state === "busy",
       speed: settings.get().translate.cardSpeed,
       lifetimeMs: card.ms,
       onOpen: openable ? open : undefined,
@@ -39,7 +43,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
       actions: (
         <>
           {openable && (
-            <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(done ? (pendingSelection.get()?.text ?? card.text) : card.text).catch(() => {})}>
+            <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(done ? (card.full ?? card.text) : card.text).catch(() => {})}>
               <Copy size={12} weight="bold" />
             </NoticeButton>
           )}

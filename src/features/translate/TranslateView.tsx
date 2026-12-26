@@ -6,13 +6,14 @@ import { createStore } from "../../lib/store";
 import { isMac, isNative } from "../../platform/native";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Select } from "../../ui/controls";
+import { BusyDots } from "../../ui/BusyDots";
 import { lang, locale, t, tBackend } from "../../i18n";
 import { downloadPairs, offlineStatus, translateOffline } from "../now-playing/offlineEngine";
 import { providerInfo, streamChat } from "../ask/providers";
 import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
-import { LANGS, MAX_CHARS, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic";
-import { pendingSelection } from "./selection";
+import { LANGS, MAX_CHARS, joinLines, linesOf, panelCardAction, plan, providerPrompt, sourceOf, targetOf } from "./logic";
+import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, pendingSelection, selectionCard } from "./selection";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -37,6 +38,18 @@ draft.set((d) => ({
 /** The last translation and what it was made from, so reopening the tool does not translate the same text again. */
 const result = createStore<{ key: string; text: string; via: "local" | "provider" | "deepl" | null }>({ key: "", text: "", via: null });
 
+/*
+ * A translation outlives the panel: closing the notch or switching tools unmounts this view, and the run, its
+ * busy state and its failure live here instead, so it finishes in the background (its card is selection.ts's)
+ * and reopening the tool finds the answer — or the whole error — waiting.
+ */
+const busyState = createStore(false);
+const errorState = createStore<string | null>(null);
+/** The tool's current run, by its card-slot id (selection.ts): a late answer from a superseded run is dropped. */
+let currentRun: { id: number; manual: boolean; key: string } | null = null;
+/** Whether the tool is on screen, so a hand-started translation knows if its end needs a card (logic.ts). */
+let panelVisible = false;
+
 /** A pause after the last keystroke before the local models translate on their own. */
 const AUTO_MS = 600;
 
@@ -58,15 +71,13 @@ export function TranslateView() {
   const s = settings.use();
   const status = offlineStatus.use();
   const done = result.use();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const busy = busyState.use();
+  const error = errorState.use();
   const [loading, setLoading] = useState<"busy" | "failed" | null>(null);
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const [askOn, setAskOn] = useState(false);
   const [deeplOn, setDeeplOn] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
-  const run = useRef<AbortController | null>(null);
-  const busyRef = useRef(false);
 
   const ask = s.ask;
   useEffect(() => {
@@ -88,12 +99,20 @@ export function TranslateView() {
     const to = targetOf(draft.get().to, settings.get().translate.target, lang());
     const from = sourceOf("auto", pending.source);
     result.set({ key: `${from ?? "auto"}|${to}|${pending.source}`, text: pending.text, via: pending.via ?? null });
-    setError(pending.error ?? null);
+    errorState.set(pending.error ?? null);
   }, [pending]);
 
   useEffect(() => {
+    panelVisible = true;
+    // A hand-started translation that ended away from the panel left its card up; opening the tool is reading
+    // it, so the card does not come back when the notch closes again. A busy card stays: it is the progress.
+    const card = selectionCard.get();
+    if (card?.origin === "panel" && card.state !== "busy") clearTranslateCard(card.id);
     area.current?.focus({ preventScroll: true });
-    return () => run.current?.abort();
+    // Leaving the panel does not cancel a translation: it finishes behind the closed notch, on its card.
+    return () => {
+      panelVisible = false;
+    };
   }, []);
 
   const to = targetOf(pickedTo, s.translate.target, lang());
@@ -103,46 +122,64 @@ export function TranslateView() {
   const p = plan(text, from, to, status, useProvider, useDeepl);
   const key = `${from ?? "auto"}|${to}|${text}`;
 
-  const translate = async () => {
-    if (busyRef.current && p.kind !== "local") return;
+  // `manual`: the button or Ctrl+Enter, as opposed to the local models translating on their own. Only a
+  // hand-started translation puts its busy card on the closed notch (selection.ts) and cards its end there
+  // when the panel is gone by then (logic.ts panelCardAction).
+  const translate = async (manual: boolean) => {
+    if (busyState.get() && p.kind !== "local") return;
     if (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl") return;
     if (p.kind === "deepl" && done.via === "deepl" && done.key === key && done.text) return;
-    run.current?.abort();
-    const stop = (run.current = new AbortController());
-    busyRef.current = true;
-    setBusy(true);
-    setError(null);
+    const { id, stop } = beginTranslateRun(text, "panel", manual);
+    currentRun = { id, manual, key };
+    busyState.set(true);
+    errorState.set(null);
+    // DeepL and the local worker take no AbortSignal, so a cancelled or superseded run can still answer late:
+    // its answer is dropped here instead of overwriting the newer state or carding itself.
+    const stale = () => stop.signal.aborted || currentRun?.id !== id;
+    const finish = (out: string) => {
+      result.set({ key, text: out, via: p.kind });
+      const action = panelCardAction(manual, panelVisible);
+      if (action === "show") finishTranslateCard(id, out, p.kind);
+      else if (action === "clear") clearTranslateCard(id);
+    };
     try {
       if (p.kind === "local") {
         const { lines, at } = linesOf(text);
         const out = await translateOffline(p.pairs, lines);
-        if (!stop.signal.aborted) result.set({ key, text: joinLines(text, at, out), via: "local" });
+        if (!stale()) finish(joinLines(text, at, out));
       } else if (p.kind === "deepl") {
         const out = await invoke<string>("translate_deepl", { text, from: p.from, to });
-        if (!stop.signal.aborted) result.set({ key, text: out, via: "deepl" });
+        if (!stale()) finish(out);
       } else {
         let reply = "";
         result.set({ key, text: "", via: "provider" });
         const config = { ...ask.configs[ask.provider], ...(s.translate.model ? { model: s.translate.model } : {}), effort: "off" as const };
         await streamChat(ask.provider, config, [{ role: "user", content: text }], (d) => {
+          if (stale()) return;
           reply += d;
           result.set({ key, text: reply, via: "provider" });
         }, stop.signal, providerPrompt(p.from, to));
+        if (!stale()) finish(reply);
       }
     } catch (e) {
-      if (stop.signal.aborted) return;
+      if (stale()) return;
       const msg = e instanceof Error ? e.message : String(e);
-      setError(
+      const shown =
         msg === "no-key"
           ? t("Kein API-Schlüssel für {p}, in den Einstellungen eintragen.", { p: p.kind === "deepl" ? "DeepL" : t(providerInfo[ask.provider].label) })
           : p.kind === "local"
             ? t("Übersetzung fehlgeschlagen")
-            : tBackend(msg),
-      );
+            : tBackend(msg);
+      errorState.set(shown);
+      const action = panelCardAction(manual, panelVisible);
+      if (action === "show") failTranslateCard(id, shown);
+      else if (action === "clear") clearTranslateCard(id);
     } finally {
-      if (run.current === stop) {
-        busyRef.current = false;
-        setBusy(false);
+      // A superseded run settling late must not clear the newer run's busy state; one the shortcut took the
+      // slot from is still the tool's current run, so its settling is what ends the tool's busy state.
+      if (currentRun?.id === id) {
+        currentRun = null;
+        busyState.set(false);
       }
     }
   };
@@ -150,7 +187,13 @@ export function TranslateView() {
   // The local models translate by themselves a moment after typing stops; a provider only on Ctrl+Enter or the button.
   useEffect(() => {
     if (p.kind !== "local" || done.key === key) return;
-    const timer = window.setTimeout(() => void translate(), AUTO_MS);
+    const timer = window.setTimeout(() => {
+      // Reopening the tool while a hand-started translation of this same text is still running must not let
+      // the automatic one take its slot and its card; a changed text still supersedes it, as typing did.
+      if (result.get().key === key) return;
+      if (busyState.get() && currentRun?.manual && currentRun.key === key) return;
+      void translate(false);
+    }, AUTO_MS);
     return () => window.clearTimeout(timer);
   }, [key, p.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -187,16 +230,18 @@ export function TranslateView() {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       if (e.repeat || busy) return;
-      void translate();
+      void translate(true);
     }
   };
 
   // Clearing goes through the field's own editing, so Ctrl+Z brings the text back; setting the state alone would
   // bypass the undo stack. The corner button also clears the translation, the header one only the text.
   const clear = (withResult: boolean) => {
-    run.current?.abort();
+    // Cancels the tool's run and takes its card down; a run the shortcut already superseded is not this one's
+    // to cancel, and its card is not this one's to clear (selection.ts cancelTranslateRun).
+    if (currentRun) cancelTranslateRun(currentRun.id);
     if (withResult) result.set({ key: "", text: "", via: null });
-    setError(null);
+    errorState.set(null);
     const el = area.current;
     let deleted = false;
     if (el && text) {
@@ -210,7 +255,13 @@ export function TranslateView() {
 
   const note = (() => {
     if (error) return null; // The whole error stands in its own block below the fields.
-    if (busy) return <span>{t("Wird übersetzt …")}</span>;
+    if (busy)
+      return (
+        <span className="flex items-center gap-1">
+          {t("Wird übersetzt …").replace(/\s*…$/, "")}
+          <BusyDots />
+        </span>
+      );
     switch (p.kind) {
       case "too-long":
         return <span className="text-orange">{t("Zu lang: höchstens {max} Zeichen", { max: MAX_CHARS.toLocaleString(locale()) })}</span>;
@@ -288,7 +339,7 @@ export function TranslateView() {
             dir="auto"
             value={text}
             onChange={(e) => {
-              setError(null);
+              errorState.set(null);
               draft.set((d) => ({ ...d, text: e.target.value }));
             }}
             onKeyDown={onKeyDown}
@@ -322,7 +373,7 @@ export function TranslateView() {
         <span className={`tabular-nums ${text.length > MAX_CHARS ? "text-orange" : ""}`}>
           {text.length.toLocaleString(locale())} / {MAX_CHARS.toLocaleString(locale())}
         </span>
-        <Button primary disabled={busy || (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl")} onClick={() => void translate()}>
+        <Button primary disabled={busy || (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl")} onClick={() => void translate(true)}>
           <span title={`${isMac ? "Cmd" : t("Strg")} + Enter`}>{t("Übersetzen")}</span>
         </Button>
       </div>

@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { HUE_PALETTE } from "../../features/themes/themes";
 import type { Hue } from "../../features/themes/hues";
 import { CAPTION_FONT, ROW_FONT, measureText } from "./measure";
+import { BusyDots } from "../../ui/BusyDots";
 import { Marquee } from "./Marquee";
 import { hoverOpens } from "./noticeOpen";
 
@@ -17,6 +18,8 @@ export const CARD_H = 46;
 /** The icon's box; an app's own icon (NoticePop, AskNotice) has the same size. */
 export const ICON_BOX = 28;
 const GAP = 10, PAD = 6, TEXT_MAX = 300, TEXT_MIN = 120;
+/** The busy dots and the gap before them, reserved in the text line so the card holds still while they move. */
+const DOTS_W = 16;
 /**
  * The shape's margin around a card, which has PAD of its own: the notch only clears its bottom corners (radius 10, geometry.ts),
  * the capsule centres the icon in its round end. Both far narrower than the row's insets.
@@ -35,6 +38,8 @@ export interface CardSpec {
   color?: string;
   title: string;
   text?: string;
+  /** Work still running: animated dots after the text (the text itself carries no ellipsis then). */
+  busy?: boolean;
   /** Scrolls three laps instead of one: text that has to be read before a button is pressed. */
   read?: boolean;
   /** Marquee speed in px/s for the text line (the default is cycles.ts MARQUEE). */
@@ -57,11 +62,16 @@ export function tintOf(hue: Hue): string {
 }
 
 /** The scrolling line: it stops under the pointer, and a text to be read has its whole text as a tooltip. */
-function CardText({ text, textWidth, width, read, speed }: { text: string; textWidth: number; width: number; read: boolean; speed?: number }) {
+function CardText({ text, textWidth, width, read, speed, busy }: { text: string; textWidth: number; width: number; read: boolean; speed?: number; busy?: boolean }) {
   const [hovered, setHovered] = useState(false);
   return (
-    <span className="h-[15px]" title={read ? text : undefined} onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
-      <Marquee text={text} textWidth={textWidth} width={width} paused={hovered} once={!read} speed={speed} className="text-caption font-medium text-label-2" />
+    <span className="flex h-[15px] items-center text-label-2" title={read ? text : undefined} onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
+      <Marquee text={text} textWidth={textWidth} width={busy ? width - DOTS_W : width} paused={hovered} once={!read} speed={speed} className="text-caption font-medium text-label-2" />
+      {busy && (
+        <span className="flex shrink-0 ps-[3px]" style={{ width: DOTS_W }}>
+          <BusyDots />
+        </span>
+      )}
     </span>
   );
 }
@@ -72,7 +82,7 @@ export function noticeCard(spec: CardSpec, max: number): { width: number; height
   // The title is semibold, wider than the row's medium.
   const titleW = measureText(spec.title, ROW_FONT.replace(/^500/, "600")), textW = spec.text ? measureText(spec.text, CAPTION_FONT) : 0;
   const room = Math.max(TEXT_MIN, Math.min(TEXT_MAX, max - 2 * PAD - lead - GAP - actions));
-  const column = Math.min(room, Math.max(titleW, textW));
+  const column = Math.min(room, Math.max(titleW, textW + (spec.busy ? DOTS_W : 0)));
   const tint = spec.color ?? tintOf(spec.hue);
   return {
     width: 2 * PAD + lead + GAP + column + actions,
@@ -95,7 +105,7 @@ export function noticeCard(spec: CardSpec, max: number): { width: number; height
           )}
           <span className="flex min-w-0 flex-col justify-center" style={{ width: column }}>
             <span dir="auto" className="truncate text-footnote font-semibold text-label">{spec.title}</span>
-            {spec.text && <CardText text={spec.text} textWidth={textW} width={column} read={!!spec.read} speed={spec.speed} />}
+            {spec.text && <CardText text={spec.text} textWidth={textW} width={column} read={!!spec.read} speed={spec.speed} busy={spec.busy} />}
           </span>
         </button>
         {spec.actions && <span className="flex shrink-0 items-center gap-1.5">{spec.actions}</span>}
