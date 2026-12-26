@@ -12,6 +12,7 @@ import { providerInfo, streamChat } from "../ask/providers";
 import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
 import { LANGS, MAX_CHARS, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic";
+import { pendingSelection } from "./selection";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -70,12 +71,25 @@ export function TranslateView() {
   const ask = s.ask;
   useEffect(() => {
     let live = true;
-    void secrets.has(`ai.${ask.provider}`).catch(() => false).then((key) => live && setAskOn(askReady(ask.provider, ask.configs[ask.provider], key)));
+    void secrets.has(`ai.${ask.provider}`).catch(() => false).then((key) => live && setAskOn(askReady(ask.provider, { ...ask.configs[ask.provider], ...(settings.get().translate.model ? { model: settings.get().translate.model } : {}) }, key)));
     void secrets.has("translate.deepl").catch(() => false).then((key) => live && setDeeplOn(isNative && key));
     return () => {
       live = false;
     };
   }, [ask, s.translate.deepl]);
+
+  // Expanded from the selection's card: its source and whole translation, without translating again;
+  // a failed selection brings its whole error instead.
+  const pending = pendingSelection.use();
+  useEffect(() => {
+    if (!pending) return;
+    pendingSelection.set(null);
+    draft.set((d) => ({ ...d, text: pending.source, from: "auto" }));
+    const to = targetOf(draft.get().to, settings.get().translate.target, lang());
+    const from = sourceOf("auto", pending.source);
+    result.set({ key: `${from ?? "auto"}|${to}|${pending.source}`, text: pending.text, via: pending.via ?? null });
+    setError(pending.error ?? null);
+  }, [pending]);
 
   useEffect(() => {
     area.current?.focus({ preventScroll: true });
@@ -109,7 +123,7 @@ export function TranslateView() {
       } else {
         let reply = "";
         result.set({ key, text: "", via: "provider" });
-        const config = { ...ask.configs[ask.provider], effort: "off" as const };
+        const config = { ...ask.configs[ask.provider], ...(s.translate.model ? { model: s.translate.model } : {}), effort: "off" as const };
         await streamChat(ask.provider, config, [{ role: "user", content: text }], (d) => {
           reply += d;
           result.set({ key, text: reply, via: "provider" });
@@ -177,8 +191,25 @@ export function TranslateView() {
     }
   };
 
+  // Clearing goes through the field's own editing, so Ctrl+Z brings the text back; setting the state alone would
+  // bypass the undo stack. The corner button also clears the translation, the header one only the text.
+  const clear = (withResult: boolean) => {
+    run.current?.abort();
+    if (withResult) result.set({ key: "", text: "", via: null });
+    setError(null);
+    const el = area.current;
+    let deleted = false;
+    if (el && text) {
+      el.focus();
+      el.select();
+      deleted = document.execCommand("delete");
+    }
+    if (!deleted) draft.set((d) => ({ ...d, text: "" }));
+    el?.focus();
+  };
+
   const note = (() => {
-    if (error) return <span className="truncate text-red">{error}</span>;
+    if (error) return null; // The whole error stands in its own block below the fields.
     if (busy) return <span>{t("Wird übersetzt …")}</span>;
     switch (p.kind) {
       case "too-long":
@@ -220,7 +251,8 @@ export function TranslateView() {
     }
   })();
 
-  const field = "min-h-0 flex-1 resize-none rounded-[12px] bg-fill-1 px-3 py-2 text-body text-label outline-none [scrollbar-width:thin] placeholder:text-label-4";
+  // The right padding is a gutter the corner button sits in: text wraps before it, so the button never covers a line.
+  const field = "h-full w-full resize-none rounded-[12px] bg-fill-1 pt-2 pr-9 pb-2 pl-3 text-body text-label outline-none [scrollbar-width:thin] placeholder:text-label-4";
 
   return (
     <div className="flex h-full flex-col gap-2 px-4 pt-1 pb-2">
@@ -228,16 +260,7 @@ export function TranslateView() {
         <HeaderButton label={copied === "ok" ? t("Kopiert") : copied === "failed" ? t("Kopieren fehlgeschlagen") : t("Kopieren")} disabled={!shown} onClick={() => void copy()}>
           {copied === "ok" ? <Check size={14} weight="bold" /> : copied === "failed" ? <X size={14} weight="bold" className="text-red" /> : <Copy size={14} weight="bold" />}
         </HeaderButton>
-        <HeaderButton
-          label={t("Leeren")}
-          disabled={!text}
-          onClick={() => {
-            run.current?.abort();
-            draft.set((d) => ({ ...d, text: "" }));
-            setError(null);
-            area.current?.focus();
-          }}
-        >
+        <HeaderButton label={t("Leeren")} disabled={!text} onClick={() => clear(false)}>
           <Trash size={14} weight="bold" />
         </HeaderButton>
       </HeaderActions>
@@ -259,22 +282,40 @@ export function TranslateView() {
       </div>
 
       <div className="flex min-h-0 flex-1 gap-2">
-        <textarea
-          ref={area}
-          dir="auto"
-          value={text}
-          onChange={(e) => {
-            setError(null);
-            draft.set((d) => ({ ...d, text: e.target.value }));
-          }}
-          onKeyDown={onKeyDown}
-          spellCheck={false}
-          aria-label={t("Text zum Übersetzen")}
-          placeholder={t("Text eingeben oder einfügen")}
-          className={field}
-        />
-        <textarea readOnly dir="auto" value={shown} aria-label={t("Übersetzung")} placeholder={t("Übersetzung")} className={`${field} text-label-2`} />
+        <div className="relative min-w-0 flex-1">
+          <textarea
+            ref={area}
+            dir="auto"
+            value={text}
+            onChange={(e) => {
+              setError(null);
+              draft.set((d) => ({ ...d, text: e.target.value }));
+            }}
+            onKeyDown={onKeyDown}
+            spellCheck={false}
+            aria-label={t("Text zum Übersetzen")}
+            placeholder={t("Text eingeben oder einfügen")}
+            className={field}
+          />
+          <div className="absolute right-1 bottom-2">
+            <HeaderButton label={t("Leeren")} disabled={!text && !shown} onClick={() => clear(true)}>
+              <Trash size={14} weight="bold" />
+            </HeaderButton>
+          </div>
+        </div>
+        <div className="relative min-w-0 flex-1">
+          <textarea readOnly dir="auto" value={shown} aria-label={t("Übersetzung")} placeholder={t("Übersetzung")} className={`${field} text-label-2`} />
+          <div className="absolute right-1 bottom-2">
+            <HeaderButton label={copied === "ok" ? t("Kopiert") : copied === "failed" ? t("Kopieren fehlgeschlagen") : t("Kopieren")} disabled={!shown} onClick={() => void copy()}>
+              {copied === "ok" ? <Check size={14} weight="bold" /> : copied === "failed" ? <X size={14} weight="bold" className="text-red" /> : <Copy size={14} weight="bold" />}
+            </HeaderButton>
+          </div>
+        </div>
       </div>
+
+      {error && (
+        <div className="max-h-24 shrink-0 overflow-auto rounded-[12px] bg-fill-1 px-3 py-2 text-caption whitespace-pre-wrap break-all text-red select-text [scrollbar-width:thin]">{error}</div>
+      )}
 
       <div className="flex h-7 items-center gap-2 text-caption text-label-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">{note}</div>

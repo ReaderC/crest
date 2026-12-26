@@ -27,8 +27,8 @@ test("track gate", () => {
 });
 
 test("priority", () => {
-  const none = { recording: false, power: false, timer: false, ask: false, saved: false, download: false, status: false, notice: false, quota: false, track: false, refused: false, calendar: false, reminder: false, breaks: false, water: false, whatsnew: false };
-  const all = { recording: true, power: true, timer: true, ask: true, saved: true, download: true, status: true, notice: true, quota: true, track: true, refused: true, calendar: true, reminder: true, breaks: true, water: true, whatsnew: true };
+  const none = { recording: false, power: false, timer: false, ask: false, translate: false, saved: false, download: false, status: false, notice: false, quota: false, track: false, refused: false, calendar: false, reminder: false, breaks: false, water: false, whatsnew: false };
+  const all = { recording: true, power: true, timer: true, ask: true, translate: true, saved: true, download: true, status: true, notice: true, quota: true, track: true, refused: true, calendar: true, reminder: true, breaks: true, water: true, whatsnew: true };
   assert.equal(topNotice(all), "recording");
   assert.equal(topNotice(all, true), "power");
   assert.equal(topNotice(all, true, true), "power");
@@ -36,8 +36,9 @@ test("priority", () => {
   assert.equal(topNotice({ ...all, recording: false }), "power");
   assert.equal(topNotice({ ...all, recording: false, power: false }), "timer");
   assert.equal(topNotice({ ...all, recording: false, power: false, timer: false }), "ask");
-  assert.equal(topNotice({ ...all, recording: false, power: false, timer: false, ask: false }), "saved");
-  assert.equal(topNotice({ ...all, recording: false, power: false, timer: false, ask: false, saved: false }), "download");
+  assert.equal(topNotice({ ...all, recording: false, power: false, timer: false, ask: false }), "translate");
+  assert.equal(topNotice({ ...all, recording: false, power: false, timer: false, ask: false, translate: false }), "saved");
+  assert.equal(topNotice({ ...all, recording: false, power: false, timer: false, ask: false, translate: false, saved: false }), "download");
   assert.equal(topNotice({ ...none, timer: true, status: true, notice: true, quota: true, track: true, reminder: true, water: true }), "timer");
   assert.equal(topNotice({ ...none, status: true, notice: true, quota: true, track: true, reminder: true }), "status");
   assert.equal(topNotice({ ...none, notice: true, quota: true, track: true, reminder: true }), "notice");
