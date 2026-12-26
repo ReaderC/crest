@@ -412,7 +412,7 @@ fn uia_read(read: bool) -> Option<(String, bool)> {
                     }
                 }
                 let Ok(walker) = automation.ControlViewWalker() else { break };
-                let Ok(parent) = walker.GetParent(&current) else { break };
+                let Ok(parent) = walker.GetParentElement(&current) else { break };
                 current = parent;
             }
             false
