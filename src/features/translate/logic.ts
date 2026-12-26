@@ -107,3 +107,43 @@ export function cardMs(text: string, speed = 24): number {
 
 /** The card's marquee speeds in px/s (Settings): slow, the row's own, fast. */
 export const CARD_SPEEDS = [16, 24, 40] as const;
+
+/** How a selection translation ended: the card shows done and error, stays quiet on cancelled. */
+export type SelectionRun =
+  | { kind: "done"; text: string }
+  | { kind: "timeout" }
+  | { kind: "cancelled" }
+  | { kind: "error"; error: unknown };
+
+/**
+ * Run one engine call under a deadline. The deadline aborting the call is a timeout, not a cancellation:
+ * the two must not be told apart by the aborted signal alone, or the timeout would be swallowed as a
+ * cancellation and the busy card would hang. A call that settles after the user cancelled (dismissed the
+ * card, or a newer selection took over) is cancelled whatever it settled with.
+ */
+export async function runSelection(
+  work: (signal: AbortSignal) => Promise<string>,
+  stop: AbortController,
+  ms: number,
+  timers: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void } = {
+    set: (fn, delay) => setTimeout(fn, delay),
+    clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  },
+): Promise<SelectionRun> {
+  let handle: unknown;
+  const deadline = new Promise<"timeout">((resolve) => {
+    handle = timers.set(() => resolve("timeout"), ms);
+  });
+  try {
+    const settled = await Promise.race([work(stop.signal).then((text) => ({ text })), deadline]);
+    if (settled === "timeout") {
+      stop.abort();
+      return { kind: "timeout" };
+    }
+    return stop.signal.aborted ? { kind: "cancelled" } : { kind: "done", text: settled.text };
+  } catch (error) {
+    return stop.signal.aborted ? { kind: "cancelled" } : { kind: "error", error };
+  } finally {
+    timers.clear(handle);
+  }
+}

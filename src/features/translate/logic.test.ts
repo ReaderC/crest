@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_CHARS, cardMs, cardText, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic.ts";
+import { MAX_CHARS, cardMs, cardText, joinLines, linesOf, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic.ts";
 
 const none = { engine: false, pairs: [] as [string, number, boolean][] };
 const have = (...pairs: string[]) => ({ engine: true, pairs: pairs.map((p) => [p, 40_000_000, false] as [string, number, boolean]) });
@@ -89,4 +89,65 @@ test("cardMs gives a short text a glance and a long one its scroll, capped at 20
   assert.ok(cardMs("x".repeat(80), 40) < cardMs("x".repeat(80), 16));
   // Wide characters are twice a Latin one's width: the same count stays longer, so the scroll finishes.
   assert.ok(cardMs("译".repeat(60)) > cardMs("x".repeat(60)));
+});
+
+/** A deadline the test fires by hand. */
+function manualTimers() {
+  let fire: (() => void) | null = null;
+  return {
+    timers: {
+      set: (fn: () => void) => {
+        fire = fn;
+        return 1;
+      },
+      clear: () => {
+        fire = null;
+      },
+    },
+    fire: () => fire?.(),
+  };
+}
+
+test("runSelection returns the translation when the engine answers in time", async () => {
+  const { timers } = manualTimers();
+  const run = await runSelection(async () => "Hallo", new AbortController(), 60_000, timers);
+  assert.deepEqual(run, { kind: "done", text: "Hallo" });
+});
+
+test("runSelection reports a timeout as a timeout, not as a cancellation", async () => {
+  const { timers, fire } = manualTimers();
+  const stop = new AbortController();
+  // An engine that only settles when aborted, like a hung provider read.
+  const work = (signal: AbortSignal) =>
+    new Promise<string>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  const pending = runSelection(work, stop, 60_000, timers);
+  fire();
+  assert.deepEqual(await pending, { kind: "timeout" });
+  assert.equal(stop.signal.aborted, true);
+});
+
+test("runSelection stays quiet when the user cancels", async () => {
+  const { timers } = manualTimers();
+  const stop = new AbortController();
+  const work = (signal: AbortSignal) =>
+    new Promise<string>((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  const pending = runSelection(work, stop, 60_000, timers);
+  stop.abort();
+  assert.deepEqual(await pending, { kind: "cancelled" });
+  // Settling with a result after the cancel is still a cancellation.
+  const late = new AbortController();
+  const settled = runSelection(async () => {
+    late.abort();
+    return "Hallo";
+  }, late, 60_000, timers);
+  assert.deepEqual(await settled, { kind: "cancelled" });
+});
+
+test("runSelection passes an engine failure through as an error", async () => {
+  const { timers } = manualTimers();
+  const run = await runSelection(async () => {
+    throw new Error("no-key");
+  }, new AbortController(), 60_000, timers);
+  assert.equal(run.kind, "error");
+  assert.equal(run.kind === "error" && run.error instanceof Error && run.error.message, "no-key");
 });
