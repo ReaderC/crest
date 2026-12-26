@@ -32,7 +32,7 @@ export const selectionCard = createStore<SelectionCard | null>(null);
  */
 export const selectionPanel = createStore(false);
 /** What expanding the card puts into the tool: the source and its whole translation, or the whole error. */
-export const pendingSelection = createStore<{ source: string; text: string; error?: string } | null>(null);
+export const pendingSelection = createStore<{ source: string; text: string; error?: string; via?: "local" | "provider" | "deepl" } | null>(null);
 
 let nextId = 1;
 let timer: number | undefined;
@@ -86,7 +86,7 @@ async function translate(id: number, source: string) {
     }
     if (stop.signal.aborted || selectionCard.get()?.id !== id) return;
     const capped = cardText(out, s.translate.cardMax);
-    pendingSelection.set({ source, text: out });
+    pendingSelection.set({ source, text: out, via: p.kind });
     show({ id, state: "done", source, text: capped.text, truncated: capped.truncated }, cardMs(capped.text));
   } catch (e) {
     if (stop.signal.aborted || selectionCard.get()?.id !== id) return;

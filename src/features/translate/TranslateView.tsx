@@ -87,7 +87,7 @@ export function TranslateView() {
     draft.set((d) => ({ ...d, text: pending.source, from: "auto" }));
     const to = targetOf(draft.get().to, settings.get().translate.target, lang());
     const from = sourceOf("auto", pending.source);
-    result.set({ key: `${from ?? "auto"}|${to}|${pending.source}`, text: pending.text, via: null });
+    result.set({ key: `${from ?? "auto"}|${to}|${pending.source}`, text: pending.text, via: pending.via ?? null });
     setError(pending.error ?? null);
   }, [pending]);
 
