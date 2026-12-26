@@ -13,7 +13,8 @@ import { clockText } from "../../timer/looks";
 import { SegmentDigits, segmentsWidth } from "../../timer/Look";
 import type { Forecast } from "../../weather/store";
 import { variantOf, type WidgetVariants } from "../model";
-import { percentOf, shareOf, type Span } from "../progress";
+import { PROGRESS_DOTS, percentOf, progressLit, shareOf, type Span } from "../progress";
+import type { ProgressStyle } from "../model";
 import { BarAnalog, BarClock, LINE, barClockWidth, zoneDiff } from "./BarClock";
 import type { Body, WidgetContext } from "./Widget";
 
@@ -61,18 +62,33 @@ const PROGRESS_GAP = 6;
 const progressWidth = (span: Span) =>
   Math.max(72, widest(shaped(fmt(LABEL[span]), cap), span === "day" ? WEEK : MONTHS, CAPTION_FONT) + PROGRESS_GAP + measureTabular("888%", CAPTION_FONT));
 
-/** The day, the month or the year by name and the percent gone, over a bar filled to it. It moves only with the minute: no motion. */
-function BarProgress({ span, paused, at }: { span: Span; paused: boolean; at?: number }) {
-  const now = useNow(paused, at), share = shareOf(now, span);
+/** The day, the month or the year by name and the percent gone, over a bar or ten dots filled to it. It moves only with the minute: no motion. */
+function BarProgress({ span, style, paused, at }: { span: Span; style: ProgressStyle; paused: boolean; at?: number }) {
+  const now = useNow(paused, at), share = shareOf(now, span), lit = progressLit(share);
   return (
     <span className="flex flex-col gap-1 text-label" style={{ width: progressWidth(span) }}>
       <span className="flex items-baseline justify-between whitespace-nowrap text-caption leading-none font-medium">
         <span className="tabular text-label-2">{cap(fmt(LABEL[span]).format(now))}</span>
         <span className="tabular">{percentOf(share)}%</span>
       </span>
-      <span className="relative block h-1 overflow-hidden rounded-full material:bg-fill-3!" style={{ background: "color-mix(in srgb, currentColor 25%, transparent)" }}>
-        <span className="absolute inset-y-0 left-0 block rounded-full bg-current material:bg-primary" style={{ width: `${share * 100}%` }} />
-      </span>
+      {style === "dots" ? (
+        <span className="flex h-1 items-center justify-between" aria-hidden>
+          {Array.from({ length: PROGRESS_DOTS }, (_, i) => (
+            <span
+              key={i}
+              className={
+                i < lit
+                  ? "block size-1 shrink-0 rounded-full bg-current material:bg-primary"
+                  : "block size-1 shrink-0 rounded-full bg-current opacity-20 material:bg-fill-3 material:opacity-100"
+              }
+            />
+          ))}
+        </span>
+      ) : (
+        <span className="relative block h-1 overflow-hidden rounded-full material:bg-fill-3!" style={{ background: "color-mix(in srgb, currentColor 25%, transparent)" }}>
+          <span className="absolute inset-y-0 left-0 block rounded-full bg-current material:bg-primary" style={{ width: `${share * 100}%` }} />
+        </span>
+      )}
     </span>
   );
 }
@@ -279,7 +295,8 @@ export function timePart(id: "progress" | "date" | "world", ctx: WidgetContext):
   const { h12, paused, at, zones } = ctx;
   if (id === "progress") {
     const span = variantOf(ctx.variants, "progress");
-    return { node: <BarProgress span={span} paused={paused} at={at} />, width: progressWidth(span) };
+    const style = ctx.progressStyle === "dots" ? "dots" : "bar";
+    return { node: <BarProgress span={span} style={style} paused={paused} at={at} />, width: progressWidth(span) };
   }
   if (id === "date") {
     const v = variantOf(ctx.variants, "date");
