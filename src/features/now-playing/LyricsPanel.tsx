@@ -83,7 +83,7 @@ export function LyricsPanel({ np }: { np: NowPlaying }) {
               >
                 {i === index && line.words && music.lyricWords ? <SungWords words={line.words} np={np} /> : line.text || "•••"}
                 {music.lyricRoman && line.roman && <span className="block text-footnote font-medium opacity-70">{line.roman}</span>}
-                {music.lyricTranslation && line.translation && <span className="block text-footnote font-medium opacity-70">{line.translation}</span>}
+                {music.lyricTranslation && line.translation && <span dir="auto" className="block text-footnote font-medium opacity-70">{line.translation}</span>}
               </button>
             ))}
             <div aria-hidden className="h-[calc(50cqh-14px)]" />
