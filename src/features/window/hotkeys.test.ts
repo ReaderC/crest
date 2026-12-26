@@ -47,24 +47,24 @@ test("recording a key press", () => {
 });
 
 test("conflicts: the later shortcut yields to the earlier one", () => {
-  assert.deepEqual(conflicts({ open: "Ctrl+Alt+Space", hide: "alt+ctrl+Space", resize: "", find: "", mic: "", search: "", todoDone: "" }), { open: null, hide: "open", resize: null, find: null, mic: null, search: null, todoDone: null });
+  assert.deepEqual(conflicts({ open: "Ctrl+Alt+Space", hide: "alt+ctrl+Space", resize: "", find: "", mic: "", search: "", todoDone: "", translateSelection: "" }), { open: null, hide: "open", resize: null, find: null, mic: null, search: null, todoDone: null, translateSelection: null });
   // One arrow of the resize shortcut taken is enough.
-  assert.deepEqual(conflicts({ open: "Ctrl+Alt+ArrowLeft", hide: "", resize: "Ctrl+Alt+Arrows", find: "", mic: "", search: "", todoDone: "" }), { open: null, hide: null, resize: "open", find: null, mic: null, search: null, todoDone: null });
-  assert.equal(conflicts({ open: "Ctrl+Alt+Space", hide: "", resize: "", find: "", mic: "", search: "ctrl+alt+Space", todoDone: "" }).search, "open");
-  assert.equal(conflicts({ open: "Ctrl+Alt+Space", hide: "", resize: "", find: "", mic: "", search: "", todoDone: "ctrl+alt+Space" }).todoDone, "open");
+  assert.deepEqual(conflicts({ open: "Ctrl+Alt+ArrowLeft", hide: "", resize: "Ctrl+Alt+Arrows", find: "", mic: "", search: "", todoDone: "", translateSelection: "" }), { open: null, hide: null, resize: "open", find: null, mic: null, search: null, todoDone: null, translateSelection: null });
+  assert.equal(conflicts({ open: "Ctrl+Alt+Space", hide: "", resize: "", find: "", mic: "", search: "ctrl+alt+Space", todoDone: "", translateSelection: "" }).search, "open");
+  assert.equal(conflicts({ open: "Ctrl+Alt+Space", hide: "", resize: "", find: "", mic: "", search: "", todoDone: "ctrl+alt+Space", translateSelection: "" }).todoDone, "open");
   // Find on screen, microphone mute, bar search and todoDone come in order.
-  assert.deepEqual(conflicts({ open: "", hide: "Ctrl+Alt+KeyF", resize: "", find: "Ctrl+Alt+KeyF", mic: "", search: "", todoDone: "" }), { open: null, hide: null, resize: null, find: "hide", mic: null, search: null, todoDone: null });
-  assert.deepEqual(conflicts({ open: "", hide: "", resize: "", find: "Ctrl+Alt+KeyF", mic: "Ctrl+Alt+KeyF", search: "", todoDone: "" }), { open: null, hide: null, resize: null, find: null, mic: "find", search: null, todoDone: null });
+  assert.deepEqual(conflicts({ open: "", hide: "Ctrl+Alt+KeyF", resize: "", find: "Ctrl+Alt+KeyF", mic: "", search: "", todoDone: "", translateSelection: "" }), { open: null, hide: null, resize: null, find: "hide", mic: null, search: null, todoDone: null, translateSelection: null });
+  assert.deepEqual(conflicts({ open: "", hide: "", resize: "", find: "Ctrl+Alt+KeyF", mic: "Ctrl+Alt+KeyF", search: "", todoDone: "", translateSelection: "" }), { open: null, hide: null, resize: null, find: null, mic: "find", search: null, todoDone: null, translateSelection: null });
   // Invalid or unset ones collide with nothing.
-  assert.deepEqual(conflicts({ open: "", hide: "", resize: "", find: "", mic: "", search: "", todoDone: "" }), { open: null, hide: null, resize: null, find: null, mic: null, search: null, todoDone: null });
-  assert.deepEqual(conflicts({ open: "KeyK", hide: "KeyK", resize: "", find: "", mic: "", search: "", todoDone: "" }), { open: null, hide: null, resize: null, find: null, mic: null, search: null, todoDone: null });
+  assert.deepEqual(conflicts({ open: "", hide: "", resize: "", find: "", mic: "", search: "", todoDone: "", translateSelection: "" }), { open: null, hide: null, resize: null, find: null, mic: null, search: null, todoDone: null, translateSelection: null });
+  assert.deepEqual(conflicts({ open: "KeyK", hide: "KeyK", resize: "", find: "", mic: "", search: "", todoDone: "", translateSelection: "" }), { open: null, hide: null, resize: null, find: null, mic: null, search: null, todoDone: null, translateSelection: null });
   // The launcher's Alt+N keys, while on, come first.
-  assert.deepEqual(conflicts({ open: "Alt+Digit2", hide: "Alt+Digit5", resize: "", find: "", mic: "Alt+Digit1", search: "", todoDone: "Alt+Digit3" }, launcherKeys(3)), { open: "launcher", hide: null, resize: null, find: null, mic: "launcher", search: null, todoDone: "launcher" });
+  assert.deepEqual(conflicts({ open: "Alt+Digit2", hide: "Alt+Digit5", resize: "", find: "", mic: "Alt+Digit1", search: "", todoDone: "Alt+Digit3", translateSelection: "" }, launcherKeys(3)), { open: "launcher", hide: null, resize: null, find: null, mic: "launcher", search: null, todoDone: "launcher", translateSelection: null });
   assert.deepEqual(launcherKeys(9), ["Alt+Digit1", "Alt+Digit2", "Alt+Digit3", "Alt+Digit4", "Alt+Digit5", "Alt+Digit6"]);
 });
 
 test("tool shortcuts yield to Crest's own, the launcher's and an earlier tool's", () => {
-  const own = { open: "Ctrl+Alt+Space", hide: "", resize: "Ctrl+Alt+Arrows", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "Ctrl+Alt+KeyD" };
+  const own = { open: "Ctrl+Alt+Space", hide: "", resize: "Ctrl+Alt+Arrows", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "Ctrl+Alt+KeyD", translateSelection: "" };
   assert.deepEqual(
     toolConflicts(own, [
       ["clipboard", "Ctrl+Alt+KeyV"],
@@ -79,7 +79,7 @@ test("tool shortcuts yield to Crest's own, the launcher's and an earlier tool's"
   // A tool follows the open shortcut's rules: a letter alone is no shortcut, so it collides with nothing.
   assert.deepEqual(toolConflicts(own, [["clipboard", "KeyV"], ["shelf", "KeyV"]]), { clipboard: null, shelf: null });
   // Crest's own shortcuts never yield to a tool's.
-  assert.deepEqual(conflicts({ ...own, hide: "Ctrl+Alt+KeyV" }), { open: null, hide: null, resize: null, find: null, mic: null, search: null, todoDone: null });
+  assert.deepEqual(conflicts({ ...own, hide: "Ctrl+Alt+KeyV" }), { open: null, hide: null, resize: null, find: null, mic: null, search: null, todoDone: null, translateSelection: null });
   assert.deepEqual(toolConflicts({ ...own, hide: "Ctrl+Alt+KeyV" }, [["clipboard", "Ctrl+Alt+KeyV"]]), { clipboard: "hide" });
   // A tool whose shortcut yielded holds nothing, so a later tool with another clash points at the real holder.
   assert.deepEqual(toolConflicts(own, [["shelf", "Ctrl+Alt+Space"], ["notes", "Ctrl+Alt+Space"]]), { shelf: "open", notes: "open" });

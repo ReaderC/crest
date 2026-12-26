@@ -218,7 +218,7 @@ export interface Settings {
   /** Note tool: lines that start with "- ", "1. " or "- [ ] " are drawn as bullets, numbers and checkboxes (ListNote in NotesView). Off by default: the note stays the plain text field. */
   noteLists: boolean;
   /** Translate tool: the target language ("" = Crest's own), whether DeepL (with saved API key, #207) or the Ask provider translates. Both off by default: text would leave the PC. */
-  translate: { target: string; provider: boolean; deepl: boolean };
+  translate: { target: string; provider: boolean; deepl: boolean; model: string; cardMax: number; cardSpeed: number; uia: boolean; doubleCopy: boolean };
   /** Crest's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
   /** Screen Time records which app is in front, per hour, only on this PC and only once turned on (src/features/screentime). */
@@ -306,7 +306,7 @@ const defaults: Settings = {
   clipChips: true,
   clipPaste: false,
   noteLists: false,
-  translate: { target: "", provider: false, deepl: false },
+  translate: { target: "", provider: false, deepl: false, model: "", cardMax: 160, cardSpeed: 24, uia: true, doubleCopy: false },
   taskbar: TASKBAR_DEFAULTS,
   screenTime: { on: false },
   wallpapers: WALLPAPER_DEFAULTS,
@@ -453,7 +453,19 @@ function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s 
     notices: normalizeNotices(s.notices),
     ask: migrateAsk(s.ask),
     // Only an explicit true sends text to the provider.
-    translate: { target: typeof s.translate?.target === "string" ? s.translate.target : "", provider: s.translate?.provider === true, deepl: s.translate?.deepl === true },
+    translate: {
+      target: typeof s.translate?.target === "string" ? s.translate.target : "",
+      provider: s.translate?.provider === true,
+      deepl: s.translate?.deepl === true,
+      // A model of its own for translating ("" = the one set in Ask): a flagship there need not bill every selection.
+      model: typeof s.translate?.model === "string" ? s.translate.model.trim().slice(0, 200) : "",
+      // How much of a translation the closed notch's card scrolls through; the rest waits in the tool.
+      cardMax: [80, 160, 320].includes(s.translate?.cardMax as number) ? (s.translate!.cardMax as number) : 160,
+      cardSpeed: [16, 24, 40].includes(s.translate?.cardSpeed as number) ? (s.translate!.cardSpeed as number) : 24,
+      // UI Automation first, copying only as the fallback; off only when switched off.
+      uia: s.translate?.uia !== false,
+      doubleCopy: s.translate?.doubleCopy === true,
+    },
     behavior: normalizeWindow(s.behavior, s.display?.visibility),
     dock: normalizeDock(s.dock),
     // Only a fresh install starts from the defaults (done: false); settings saved by 0.2.x have no `setup` and never see it.

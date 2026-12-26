@@ -65,7 +65,7 @@ test("the selected tool's name shows unless saved off, also in settings saved be
 test("hotkeys: missing open takes the default, an empty one stays unset, invalid ones are dropped", () => {
   assert.equal(normalizeWindow({}).hotkeys.open, "Ctrl+Alt+Space");
   assert.equal(normalizeWindow({ hotkeys: { open: "" } }).hotkeys.open, "");
-  assert.deepEqual(normalizeWindow({ hotkeys: { open: "KeyK", hide: "ctrl+alt+KeyH", resize: "Alt+Arrows" } }).hotkeys, { open: "", hide: "Ctrl+Alt+KeyH", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "" });
+  assert.deepEqual(normalizeWindow({ hotkeys: { open: "KeyK", hide: "ctrl+alt+KeyH", resize: "Alt+Arrows" } }).hotkeys, { open: "", hide: "Ctrl+Alt+KeyH", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "", translateSelection: "Ctrl+Alt+KeyT" });
   // The bar search key starts unset: Alt+Space is Windows window menu and PowerToys Run, so it is asked for, never taken.
   assert.equal(normalizeWindow({}).hotkeys.search, "");
   assert.equal(normalizeWindow({ hotkeys: { search: "alt+Space" } }).hotkeys.search, "Alt+Space");
