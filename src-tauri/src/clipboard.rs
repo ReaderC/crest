@@ -397,19 +397,35 @@ fn uia_read(read: bool) -> Option<(String, bool)> {
     use windows::core::Interface;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::System::Variant::{VariantClear, VariantToBoolean};
-    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_IsPasswordPropertyId, UIA_TextPatternId};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, UIA_IsPasswordPropertyId, UIA_TextPatternId};
+    // The element or one of its parents is a password field: in a browser the focused element is often a
+    // wrapper around the input, and the selection's enclosing element can sit inside it either way.
+    unsafe fn is_password(automation: &IUIAutomation, element: &IUIAutomationElement) -> bool {
+        unsafe {
+            let mut current = element.clone();
+            for _ in 0..8 {
+                if let Ok(mut value) = current.GetCurrentPropertyValue(UIA_IsPasswordPropertyId) {
+                    let password = VariantToBoolean(&value).is_ok_and(|b| b.as_bool());
+                    let _ = VariantClear(&mut value);
+                    if password {
+                        return true;
+                    }
+                }
+                let Ok(walker) = automation.ControlViewWalker() else { break };
+                let Ok(parent) = walker.GetParent(&current) else { break };
+                current = parent;
+            }
+            false
+        }
+    }
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
         let focused = automation.GetFocusedElement().ok()?;
         // A password field's selection is never read — and the caller must not copy it either, so this
         // answers the refusal rather than None, which would fall through to the copy.
-        if let Ok(mut value) = focused.GetCurrentPropertyValue(UIA_IsPasswordPropertyId) {
-            let password = VariantToBoolean(&value).is_ok_and(|b| b.as_bool());
-            let _ = VariantClear(&mut value);
-            if password {
-                return Some((String::new(), true));
-            }
+        if is_password(&automation, &focused) {
+            return Some((String::new(), true));
         }
         if !read {
             return None;
@@ -418,6 +434,11 @@ fn uia_read(read: bool) -> Option<(String, bool)> {
         let ranges = pattern.GetSelection().ok()?;
         if ranges.Length().ok()? < 1 {
             return None;
+        }
+        if let Ok(enclosing) = ranges.GetElement(0).and_then(|range| range.GetEnclosingElement()) {
+            if is_password(&automation, &enclosing) {
+                return Some((String::new(), true));
+            }
         }
         // One past the tool's 5,000-character limit, so an over-long selection still reads as over-long
         // there without hauling the whole of it through first.
