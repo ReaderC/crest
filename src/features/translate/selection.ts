@@ -25,6 +25,12 @@ export interface SelectionCard {
 }
 
 export const selectionCard = createStore<SelectionCard | null>(null);
+/**
+ * The card was expanded into the tool while the tool itself is off: the notch keeps Translate among its
+ * visible tools until it closes (Notch.tsx), like a scheduled action keeps Overview. Expanding must not
+ * switch the tool on for good — the shortcut and the panel are separate choices.
+ */
+export const selectionPanel = createStore(false);
 /** What expanding the card puts into the tool: the source and its whole translation, or the whole error. */
 export const pendingSelection = createStore<{ source: string; text: string; error?: string } | null>(null);
 

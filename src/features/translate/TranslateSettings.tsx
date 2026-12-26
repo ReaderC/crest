@@ -7,10 +7,12 @@ import { noWinApis } from "../../platform/native";
 import { HotkeyRow } from "../window/WindowSettings";
 import { LANGS } from "./logic";
 
-/** Settings > Tools: the Translate tool's target language, DeepL API key (#207), and the provider set in Ask. Shown once the tool is on. */
+/**
+ * Settings > Tools: the Translate tool's target language, DeepL API key (#207), and the provider set in Ask.
+ * Always shown: translating the selection by shortcut uses the same settings with the tool itself off.
+ */
 export function TranslateSettings() {
   const s = settings.use();
-  if (!s.tools.some((x) => x.id === "translate" && x.enabled)) return null;
   const names = new Intl.DisplayNames([lang()], { type: "language" });
   const nameOf = (code: string) => {
     const name = names.of(code) ?? code;
@@ -50,6 +52,16 @@ export function TranslateSettings() {
         </Row>
       )}
       {!noWinApis && <HotkeyRow kind="translateSelection" icon="translate" />}
+      {!noWinApis && (
+        <Row icon="visibility" label={t("Auswahl direkt lesen")} hint={t("Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage anzufassen. Wo das nicht geht, wird kopiert und der alte Inhalt zurückgelegt.")}>
+          <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />
+        </Row>
+      )}
+      {!noWinApis && (
+        <Row icon="content_copy" label={t("Zweimal Strg+C übersetzt")} hint={t("Zweimal hintereinander kopieren übersetzt den kopierten Text in der geschlossenen Notch")}>
+          <Switch label={t("Zweimal Strg+C übersetzt")} checked={s.translate.doubleCopy} onChange={(doubleCopy) => set({ doubleCopy })} />
+        </Row>
+      )}
       <Row icon="keyboard" label={t("Übersetzung in der Notch")} hint={t("Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug")}>
         <Select
           value={String(s.translate.cardMax)}

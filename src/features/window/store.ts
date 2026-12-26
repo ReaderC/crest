@@ -65,9 +65,10 @@ function applyHotkeys() {
   // The bar's search only with the bar on, and resting over a full-screen app or in gaming mode as Alt+1..6 do: those keep Alt+Space.
   const barSearch = !noWinApis && s.taskbar.enabled && !hotkeysPaused(s.gaming.mode, fullscreen.get());
   const barTodo = !noWinApis && todoOnBar(s.taskbar);
-  // The selection is copied with Ctrl+C: Windows-only, and only while the Translate tool is on.
-  const translateSel = !noWinApis && s.tools.some((x) => x.id === "translate" && x.enabled);
-  const key = `${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${translateSel ? h.translateSelection : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
+  // The selection is copied with Ctrl+C: Windows-only. It stands apart from the Translate tool, so the
+  // shortcut works with the tool off; clearing the binding in the settings is how it is switched off.
+  const translateSel = !noWinApis;
+  const key = `${s.translate.uia}|${s.translate.doubleCopy}|${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${translateSel ? h.translateSelection : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
   if (key === lastHotkeys) return;
   lastHotkeys = key;
   const clash = conflicts(h, launcher);
@@ -82,6 +83,8 @@ function applyHotkeys() {
     search: barSearch ? send("search") : "",
     todoDone: barTodo ? send("todoDone") : "",
     translateSelection: translateSel ? send("translateSelection") : "",
+    translateUia: translateSel && s.translate.uia,
+    translateDoubleCopy: translateSel && s.translate.doubleCopy,
     tools: paused ? [] : tools.filter(([id]) => !toolClash[id]).map(([id, keys]) => ({ id, keys })),
     openLabel: label(h.open),
   };

@@ -2198,6 +2198,10 @@ export interface HotkeyConfig {
   todoDone: string;
   /** Translate the selected text in the closed notch: only while the Translate tool is on. */
   translateSelection: string;
+  /** Read the selection through UI Automation before copying it (clipboard.rs). */
+  translateUia: boolean;
+  /** Translate on a double Ctrl+C as well. */
+  translateDoubleCopy: boolean;
   /** The tools' own shortcuts: each opens the notch on its tool (shell.rs). */
   tools: { id: string; keys: string }[];
   openLabel: string;

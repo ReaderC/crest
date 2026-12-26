@@ -3,7 +3,7 @@ import { NOTICE_BUTTON, NoticeButton, useNoticeHover } from "../../notch/row/Not
 import { noticeCard } from "../../notch/row/NoticeCard";
 import { openOn } from "../../notch/nav";
 import { t } from "../../i18n";
-import { dismissSelection, pendingSelection, type SelectionCard } from "./selection";
+import { dismissSelection, pendingSelection, selectionPanel, type SelectionCard } from "./selection";
 
 /**
  * The selection's translation in the closed notch: the source as the title, the translation scrolling through
@@ -18,6 +18,8 @@ export function selectionNotice(card: SelectionCard, max: number) {
   const buttons = openable ? 3 : 1;
   const open = () => {
     dismissSelection();
+    // The tool may be off (the shortcut stands alone): keep it visible for this open (selection.ts).
+    selectionPanel.set(true);
     openOn("translate");
   };
   return noticeCard(
@@ -25,6 +27,8 @@ export function selectionNotice(card: SelectionCard, max: number) {
       key: `translate:${card.id}:${card.state}`,
       icon: <Translate size={16} weight="fill" />,
       hue: "cyan",
+      // The theme's accent, not a fixed hue: the card follows the chosen theme (closed-notch ink sets --accent).
+      color: "var(--accent)",
       title: card.source.replace(/\s+/g, " ").trim() || t("Übersetzen"),
       text: card.text,
       onOpen: openable ? open : undefined,

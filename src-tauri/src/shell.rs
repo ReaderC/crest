@@ -47,6 +47,8 @@ struct Bound {
     todo_done: Option<Shortcut>,
     /// Translating the selected text (clipboard.rs `capture_selection`).
     translate_selection: Option<Shortcut>,
+    /// Whether the selection is read through UI Automation before copying (clipboard.rs).
+    translate_uia: bool,
     /// The tools' own shortcuts and the tool id each opens.
     tools: Vec<(Shortcut, String)>,
     /// The launcher's Alt+N keys and the app id each opens.
@@ -76,9 +78,15 @@ pub struct HotkeyConfig {
     /// Optional like `mic`: complete the bar's Next to-do objective, sent only while the bar and widget are on.
     #[serde(default)]
     todo_done: String,
-    /// Optional like `mic`: translate the selection, sent only while the Translate tool is on.
+    /// Optional like `mic`: translate the selection, apart from the Translate tool.
     #[serde(default)]
     translate_selection: String,
+    /// Read the selection through UI Automation first (clipboard.rs); on unless switched off.
+    #[serde(default = "yes")]
+    translate_uia: bool,
+    /// Translate on a double Ctrl+C as well (clipboard.rs).
+    #[serde(default)]
+    translate_double_copy: bool,
     /// Optional like `mic`: the tools whose shortcut the frontend found free, in dock order.
     #[serde(default)]
     tools: Vec<ToolKey>,
@@ -111,6 +119,10 @@ pub struct HotkeyStatus {
 fn parse(text: &str) -> Option<Shortcut> {
     let spelled: Vec<&str> = text.split('+').map(|p| if p.eq_ignore_ascii_case("win") { "Super" } else { p }).collect();
     Shortcut::from_str(&spelled.join("+")).ok()
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn label_text(text: &str, label: &str) -> String {
@@ -187,6 +199,12 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
         let _ = item.set_text(label_text(&b.open_text, &b.open_label));
     }
     (b.open, b.hide, b.resize, b.find, b.mic, b.search, b.todo_done, b.translate_selection, b.tools) = (open, hide, resize, find, mic, search, todo_done, translate_selection, tools);
+    b.translate_uia = config.translate_uia;
+    drop(b);
+    #[cfg(windows)]
+    crate::clipboard::set_double_copy(&app, config.translate_double_copy);
+    #[cfg(not(windows))]
+    let _ = config.translate_double_copy;
     Ok(status)
 }
 
@@ -252,7 +270,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         return;
     }
     let id = shortcut.id();
-    let (open, hide, resize, find, mic, search, todo_done, translate_selection, tool, launch, bar_key) = {
+    let (open, hide, resize, find, mic, search, todo_done, translate_selection, translate_uia, tool, launch, bar_key) = {
         let b = app.state::<Hotkeys>();
         let b = b.0.lock().unwrap();
         (
@@ -264,6 +282,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
             b.search.is_some_and(|s| s.id() == id),
             b.todo_done.is_some_and(|s| s.id() == id),
             b.translate_selection.is_some_and(|s| s.id() == id),
+            b.translate_uia,
             b.tools.iter().find(|(s, _)| s.id() == id).map(|(_, tool)| tool.clone()),
             b.launch.iter().find(|(s, _)| s.id() == id).map(|(_, app_id)| app_id.clone()),
             b.taskbar.iter().find(|(s, _)| s.id() == id).map(|(_, name)| name.clone()),
@@ -305,12 +324,14 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         crate::taskbar::keys::pressed(app, "search");
     } else if translate_selection {
         // Copying the selection waits on the app in front: not on the thread that handles the key.
-        // Windows-only (Ctrl+C); the frontend sends the shortcut only there and with the tool on.
+        // Windows-only; the frontend sends the shortcut only there.
+        #[cfg(not(windows))]
+        let _ = translate_uia;
         #[cfg(windows)]
         {
             let app = app.clone();
             std::thread::spawn(move || {
-                let text = crate::clipboard::capture_selection();
+                let text = crate::clipboard::capture_selection(translate_uia);
                 let _ = app.emit_to("notch", "notch://translate-selection", text);
             });
         }
