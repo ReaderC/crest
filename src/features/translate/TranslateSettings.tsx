@@ -5,7 +5,7 @@ import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
 import { noWinApis } from "../../platform/native";
 import { HotkeyRow } from "../window/WindowSettings";
-import { LANGS } from "./logic";
+import { CARD_SPEEDS, LANGS } from "./logic";
 
 /**
  * Settings > Tools: the Translate tool's target language, DeepL API key (#207), and the provider set in Ask.
@@ -67,6 +67,13 @@ export function TranslateSettings() {
           value={String(s.translate.cardMax)}
           options={[80, 160, 320].map((n) => ({ value: String(n), label: t("bis {n} Zeichen", { n }) }))}
           onChange={(v) => set({ cardMax: Number(v) })}
+        />
+      </Row>
+      <Row icon="speed" label={t("Laufgeschwindigkeit in der Notch")} hint={t("Wie schnell die Übersetzung durch die geschlossene Notch läuft")}>
+        <Select
+          value={String(s.translate.cardSpeed)}
+          options={CARD_SPEEDS.map((n) => ({ value: String(n), label: t(n === 16 ? "Langsam" : n === 40 ? "Schnell" : "Normal") }))}
+          onChange={(v) => set({ cardSpeed: Number(v) })}
         />
       </Row>
     </Group>

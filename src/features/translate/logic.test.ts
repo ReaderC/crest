@@ -86,4 +86,5 @@ test("cardText caps a translation at a word and marks the cut", () => {
 test("cardMs gives a short text a glance and a long one its scroll", () => {
   assert.equal(cardMs("hi"), 4000);
   assert.ok(cardMs("x".repeat(160)) > 20000);
+  assert.ok(cardMs("x".repeat(160), 40) < cardMs("x".repeat(160), 16));
 });

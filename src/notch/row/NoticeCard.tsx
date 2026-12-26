@@ -37,6 +37,8 @@ export interface CardSpec {
   text?: string;
   /** Scrolls three laps instead of one: text that has to be read before a button is pressed. */
   read?: boolean;
+  /** Marquee speed in px/s for the text line (the default is cycles.ts MARQUEE). */
+  speed?: number;
   actions?: ReactNode;
   actionsWidth?: number;
   /** A click on the icon or the text. Not stopped, so the notch also opens, unless the handler stops it (it opens an app instead). */
@@ -53,11 +55,11 @@ export function tintOf(hue: Hue): string {
 }
 
 /** The scrolling line: it stops under the pointer, and a text to be read has its whole text as a tooltip. */
-function CardText({ text, textWidth, width, read }: { text: string; textWidth: number; width: number; read: boolean }) {
+function CardText({ text, textWidth, width, read, speed }: { text: string; textWidth: number; width: number; read: boolean; speed?: number }) {
   const [hovered, setHovered] = useState(false);
   return (
     <span className="h-[15px]" title={read ? text : undefined} onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
-      <Marquee text={text} textWidth={textWidth} width={width} paused={hovered} once={!read} className="text-caption font-medium text-label-2" />
+      <Marquee text={text} textWidth={textWidth} width={width} paused={hovered} once={!read} speed={speed} className="text-caption font-medium text-label-2" />
     </span>
   );
 }
@@ -91,7 +93,7 @@ export function noticeCard(spec: CardSpec, max: number): { width: number; height
           )}
           <span className="flex min-w-0 flex-col justify-center" style={{ width: column }}>
             <span dir="auto" className="truncate text-footnote font-semibold text-label">{spec.title}</span>
-            {spec.text && <CardText text={spec.text} textWidth={textW} width={column} read={!!spec.read} />}
+            {spec.text && <CardText text={spec.text} textWidth={textW} width={column} read={!!spec.read} speed={spec.speed} />}
           </span>
         </button>
         {spec.actions && <span className="flex shrink-0 items-center gap-1.5">{spec.actions}</span>}

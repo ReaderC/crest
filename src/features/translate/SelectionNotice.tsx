@@ -3,6 +3,7 @@ import { NOTICE_BUTTON, NoticeButton, useNoticeHover } from "../../notch/row/Not
 import { noticeCard } from "../../notch/row/NoticeCard";
 import { openOn } from "../../notch/nav";
 import { t } from "../../i18n";
+import { settings } from "../../settings/store";
 import { dismissSelection, pendingSelection, selectionPanel, type SelectionCard } from "./selection";
 
 /**
@@ -31,6 +32,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
       color: "var(--accent)",
       title: card.source.replace(/\s+/g, " ").trim() || t("Übersetzen"),
       text: card.text,
+      speed: settings.get().translate.cardSpeed,
       onOpen: openable ? open : undefined,
       actionsWidth: buttons * NOTICE_BUTTON + (buttons - 1) * 6,
       actions: (

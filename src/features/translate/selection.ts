@@ -66,7 +66,7 @@ async function translate(id: number, source: string) {
   const p = plan(source, from, to, offlineStatus.get(), useProvider, useDeepl);
   const fail = (text: string) => {
     pendingSelection.set({ source, text: "", error: text });
-    show({ id, state: "error", source, text, truncated: false }, cardMs(text));
+    show({ id, state: "error", source, text, truncated: false }, cardMs(text, s.translate.cardSpeed));
   };
   if (p.kind === "too-long") return fail(t("Zu lang: höchstens {max} Zeichen", { max: 5000 }));
   if (p.kind === "same") return fail(t("Der Text ist schon auf {lang}", { lang: new Intl.DisplayNames([lang()], { type: "language" }).of(to) ?? to }));
@@ -76,22 +76,35 @@ async function translate(id: number, source: string) {
   const stop = (running = new AbortController());
   try {
     let out = "";
-    if (p.kind === "local") {
-      const { lines, at } = linesOf(source);
-      out = joinLines(source, at, await translateOffline(p.pairs, lines));
-    } else if (p.kind === "deepl") {
-      out = await invoke<string>("translate_deepl", { text: source, from: p.from, to });
-    } else {
-      await streamChat(ask.provider, config, [{ role: "user", content: source }], (d) => (out += d), stop.signal, providerPrompt(p.from, to));
+    const work = async () => {
+      if (p.kind === "local") {
+        const { lines, at } = linesOf(source);
+        out = joinLines(source, at, await translateOffline(p.pairs, lines));
+      } else if (p.kind === "deepl") {
+        out = await invoke<string>("translate_deepl", { text: source, from: p.from, to });
+      } else {
+        await streamChat(ask.provider, config, [{ role: "user", content: source }], (d) => (out += d), stop.signal, providerPrompt(p.from, to));
+      }
+    };
+    // The busy card has no timer of its own, and the engines' own limits are long (the provider reads for
+    // 180 s, DeepL 30 s, the local worker none): a selection gives up after a minute and says so.
+    let timer = 0;
+    try {
+      await Promise.race([work(), new Promise<never>((_, reject) => (timer = window.setTimeout(() => reject(new Error("timeout")), 60_000)))]);
+    } catch (e) {
+      if (e instanceof Error && e.message === "timeout") stop.abort();
+      throw e;
+    } finally {
+      window.clearTimeout(timer);
     }
     if (stop.signal.aborted || selectionCard.get()?.id !== id) return;
     const capped = cardText(out, s.translate.cardMax);
     pendingSelection.set({ source, text: out, via: p.kind });
-    show({ id, state: "done", source, text: capped.text, truncated: capped.truncated }, cardMs(capped.text));
+    show({ id, state: "done", source, text: capped.text, truncated: capped.truncated }, cardMs(capped.text, s.translate.cardSpeed));
   } catch (e) {
     if (stop.signal.aborted || selectionCard.get()?.id !== id) return;
     const msg = e instanceof Error ? e.message : String(e);
-    fail(msg === "no-key" ? t("Kein API-Schlüssel für {p}, in den Einstellungen eintragen.", { p: p.kind === "deepl" ? "DeepL" : t(providerInfo[ask.provider].label) }) : p.kind === "local" ? t("Übersetzung fehlgeschlagen") : tBackend(msg));
+    fail(msg === "timeout" ? t("Zeitüberschreitung: keine Antwort nach 60 Sekunden") : msg === "no-key" ? t("Kein API-Schlüssel für {p}, in den Einstellungen eintragen.", { p: p.kind === "deepl" ? "DeepL" : t(providerInfo[ask.provider].label) }) : p.kind === "local" ? t("Übersetzung fehlgeschlagen") : tBackend(msg));
   }
 }
 
