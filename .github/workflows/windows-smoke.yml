@@ -1,0 +1,64 @@
+name: Windows smoke build
+
+# Run by hand from the Actions tab. Builds Crest for Windows x64 and keeps the portable zip as an artifact, so a
+# change can be tried on a real PC before it is proposed upstream. Nothing is signed or published and no secret is
+# needed: the updater archive, which would need the signing key, is turned off. SmartScreen may warn on first
+# launch, as with the unsigned installer: More info, then Run anyway.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Test
+        shell: pwsh
+        run: |
+          npm run typecheck
+          if ($LASTEXITCODE) { exit 1 }
+          npm test
+          if ($LASTEXITCODE) { exit 1 }
+          npm run i18n
+          if ($LASTEXITCODE) { exit 1 }
+          cd src-tauri
+          cargo test --lib
+          if ($LASTEXITCODE) { exit 1 }
+      # The exe only, no installer and no updater archive: the portable zip below is the thing to try.
+      - name: Build
+        run: npx tauri build --no-bundle --target x86_64-pc-windows-msvc --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      # crest-notify ships in the portable zip (scripts/portable-package.ps1).
+      - name: Build crest-notify
+        shell: pwsh
+        working-directory: src-tauri
+        run: |
+          cargo build --release --bin crest-notify --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit 1 }
+          if (-not (Test-Path "target/x86_64-pc-windows-msvc/release/crest-notify.exe")) { Write-Error "crest-notify.exe is missing"; exit 1 }
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          ./scripts/portable-package.ps1 -Exe "src-tauri/target/x86_64-pc-windows-msvc/release/crest.exe" -Destination "Crest-smoke-Portable-x64.zip"
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: crest-windows-smoke
+          path: Crest-smoke-Portable-x64.zip
