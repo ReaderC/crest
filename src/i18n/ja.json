@@ -2553,10 +2553,11 @@
  "Ganze Übersetzung im Werkzeug öffnen": "ツールで訳文全体を開く",
  "Im Werkzeug öffnen": "ツールで開く",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "翻訳エンジンがありません：「翻訳」ツールでモデルをダウンロードするか、プロバイダーをオンにしてください",
- "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "空欄：Ask のモデル。ここに安いモデルを指定すれば、高価なモデルを使わずに済みます。",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "空欄の場合は Ask のモデルが使われます。ここに入力したモデルは翻訳にのみ適用されます。",
  "Modell aus Ask": "Ask のモデル",
  "Modell zum Übersetzen": "翻訳用モデル",
  "Nichts markiert": "何も選択されていません",
- "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "ショートカットは 設定 › 動作 › ショートカット で変更できます。訳文は閉じたノッチを一度スクロールします",
+ "Übersetzung in der Notch": "ノッチ内の翻訳",
+ "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "翻訳は閉じたノッチを一度スクロールします。最大でこの文字数までで、全文はツール内にあります",
  "bis {n} Zeichen": "最大 {n} 文字"
 }

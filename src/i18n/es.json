@@ -2553,10 +2553,11 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Abrir toda la traducción en la herramienta",
  "Im Werkzeug öffnen": "Abrir en la herramienta",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Sin traductor listo: descarga un modelo o activa un proveedor en la herramienta Traducir",
- "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Vacío: el modelo de Ask. Un modelo más barato aquí evita el caro de allí.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Si se deja vacío, se usa el modelo de Ask. Un modelo indicado aquí se aplica solo a la traducción.",
  "Modell aus Ask": "Modelo de Ask",
  "Modell zum Übersetzen": "Modelo para traducir",
  "Nichts markiert": "Nada seleccionado",
- "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Atajo en Ajustes › Comportamiento › Atajos; la traducción se desplaza una vez por la muesca cerrada",
+ "Übersetzung in der Notch": "Traducción en la muesca",
+ "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "La traducción se desplaza una vez por la muesca cerrada, hasta este número de caracteres; el texto completo está en la herramienta",
  "bis {n} Zeichen": "hasta {n} caracteres"
 }

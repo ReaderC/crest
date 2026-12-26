@@ -78,7 +78,8 @@ export function TranslateView() {
     };
   }, [ask, s.translate.deepl]);
 
-  // Expanded from the selection's card: its source and whole translation, without translating again.
+  // Expanded from the selection's card: its source and whole translation, without translating again;
+  // a failed selection brings its whole error instead.
   const pending = pendingSelection.use();
   useEffect(() => {
     if (!pending) return;
@@ -87,6 +88,7 @@ export function TranslateView() {
     const to = targetOf(draft.get().to, settings.get().translate.target, lang());
     const from = sourceOf("auto", pending.source);
     result.set({ key: `${from ?? "auto"}|${to}|${pending.source}`, text: pending.text, via: null });
+    setError(pending.error ?? null);
   }, [pending]);
 
   useEffect(() => {
@@ -190,7 +192,7 @@ export function TranslateView() {
   };
 
   const note = (() => {
-    if (error) return <span className="truncate text-red">{error}</span>;
+    if (error) return null; // The whole error stands in its own block below the fields.
     if (busy) return <span>{t("Wird übersetzt …")}</span>;
     switch (p.kind) {
       case "too-long":
@@ -286,6 +288,10 @@ export function TranslateView() {
         />
         <textarea readOnly value={shown} aria-label={t("Übersetzung")} placeholder={t("Übersetzung")} className={`${field} text-label-2`} />
       </div>
+
+      {error && (
+        <div className="max-h-24 shrink-0 overflow-auto rounded-[12px] bg-fill-1 px-3 py-2 text-caption whitespace-pre-wrap break-all text-red select-text [scrollbar-width:thin]">{error}</div>
+      )}
 
       <div className="flex h-7 items-center gap-2 text-caption text-label-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">{note}</div>

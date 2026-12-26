@@ -2553,10 +2553,11 @@
  "Ganze Übersetzung im Werkzeug öffnen": "فتح الترجمة كاملة في الأداة",
  "Im Werkzeug öffnen": "الفتح في الأداة",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "لا مترجم جاهز: نزّل نموذجًا أو شغّل مزوّدًا في أداة الترجمة",
- "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "فارغ: نموذج Ask. نموذج أرخص هنا يوفّر النموذج الغالي هناك.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "إذا تُرك فارغًا يُستخدم نموذج Ask. النموذج المُدخل هنا ينطبق على الترجمة فقط.",
  "Modell aus Ask": "نموذج Ask",
  "Modell zum Übersetzen": "نموذج الترجمة",
  "Nichts markiert": "لا شيء محدد",
- "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "الاختصار في الإعدادات › السلوك › الاختصارات؛ تمر الترجمة مرة واحدة في النتوء المغلق",
+ "Übersetzung in der Notch": "الترجمة في الشق",
+ "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "تمرّ الترجمة مرة واحدة في الشق المغلق، حتى هذا العدد من الأحرف؛ النص الكامل موجود في الأداة",
  "bis {n} Zeichen": "حتى {n} حرفًا"
 }

@@ -3,6 +3,8 @@ import { Group, Row, Select, Switch, TextField } from "../../ui/controls";
 import { SecretRow } from "../settings/SettingsView";
 import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
+import { noWinApis } from "../../platform/native";
+import { HotkeyRow } from "../window/WindowSettings";
 import { LANGS } from "./logic";
 
 /** Settings > Tools: the Translate tool's target language, DeepL API key (#207), and the provider set in Ask. Shown once the tool is on. */
@@ -43,11 +45,12 @@ export function TranslateSettings() {
         <Switch label={t("Anbieter von Ask nutzen")} checked={s.translate.provider} onChange={(provider) => set({ provider })} />
       </Row>
       {s.translate.provider && (
-        <Row icon="smart_toy" label={t("Modell zum Übersetzen")} hint={t("Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.")}>
+        <Row icon="smart_toy" label={t("Modell zum Übersetzen")} hint={t("Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.")}>
           <TextField value={s.translate.model} onChange={(model) => set({ model })} placeholder={t("Modell aus Ask")} width="w-48" />
         </Row>
       )}
-      <Row icon="keyboard" label={t("Auswahl übersetzen")} hint={t("Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch")}>
+      {!noWinApis && <HotkeyRow kind="translateSelection" icon="translate" />}
+      <Row icon="keyboard" label={t("Übersetzung in der Notch")} hint={t("Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug")}>
         <Select
           value={String(s.translate.cardMax)}
           options={[80, 160, 320].map((n) => ({ value: String(n), label: t("bis {n} Zeichen", { n }) }))}

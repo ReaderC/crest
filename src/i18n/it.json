@@ -2553,10 +2553,11 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Apri l'intera traduzione nello strumento",
  "Im Werkzeug öffnen": "Apri nello strumento",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Nessun traduttore pronto: scarica un modello o attiva un provider nello strumento Traduci",
- "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Vuoto: il modello di Ask. Un modello più economico qui evita quello costoso di là.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Se lasciato vuoto, viene usato il modello di Ask. Un modello inserito qui vale solo per la traduzione.",
  "Modell aus Ask": "Modello di Ask",
  "Modell zum Übersetzen": "Modello per tradurre",
  "Nichts markiert": "Nessuna selezione",
- "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Scorciatoia in Impostazioni › Comportamento › Scorciatoie; la traduzione scorre una volta nella tacca chiusa",
+ "Übersetzung in der Notch": "Traduzione nella tacca",
+ "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "La traduzione scorre una volta nella tacca chiusa, fino a questo numero di caratteri; il testo intero è nello strumento",
  "bis {n} Zeichen": "fino a {n} caratteri"
 }

@@ -25,8 +25,8 @@ export interface SelectionCard {
 }
 
 export const selectionCard = createStore<SelectionCard | null>(null);
-/** What expanding the card puts into the tool: the source and its whole translation. */
-export const pendingSelection = createStore<{ source: string; text: string } | null>(null);
+/** What expanding the card puts into the tool: the source and its whole translation, or the whole error. */
+export const pendingSelection = createStore<{ source: string; text: string; error?: string } | null>(null);
 
 let nextId = 1;
 let timer: number | undefined;
@@ -58,7 +58,10 @@ async function translate(id: number, source: string) {
   const to = targetOf("", s.translate.target, lang());
   const from = sourceOf("auto", source);
   const p = plan(source, from, to, offlineStatus.get(), useProvider, useDeepl);
-  const fail = (text: string) => show({ id, state: "error", source, text, truncated: false }, 5000);
+  const fail = (text: string) => {
+    pendingSelection.set({ source, text: "", error: text });
+    show({ id, state: "error", source, text, truncated: false }, cardMs(text));
+  };
   if (p.kind === "too-long") return fail(t("Zu lang: höchstens {max} Zeichen", { max: 5000 }));
   if (p.kind === "same") return fail(t("Der Text ist schon auf {lang}", { lang: new Intl.DisplayNames([lang()], { type: "language" }).of(to) ?? to }));
   if (p.kind === "pick") return fail(t("Sprache nicht erkannt, bitte oben wählen"));
@@ -92,7 +95,10 @@ export function startTranslateSelection() {
     const source = text.trim();
     const id = nextId++;
     running?.abort();
-    if (!source) return show({ id, state: "error", source: "", text: t("Nichts markiert"), truncated: false }, 3000);
+    if (!source) {
+      pendingSelection.set({ source: "", text: "", error: t("Nichts markiert") });
+      return show({ id, state: "error", source: "", text: t("Nichts markiert"), truncated: false }, 3000);
+    }
     show({ id, state: "busy", source, text: t("Wird übersetzt …"), truncated: false });
     void translate(id, source);
   });

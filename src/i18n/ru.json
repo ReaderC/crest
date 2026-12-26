@@ -2553,10 +2553,11 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Открыть весь перевод в инструменте",
  "Im Werkzeug öffnen": "Открыть в инструменте",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Переводчик не готов: загрузите модель или включите поставщика в инструменте «Перевод»",
- "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Пусто: модель из Ask. Дешёвая модель здесь сэкономит дорогую там.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Если оставить пустым, используется модель из Ask. Модель, указанная здесь, применяется только к переводу.",
  "Modell aus Ask": "Модель из Ask",
  "Modell zum Übersetzen": "Модель для перевода",
  "Nichts markiert": "Ничего не выделено",
- "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Сочетание клавиш в Настройки › Поведение › Сочетания клавиш; перевод один раз прокручивается в закрытой чёлке",
+ "Übersetzung in der Notch": "Перевод в выемке",
+ "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "Перевод один раз прокручивается в закрытой выемке, не более этого числа символов; весь текст находится в инструменте",
  "bis {n} Zeichen": "до {n} символов"
 }

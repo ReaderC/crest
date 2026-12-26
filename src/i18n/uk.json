@@ -2553,10 +2553,11 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Відкрити весь переклад в інструменті",
  "Im Werkzeug öffnen": "Відкрити в інструменті",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "Перекладач не готовий: завантажте модель або увімкніть постачальника в інструменті «Переклад»",
- "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Порожньо: модель з Ask. Дешева модель тут заощадить дорогу там.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Якщо залишити порожнім, використовується модель з Ask. Модель, вказана тут, застосовується лише до перекладу.",
  "Modell aus Ask": "Модель з Ask",
  "Modell zum Übersetzen": "Модель для перекладу",
  "Nichts markiert": "Нічого не виділено",
- "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Сполучення клавіш у Налаштування › Поведінка › Сполучення клавіш; переклад один раз прокручується в закритій чубці",
+ "Übersetzung in der Notch": "Переклад у виїмці",
+ "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "Переклад один раз прокручується в закритій виїмці, не більше цієї кількості символів; весь текст міститься в інструменті",
  "bis {n} Zeichen": "до {n} символів"
 }

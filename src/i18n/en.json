@@ -2553,10 +2553,11 @@
  "Ganze Übersetzung im Werkzeug öffnen": "Open the whole translation in the tool",
  "Im Werkzeug öffnen": "Open in the tool",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "No translator ready: download a model or turn on a provider in the Translate tool",
- "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "Empty: the model from Ask. A cheaper model here spares the expensive one there.",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "Left empty, the model from Ask is used. A model entered here applies to translating only.",
  "Modell aus Ask": "Model from Ask",
  "Modell zum Übersetzen": "Model for translating",
  "Nichts markiert": "Nothing selected",
- "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "Shortcut under Settings › Behavior › Shortcuts; the translation scrolls through the closed notch once",
+ "Übersetzung in der Notch": "Translation in the notch",
+ "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "The translation scrolls through the closed notch once, up to this many characters; the whole text is in the tool",
  "bis {n} Zeichen": "up to {n} characters"
 }

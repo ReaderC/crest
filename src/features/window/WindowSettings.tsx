@@ -349,7 +349,7 @@ function ShortcutBox({ rec, value, name, onClear }: { rec: ReturnType<typeof use
   );
 }
 
-function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
+export function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
   const s = settings.use();
   const status = hotkeyStatus.use()[kind];
   const value = s.behavior.hotkeys[kind];

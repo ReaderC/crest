@@ -2553,10 +2553,11 @@
  "Ganze Übersetzung im Werkzeug öffnen": "टूल में पूरा अनुवाद खोलें",
  "Im Werkzeug öffnen": "टूल में खोलें",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "कोई अनुवादक तैयार नहीं: अनुवाद टूल में मॉडल डाउनलोड करें या प्रदाता चालू करें",
- "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "खाली: Ask का मॉडल। यहाँ सस्ता मॉडल वहाँ के महंगे मॉडल को बचाता है।",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "खाली छोड़ने पर Ask का मॉडल उपयोग होता है। यहाँ दिया गया मॉडल केवल अनुवाद पर लागू होता है।",
  "Modell aus Ask": "Ask का मॉडल",
  "Modell zum Übersetzen": "अनुवाद के लिए मॉडल",
  "Nichts markiert": "कुछ चयनित नहीं",
- "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "शॉर्टकट सेटिंग्स › व्यवहार › शॉर्टकट में है; अनुवाद बंद नॉच में एक बार स्क्रॉल होता है",
+ "Übersetzung in der Notch": "नॉच में अनुवाद",
+ "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "अनुवाद बंद नॉच में एक बार स्क्रॉल होता है, अधिकतम इतने अक्षर; पूरा पाठ टूल में है",
  "bis {n} Zeichen": "{n} अक्षरों तक"
 }

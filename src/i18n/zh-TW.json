@@ -2553,10 +2553,11 @@
  "Ganze Übersetzung im Werkzeug öffnen": "在工具中開啟完整譯文",
  "Im Werkzeug öffnen": "在工具中開啟",
  "Kein Übersetzer bereit: im Werkzeug „Übersetzen“ ein Modell laden oder einen Anbieter einschalten": "沒有可用的翻譯來源：在「翻譯」工具中下載模型或開啟一個提供商",
- "Leer: das Modell aus Ask. Ein günstiges Modell hier erspart das teure dort.": "留空則用 Ask 的模型。在這裡填便宜模型，省得用那邊的貴模型。",
+ "Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen.": "留空時使用 Ask 中設定的模型；在此填寫的模型僅用於翻譯。",
  "Modell aus Ask": "Ask 的模型",
  "Modell zum Übersetzen": "翻譯用模型",
  "Nichts markiert": "沒有選取文字",
- "Tastenkürzel unter Einstellungen › Verhalten › Tastenkürzel; die Übersetzung läuft einmal durch die geschlossene Notch": "快捷鍵在 設定 › 行為 › 快捷鍵 中修改；譯文在收起的瀏海上捲動一遍",
+ "Übersetzung in der Notch": "瀏海中的譯文",
+ "Die Übersetzung läuft einmal durch die geschlossene Notch, höchstens so viele Zeichen; der ganze Text steht im Werkzeug": "譯文在收起的瀏海上滾動一遍，最多顯示所選字數；全文在工具中查看",
  "bis {n} Zeichen": "最多 {n} 字"
 }
