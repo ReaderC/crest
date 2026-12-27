@@ -238,7 +238,7 @@ function EnhancedOcr({ enabled, onEnabled }: { enabled: boolean; onEnabled: (v: 
           <div
             role="dialog"
             aria-label={t("Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung")}
-            className="max-h-full w-full max-w-md overflow-y-auto rounded-[16px] bg-fill-1 p-5 shadow-xl"
+            className="max-h-full w-full max-w-md overflow-y-auto rounded-[16px] bg-elevated p-5 shadow-[0_6px_18px_rgb(0_0_0/0.45)] material:shadow-level3"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="mb-3 text-body font-semibold text-label">{t("Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung")}</h3>
