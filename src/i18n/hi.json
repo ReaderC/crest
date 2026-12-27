@@ -2557,6 +2557,7 @@
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "वे भाषाएँ जिन्हें Windows स्क्रीन के क्षेत्र में पढ़ सकता है। गायब पैक Windows स्वयं डाउनलोड करता है; इसके लिए वह व्यवस्थापक अधिकार माँगता है।",
  "Installiert": "इंस्टॉल है",
  "Installiert: {count}": "{count} इंस्टॉल हैं",
+ "Installiertes Sprachpaket entfernen": "इंस्टॉल किया गया भाषा पैक हटाएँ",
  "Installation abgebrochen": "इंस्टॉलेशन रद्द किया गया",
  "Das Sprachpaket wurde nicht installiert": "भाषा पैक इंस्टॉल नहीं हुआ",
  "Deinstallation abgebrochen": "अनइंस्टॉल रद्द किया गया",

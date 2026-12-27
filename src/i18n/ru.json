@@ -2557,6 +2557,7 @@
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Языки, которые Windows может читать в области экрана. Отсутствующий пакет Windows скачает сам; для этого он запросит права администратора.",
  "Installiert": "Установлено",
  "Installiert: {count}": "Установлено: {count}",
+ "Installiertes Sprachpaket entfernen": "Удалить установленный языковой пакет",
  "Installation abgebrochen": "Установка отменена",
  "Das Sprachpaket wurde nicht installiert": "Языковой пакет не был установлен",
  "Deinstallation abgebrochen": "Удаление отменено",

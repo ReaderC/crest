@@ -2556,6 +2556,7 @@
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Windows 能在螢幕區域中辨識的語言。缺少的語言包由 Windows 下載，安裝時會要求系統管理員權限。",
  "Installiert": "已安裝",
  "Installiert: {count}": "已安裝 {count} 種",
+ "Installiertes Sprachpaket entfernen": "移除已安裝的語言包",
  "Installation abgebrochen": "安裝已取消",
  "Das Sprachpaket wurde nicht installiert": "語言包未能安裝",
  "Deinstallation abgebrochen": "解除安裝已取消",

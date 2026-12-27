@@ -145,33 +145,33 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
             </span>
           }
         >
-          <div className="flex flex-col items-end gap-2">
-            {missing.length > 0 && (
-              <div className="flex items-center gap-2">
-                <Select
-                  value={choice}
-                  options={missing.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
-                  onChange={setPicked}
-                  disabled={busy !== null}
-                />
-                <Button disabled={busy !== null || !choice} onClick={() => change(choice, false)}>
-                  {busy !== null ? t("Wird geladen …") : t("Laden")}
-                </Button>
-              </div>
-            )}
-            {have.length > 0 && (
-              <div className="flex items-center gap-2">
-                <Select
-                  value={removeChoice}
-                  options={have.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
-                  onChange={setPickedRemove}
-                  disabled={busy !== null}
-                />
-                <Button disabled={busy !== null || !removeChoice} onClick={() => change(removeChoice, true)}>
-                  {busy !== null ? t("Wird geladen …") : t("Entfernen")}
-                </Button>
-              </div>
-            )}
+          {missing.length > 0 && (
+            <div className="flex items-center gap-2">
+              <Select
+                value={choice}
+                options={missing.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
+                onChange={setPicked}
+                disabled={busy !== null}
+              />
+              <Button disabled={busy !== null || !choice} onClick={() => change(choice, false)}>
+                {busy !== null ? t("Wird geladen …") : t("Laden")}
+              </Button>
+            </div>
+          )}
+        </Row>
+      )}
+      {installed !== null && have.length > 0 && (
+        <Row label={<span className="text-label-2">{t("Installiertes Sprachpaket entfernen")}</span>}>
+          <div className="flex items-center gap-2">
+            <Select
+              value={removeChoice}
+              options={have.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
+              onChange={setPickedRemove}
+              disabled={busy !== null}
+            />
+            <Button disabled={busy !== null || !removeChoice} onClick={() => change(removeChoice, true)}>
+              {busy !== null ? t("Wird geladen …") : t("Entfernen")}
+            </Button>
           </div>
         </Row>
       )}
