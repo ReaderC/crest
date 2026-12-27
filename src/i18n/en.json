@@ -2558,5 +2558,7 @@
  "Installiert": "Installed",
  "Installiert: {names}": "Installed: {names}",
  "Installation abgebrochen": "Installation cancelled",
- "Das Sprachpaket wurde nicht installiert": "The language pack was not installed"
+ "Das Sprachpaket wurde nicht installiert": "The language pack was not installed",
+ "Deinstallation abgebrochen": "Uninstall cancelled",
+ "Das Sprachpaket wurde nicht entfernt": "The language pack was not removed"
 }

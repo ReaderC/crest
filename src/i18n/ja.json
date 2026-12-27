@@ -2558,5 +2558,7 @@
  "Installiert": "インストール済み",
  "Installiert: {names}": "インストール済み: {names}",
  "Installation abgebrochen": "インストールがキャンセルされました",
- "Das Sprachpaket wurde nicht installiert": "言語パックをインストールできませんでした"
+ "Das Sprachpaket wurde nicht installiert": "言語パックをインストールできませんでした",
+ "Deinstallation abgebrochen": "アンインストールがキャンセルされました",
+ "Das Sprachpaket wurde nicht entfernt": "言語パックは削除されませんでした"
 }

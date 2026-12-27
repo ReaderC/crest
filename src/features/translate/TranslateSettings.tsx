@@ -97,30 +97,37 @@ const OCR_PACKS: { tag: string; installed: string[]; name: string }[] = [
   { tag: "zh-TW", installed: ["zh-hant", "zh-tw", "zh-hk", "zh-mo"], name: "zh-Hant" },
 ];
 
-/** Windows' OCR language packs: which of the common ones are installed, and a download for the rest. */
+/** Windows' OCR language packs: which of the common ones are installed, a download for the rest, and a removal. */
 function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   const [installed, setInstalled] = useState<string[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState("");
+  const [pickedRemove, setPickedRemove] = useState("");
   const load = () => capture.ocrLanguages().then(setInstalled, () => setInstalled([]));
   useEffect(() => {
     void load();
   }, []);
   const has = (pack: (typeof OCR_PACKS)[number]) =>
     installed?.some((tag) => pack.installed.some((prefix) => tag.toLowerCase() === prefix || tag.toLowerCase().startsWith(`${prefix}-`))) ?? false;
-  const install = (tag: string) => {
+  const change = (tag: string, remove: boolean) => {
     setBusy(tag);
     setError(null);
-    capture
-      .ocrInstall(tag)
+    (remove ? capture.ocrRemove(tag) : capture.ocrInstall(tag))
       .then(load)
-      .catch((e: unknown) => setError(e === "cancelled" ? t("Installation abgebrochen") : t("Das Sprachpaket wurde nicht installiert")))
+      .catch((e: unknown) =>
+        setError(
+          e === "cancelled"
+            ? t(remove ? "Deinstallation abgebrochen" : "Installation abgebrochen")
+            : t(remove ? "Das Sprachpaket wurde nicht entfernt" : "Das Sprachpaket wurde nicht installiert"),
+        ),
+      )
       .finally(() => setBusy(null));
   };
   const have = installed === null ? [] : OCR_PACKS.filter(has);
   const missing = installed === null ? [] : OCR_PACKS.filter((pack) => !has(pack));
   const choice = missing.some((pack) => pack.tag === picked) ? picked : (missing[0]?.tag ?? "");
+  const removeChoice = have.some((pack) => pack.tag === pickedRemove) ? pickedRemove : (have[0]?.tag ?? "");
   return (
     <>
       <Row
@@ -130,19 +137,34 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
       />
       {installed !== null && (
         <Row label={<span className="text-label-2">{t("Installiert: {names}", { names: have.map((pack) => nameOf(pack.name)).join(", ") || "—" })}</span>}>
-          {missing.length > 0 && (
-            <div className="flex items-center gap-2">
-              <Select
-                value={choice}
-                options={missing.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
-                onChange={setPicked}
-                disabled={busy !== null}
-              />
-              <Button disabled={busy !== null || !choice} onClick={() => install(choice)}>
-                {busy !== null ? t("Wird geladen …") : t("Laden")}
-              </Button>
-            </div>
-          )}
+          <div className="flex flex-col items-end gap-2">
+            {missing.length > 0 && (
+              <div className="flex items-center gap-2">
+                <Select
+                  value={choice}
+                  options={missing.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
+                  onChange={setPicked}
+                  disabled={busy !== null}
+                />
+                <Button disabled={busy !== null || !choice} onClick={() => change(choice, false)}>
+                  {busy !== null ? t("Wird geladen …") : t("Laden")}
+                </Button>
+              </div>
+            )}
+            {have.length > 0 && (
+              <div className="flex items-center gap-2">
+                <Select
+                  value={removeChoice}
+                  options={have.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
+                  onChange={setPickedRemove}
+                  disabled={busy !== null}
+                />
+                <Button disabled={busy !== null || !removeChoice} onClick={() => change(removeChoice, true)}>
+                  {busy !== null ? t("Wird geladen …") : t("Entfernen")}
+                </Button>
+              </div>
+            )}
+          </div>
         </Row>
       )}
       {error && (

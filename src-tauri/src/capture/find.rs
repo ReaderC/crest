@@ -242,13 +242,23 @@ pub fn ocr_languages() -> Vec<String> {
 /// "failed" otherwise; the pack can take minutes, so this waits off the main thread.
 #[tauri::command]
 pub async fn ocr_install(lang: String) -> std::result::Result<(), String> {
+    change_pack(lang, "Add-WindowsCapability").await
+}
+
+/// Removes one Windows OCR language pack, the install above in reverse.
+#[tauri::command]
+pub async fn ocr_remove(lang: String) -> std::result::Result<(), String> {
+    change_pack(lang, "Remove-WindowsCapability").await
+}
+
+async fn change_pack(lang: String, verb: &'static str) -> std::result::Result<(), String> {
     if !OCR_PACKS.contains(&lang.as_str()) {
         return Err("failed".into());
     }
-    tauri::async_runtime::spawn_blocking(move || install_pack(&lang)).await.map_err(|_| "failed".to_string())?
+    tauri::async_runtime::spawn_blocking(move || run_pack(&lang, verb)).await.map_err(|_| "failed".to_string())?
 }
 
-fn install_pack(lang: &str) -> std::result::Result<(), String> {
+fn run_pack(lang: &str, verb: &str) -> std::result::Result<(), String> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
@@ -257,7 +267,7 @@ fn install_pack(lang: &str) -> std::result::Result<(), String> {
 
     // `lang` is one of OCR_PACKS, so nothing in it can break out of the quoted capability name.
     let params: Vec<u16> = format!(
-        "-NoProfile -NonInteractive -Command \"$ErrorActionPreference='Stop'; try {{ Add-WindowsCapability -Online -Name 'Language.OCR~~~{lang}~0.0.1.0' | Out-Null }} catch {{ exit 1 }}\""
+        "-NoProfile -NonInteractive -Command \"$ErrorActionPreference='Stop'; try {{ {verb} -Online -Name 'Language.OCR~~~{lang}~0.0.1.0' | Out-Null }} catch {{ exit 1 }}\""
     )
     .encode_utf16()
     .chain(Some(0))
@@ -279,7 +289,7 @@ fn install_pack(lang: &str) -> std::result::Result<(), String> {
             return Err("failed".into());
         }
         // Ten minutes: the download rides Windows Update and can be slow; past that the
-        // settings say it failed rather than waiting forever (the install may still finish).
+        // settings say it failed rather than waiting forever (the change may still finish).
         let waited = WaitForSingleObject(info.hProcess, 600_000);
         let mut code = 1;
         let _ = GetExitCodeProcess(info.hProcess, &mut code);

@@ -2558,5 +2558,7 @@
  "Installiert": "مثبّت",
  "Installiert: {names}": "المثبّتة: {names}",
  "Installation abgebrochen": "أُلغي التثبيت",
- "Das Sprachpaket wurde nicht installiert": "لم يتم تثبيت حزمة اللغة"
+ "Das Sprachpaket wurde nicht installiert": "لم يتم تثبيت حزمة اللغة",
+ "Deinstallation abgebrochen": "أُلغي إلغاء التثبيت",
+ "Das Sprachpaket wurde nicht entfernt": "لم تتم إزالة حزمة اللغة"
 }

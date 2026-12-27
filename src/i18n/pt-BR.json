@@ -2558,5 +2558,7 @@
  "Installiert": "Instalado",
  "Installiert: {names}": "Instalado: {names}",
  "Installation abgebrochen": "Instalação cancelada",
- "Das Sprachpaket wurde nicht installiert": "O pacote de idioma não foi instalado"
+ "Das Sprachpaket wurde nicht installiert": "O pacote de idioma não foi instalado",
+ "Deinstallation abgebrochen": "Desinstalação cancelada",
+ "Das Sprachpaket wurde nicht entfernt": "O pacote de idioma não foi removido"
 }

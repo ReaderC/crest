@@ -2558,5 +2558,7 @@
  "Installiert": "इंस्टॉल है",
  "Installiert: {names}": "इंस्टॉल है: {names}",
  "Installation abgebrochen": "इंस्टॉलेशन रद्द किया गया",
- "Das Sprachpaket wurde nicht installiert": "भाषा पैक इंस्टॉल नहीं हुआ"
+ "Das Sprachpaket wurde nicht installiert": "भाषा पैक इंस्टॉल नहीं हुआ",
+ "Deinstallation abgebrochen": "अनइंस्टॉल रद्द किया गया",
+ "Das Sprachpaket wurde nicht entfernt": "भाषा पैक नहीं हटाया गया"
 }

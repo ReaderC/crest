@@ -2557,5 +2557,7 @@
  "Installiert": "已安裝",
  "Installiert: {names}": "已安裝：{names}",
  "Installation abgebrochen": "安裝已取消",
- "Das Sprachpaket wurde nicht installiert": "語言包未能安裝"
+ "Das Sprachpaket wurde nicht installiert": "語言包未能安裝",
+ "Deinstallation abgebrochen": "解除安裝已取消",
+ "Das Sprachpaket wurde nicht entfernt": "語言套件未能解除安裝"
 }

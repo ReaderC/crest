@@ -1017,6 +1017,8 @@ pub fn run() {
             #[cfg(windows)]
             capture::find::ocr_install,
             #[cfg(windows)]
+            capture::find::ocr_remove,
+            #[cfg(windows)]
             capture::eyedropper::colour_pick,
             #[cfg(windows)]
             capture::backdrop::glass_backdrop,

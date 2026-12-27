@@ -2551,6 +2551,9 @@ export const capture = {
   /** Installs one Windows OCR language pack; asks for administrator rights. Rejects with "cancelled" or "failed". */
   ocrInstall: (lang: string): Promise<void> =>
     isNative ? invoke("ocr_install", { lang }) : new Promise((done) => setTimeout(done, 800)),
+  /** Removes one Windows OCR language pack; asks for administrator rights. Rejects with "cancelled" or "failed". */
+  ocrRemove: (lang: string): Promise<void> =>
+    isNative ? invoke("ocr_remove", { lang }) : new Promise((done) => setTimeout(done, 800)),
   /** Recording state from Rust: start, pause, resume, end. */
   onState: (handler: (s: CaptureRecState) => void): (() => void) => {
     if (!isNative) return () => {};

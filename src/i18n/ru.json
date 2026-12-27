@@ -2558,5 +2558,7 @@
  "Installiert": "Установлено",
  "Installiert: {names}": "Установлено: {names}",
  "Installation abgebrochen": "Установка отменена",
- "Das Sprachpaket wurde nicht installiert": "Языковой пакет не был установлен"
+ "Das Sprachpaket wurde nicht installiert": "Языковой пакет не был установлен",
+ "Deinstallation abgebrochen": "Удаление отменено",
+ "Das Sprachpaket wurde nicht entfernt": "Языковой пакет не был удалён"
 }

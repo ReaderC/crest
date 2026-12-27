@@ -2558,5 +2558,7 @@
  "Installiert": "Installé",
  "Installiert: {names}": "Installé : {names}",
  "Installation abgebrochen": "Installation annulée",
- "Das Sprachpaket wurde nicht installiert": "Le module linguistique n’a pas été installé"
+ "Das Sprachpaket wurde nicht installiert": "Le module linguistique n’a pas été installé",
+ "Deinstallation abgebrochen": "Désinstallation annulée",
+ "Das Sprachpaket wurde nicht entfernt": "Le module linguistique n'a pas été supprimé"
 }
