@@ -2573,5 +2573,16 @@
  "Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung": "Windows OCR 與增強 OCR 的區別",
  "Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.": "Windows OCR 為系統內建引擎，引擎本身無需下載，辨識速度快，對印刷體文本準確率較高。其限制在於單次辨識僅支援一種語言，混合語言文本中非目前語言的部分可能無法辨識或辨識錯誤；新增語言需下載安裝系統語言包，並需要管理員權限。",
  "Die erweiterte Texterkennung ist eine optionale Komponente von ca. 40 MB Download. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch, Japanisch und Koreanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR.": "增強 OCR 為可選元件，下載大小約 40 MB。採用多語言模型，可在一次辨識中處理中文、英文、日文、韓文的混合文本，無需安裝語言包或管理員權限，對複雜背景文本的辨識穩定性更高。其代價是需要下載元件，且辨識速度略慢於 Windows OCR。",
- "Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.": "如僅辨識單一語言文本，Windows OCR 已可滿足需求。如經常辨識混合語言內容，建議下載增強 OCR。元件可隨時移除，移除後將自動恢復使用 Windows OCR。"
+ "Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.": "如僅辨識單一語言文本，Windows OCR 已可滿足需求。如經常辨識混合語言內容，建議下載增強 OCR。元件可隨時移除，移除後將自動恢復使用 Windows OCR。",
+ "Übersetzt mit deinem eigenen DeepL-API-Schlüssel (Free oder Pro) oder dem in Ask eingestellten Anbieter. Der Text geht dann an ihn.": "使用你自己的 DeepL API 金鑰（Free 或 Pro），或 Ask 中設定的服務商進行翻譯。文字隨後會傳送給它。",
+ "Texterkennung": "文字辨識",
+ "Erweitert": "增強",
+ "Auswahl lesen": "讀取選取文字",
+ "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "透過 Windows 輔助功能直接讀取，不使用剪貼簿；讀取失敗時將退回使用複製，並還原原剪貼簿文字。連續複製兩次同樣會觸發翻譯。",
+ "Direkt": "直接",
+ "Zweimal Strg+C": "連按兩次 Ctrl+C",
+ "Zeichen": "字數",
+ "Geschwindigkeit": "速度",
+ "Maximale Zeichenzahl und Laufgeschwindigkeit der Übersetzung in der geschlossenen Notch; der ganze Text steht im Werkzeug": "收起的瀏海中譯文的最大字數與捲動速度；全文在工具中查看",
+ "Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten. Jedes Paket bleibt unter wenigen zehn MB.": "缺少的語言包由 Windows 下載，安裝時需要管理員權限。每個語言包在幾十 MB 以內。"
 }

@@ -349,6 +349,29 @@ function ShortcutBox({ rec, value, name, onClear }: { rec: ReturnType<typeof use
   );
 }
 
+/**
+ * One shortcut as a captioned field for a shared row (the Translate settings): the name above the box, and
+ * below it only what is wrong with this combination (AltGr risk, clash, taken) — each field keeps its own
+ * warning, since it belongs to the combination, not the row.
+ */
+export function HotkeyField({ kind }: { kind: HotkeyKind }) {
+  const s = settings.use();
+  const status = hotkeyStatus.use()[kind];
+  const value = s.behavior.hotkeys[kind];
+  const save = (text: string) => updateBehavior((b) => ({ hotkeys: { ...b.hotkeys, [kind]: text } }));
+  const rec = useRecorder(kind, save);
+  const clash = conflicts(usableHotkeys(s), takenByLauncher(s))[kind];
+  const altGr = !isMac && altGrRisk(kind, value);
+  const warn = !!rec.error || !!clash || status === "in-use" || status === "invalid" || altGr;
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <span className="text-caption text-label-2">{t(hotkeyLabel[kind])}</span>
+      <ShortcutBox rec={rec} value={value} name={t(hotkeyLabel[kind])} onClear={() => save("")} />
+      {warn && <span className="max-w-56 text-right text-caption">{shortcutHint({ error: rec.error, clash, status, altGr }, "")}</span>}
+    </div>
+  );
+}
+
 export function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
   const s = settings.use();
   const status = hotkeyStatus.use()[kind];

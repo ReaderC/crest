@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { settings, updateSettings } from "../../settings/store";
-import { Button, Group, Row, Select, Switch, TextField } from "../../ui/controls";
+import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
 import { capture } from "../../platform/services";
 import { SecretRow } from "../settings/SettingsView";
 import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
 import { noWinApis } from "../../platform/native";
-import { HotkeyRow } from "../window/WindowSettings";
+import { HotkeyField } from "../window/WindowSettings";
 import { CARD_MAXES, CARD_SPEEDS, LANGS } from "./logic";
 
 /**
@@ -34,8 +34,15 @@ export function TranslateSettings() {
           onChange={(target) => set({ target })}
         />
       </Row>
-      <Row icon="translate" label={t("DeepL nutzen")} hint={t("Übersetzt mit deinem eigenen DeepL-API-Schlüssel (Free oder Pro). Der Text geht dann an DeepL.")}>
-        <Switch label={t("DeepL nutzen")} checked={s.translate.deepl} onChange={(deepl) => set({ deepl })} />
+      <Row icon="translate" label={t("Anbieter")} hint={t("Übersetzt mit deinem eigenen DeepL-API-Schlüssel (Free oder Pro) oder dem in Ask eingestellten Anbieter. Der Text geht dann an ihn.")}>
+        <div className="flex items-center gap-4">
+          <Captioned caption="DeepL">
+            <Switch label={t("DeepL nutzen")} checked={s.translate.deepl} onChange={(deepl) => set({ deepl })} />
+          </Captioned>
+          <Captioned caption="Ask">
+            <Switch label={t("Anbieter von Ask nutzen")} checked={s.translate.provider} onChange={(provider) => set({ provider })} />
+          </Captioned>
+        </div>
       </Row>
       {s.translate.deepl && (
         <SecretRow
@@ -45,43 +52,61 @@ export function TranslateSettings() {
           hint={t("Free-Schlüssel enden auf :fx, Pro-Schlüssel werden automatisch erkannt")}
         />
       )}
-      <Row icon="cloud" label={t("Anbieter von Ask nutzen")} hint={t("Fehlt das Modell für zwei Sprachen, übersetzt der in Ask eingestellte Anbieter. Der Text geht dann an ihn.")}>
-        <Switch label={t("Anbieter von Ask nutzen")} checked={s.translate.provider} onChange={(provider) => set({ provider })} />
-      </Row>
       {s.translate.provider && (
         <Row icon="smart_toy" label={t("Modell zum Übersetzen")} hint={t("Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.")}>
           <TextField value={s.translate.model} onChange={(model) => set({ model })} placeholder={t("Modell aus Ask")} width="w-48" />
         </Row>
       )}
-      {!noWinApis && <HotkeyRow kind="translateSelection" icon="translate" />}
-      {!noWinApis && <HotkeyRow kind="translateOcr" icon="screen_search_desktop" />}
-      {!noWinApis && <OcrPacks nameOf={nameOf} />}
-      {!noWinApis && <EnhancedOcr enabled={s.translate.ocrEnhanced} onEnabled={(ocrEnhanced) => set({ ocrEnhanced })} />}
       {!noWinApis && (
-        <Row icon="visibility" label={t("Auswahl direkt lesen")} hint={t("Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.")}>
-          <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />
+        <Row icon="keyboard" label={t("Tastenkürzel")}>
+          <div className="flex items-start gap-4">
+            <HotkeyField kind="translateSelection" />
+            <HotkeyField kind="translateOcr" />
+          </div>
         </Row>
       )}
+      {!noWinApis && <OcrSection nameOf={nameOf} enabled={s.translate.ocrEnhanced} onEnabled={(ocrEnhanced) => set({ ocrEnhanced })} />}
       {!noWinApis && (
-        <Row icon="content_copy" label={t("Zweimal Strg+C übersetzt")} hint={t("Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus")}>
-          <Switch label={t("Zweimal Strg+C übersetzt")} checked={s.translate.doubleCopy} onChange={(doubleCopy) => set({ doubleCopy })} />
+        <Row icon="visibility" label={t("Auswahl lesen")} hint={t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.")}>
+          <div className="flex items-center gap-4">
+            <Captioned caption={t("Direkt")}>
+              <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />
+            </Captioned>
+            <Captioned caption={t("Zweimal Strg+C")}>
+              <Switch label={t("Zweimal Strg+C übersetzt")} checked={s.translate.doubleCopy} onChange={(doubleCopy) => set({ doubleCopy })} />
+            </Captioned>
+          </div>
         </Row>
       )}
-      <Row icon="keyboard" label={t("Übersetzung in der Notch")} hint={t("Maximale Zeichenzahl der Übersetzung, die in der Notch durchläuft; der ganze Text steht im Werkzeug")}>
-        <Select
-          value={String(s.translate.cardMax)}
-          options={CARD_MAXES.map((n) => ({ value: String(n), label: t("bis {n} Zeichen", { n }) }))}
-          onChange={(v) => set({ cardMax: Number(v) })}
-        />
-      </Row>
-      <Row icon="speed" label={t("Laufgeschwindigkeit in der Notch")} hint={t("Wie schnell die Übersetzung durch die geschlossene Notch läuft")}>
-        <Select
-          value={String(s.translate.cardSpeed)}
-          options={CARD_SPEEDS.map((n) => ({ value: String(n), label: t(n === 16 ? "Langsam" : n === 40 ? "Schnell" : "Normal") }))}
-          onChange={(v) => set({ cardSpeed: Number(v) })}
-        />
+      <Row icon="keyboard" label={t("Übersetzung in der Notch")} hint={t("Maximale Zeichenzahl und Laufgeschwindigkeit der Übersetzung in der geschlossenen Notch; der ganze Text steht im Werkzeug")}>
+        <div className="flex items-start gap-3">
+          <Captioned caption={t("Zeichen")}>
+            <Select
+              value={String(s.translate.cardMax)}
+              options={CARD_MAXES.map((n) => ({ value: String(n), label: t("bis {n} Zeichen", { n }) }))}
+              onChange={(v) => set({ cardMax: Number(v) })}
+            />
+          </Captioned>
+          <Captioned caption={t("Geschwindigkeit")}>
+            <Select
+              value={String(s.translate.cardSpeed)}
+              options={CARD_SPEEDS.map((n) => ({ value: String(n), label: t(n === 16 ? "Langsam" : n === 40 ? "Schnell" : "Normal") }))}
+              onChange={(v) => set({ cardSpeed: Number(v) })}
+            />
+          </Captioned>
+        </div>
       </Row>
     </Group>
+  );
+}
+
+/** A control with its name above it, for rows that hold two controls side by side. */
+function Captioned({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <span className="text-caption text-label-2">{caption}</span>
+      {children}
+    </div>
   );
 }
 
@@ -100,6 +125,34 @@ const OCR_PACKS: { tag: string; installed: string[]; name: string; mb: number }[
   { tag: "zh-CN", installed: ["zh-hans", "zh-cn", "zh-sg"], name: "zh-Hans", mb: 4 },
   { tag: "zh-TW", installed: ["zh-hant", "zh-tw", "zh-hk", "zh-mo"], name: "zh-Hant", mb: 4 },
 ];
+
+/**
+ * Which OCR reads the screen region: Windows' own, with its language packs, or the enhanced component.
+ * One row picks, the row below it is whichever was picked; picking Windows turns the component off.
+ */
+function OcrSection({ nameOf, enabled, onEnabled }: { nameOf: (code: string) => string; enabled: boolean; onEnabled: (v: boolean) => void }) {
+  const [view, setView] = useState<"windows" | "enhanced">(enabled ? "enhanced" : "windows");
+  return (
+    <>
+      <Row icon="screen_search_desktop" label={t("Texterkennung")}>
+        <Segmented
+          id="ocr-engine"
+          label={t("Texterkennung")}
+          value={view}
+          options={[
+            { value: "windows", label: "Windows" },
+            { value: "enhanced", label: t("Erweitert") },
+          ]}
+          onChange={(v) => {
+            setView(v);
+            onEnabled(v === "enhanced");
+          }}
+        />
+      </Row>
+      {view === "windows" ? <OcrPacks nameOf={nameOf} /> : <EnhancedOcr enabled={enabled} onEnabled={onEnabled} />}
+    </>
+  );
+}
 
 /** Windows' OCR language packs: which of the common ones are installed, a download for the rest, and a removal. */
 function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
@@ -135,14 +188,10 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   const choiceInstalled = have.some((pack) => pack.tag === choice);
   return (
     <>
-      <Row
-        icon="screen_search_desktop"
-        label={t("OCR-Sprachpakete")}
-        hint={t("Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten. Jedes Paket bleibt unter wenigen zehn MB.")}
-      />
       {installed !== null && (
         <Row
           icon="screen_search_desktop"
+          hint={t("Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten. Jedes Paket bleibt unter wenigen zehn MB.")}
           label={
             <span className="text-label-2" title={have.length > 0 ? have.map((pack) => nameOf(pack.name)).join(", ") : undefined}>
               {t("Installiert: {count}", { count: have.length })}
@@ -208,7 +257,10 @@ function EnhancedOcr({ enabled, onEnabled }: { enabled: boolean; onEnabled: (v: 
       <Row
         icon="screen_search_desktop"
         label={t("Erweiterte Texterkennung")}
-        hint={t("Optionale Komponente (ca. 40 MB Download): ein mehrsprachiges Modell liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.")}
+        hint={
+          t("Optionale Komponente (ca. 40 MB Download): ein mehrsprachiges Modell liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.") +
+          (status === null ? "" : ` ${ready ? t("Heruntergeladen ({mb} MB)", { mb: Math.round(status.bytes / 1e6) }) : t("Nicht heruntergeladen")}.`)
+        }
       >
         <div className="flex items-center gap-2">
           <Button onClick={() => setExplain(true)}>{t("Unterschied")}</Button>
@@ -225,9 +277,6 @@ function EnhancedOcr({ enabled, onEnabled }: { enabled: boolean; onEnabled: (v: 
           <Switch label={t("Erweiterte Texterkennung")} checked={enabled && ready} onChange={(v) => ready && onEnabled(v)} />
         </div>
       </Row>
-      {status !== null && (
-        <Row icon="screen_search_desktop" label={<span className="text-label-2">{ready ? t("Heruntergeladen ({mb} MB)", { mb: Math.round(status.bytes / 1e6) }) : t("Nicht heruntergeladen")}</span>} />
-      )}
       {error && (
         <Row icon="warning" label="">
           <span className="text-orange">{error}</span>
