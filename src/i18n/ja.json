@@ -2556,6 +2556,7 @@
  "OCR-Sprachpakete": "OCR 言語パック",
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "画面の範囲で Windows が読み取れる言語。不足しているパックは Windows がダウンロードします。その際に管理者権限を求められます。",
  "Installiert": "インストール済み",
+ "Installiert: {names}": "インストール済み: {names}",
  "Installation abgebrochen": "インストールがキャンセルされました",
  "Das Sprachpaket wurde nicht installiert": "言語パックをインストールできませんでした"
 }

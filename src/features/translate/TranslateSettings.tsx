@@ -102,6 +102,7 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   const [installed, setInstalled] = useState<string[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [picked, setPicked] = useState("");
   const load = () => capture.ocrLanguages().then(setInstalled, () => setInstalled([]));
   useEffect(() => {
     void load();
@@ -117,6 +118,9 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
       .catch((e: unknown) => setError(e === "cancelled" ? t("Installation abgebrochen") : t("Das Sprachpaket wurde nicht installiert")))
       .finally(() => setBusy(null));
   };
+  const have = installed === null ? [] : OCR_PACKS.filter(has);
+  const missing = installed === null ? [] : OCR_PACKS.filter((pack) => !has(pack));
+  const choice = missing.some((pack) => pack.tag === picked) ? picked : (missing[0]?.tag ?? "");
   return (
     <>
       <Row
@@ -124,17 +128,23 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
         label={t("OCR-Sprachpakete")}
         hint={t("Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.")}
       />
-      {OCR_PACKS.map((pack) => (
-        <Row key={pack.tag} label={nameOf(pack.name)}>
-          {installed === null ? null : has(pack) ? (
-            <span className="text-label-2">{t("Installiert")}</span>
-          ) : (
-            <Button disabled={busy !== null} onClick={() => install(pack.tag)}>
-              {busy === pack.tag ? t("Wird geladen …") : t("Laden")}
-            </Button>
+      {installed !== null && (
+        <Row label={<span className="text-label-2">{t("Installiert: {names}", { names: have.map((pack) => nameOf(pack.name)).join(", ") || "—" })}</span>}>
+          {missing.length > 0 && (
+            <div className="flex items-center gap-2">
+              <Select
+                value={choice}
+                options={missing.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
+                onChange={setPicked}
+                disabled={busy !== null}
+              />
+              <Button disabled={busy !== null || !choice} onClick={() => install(choice)}>
+                {busy !== null ? t("Wird geladen …") : t("Laden")}
+              </Button>
+            </div>
           )}
         </Row>
-      ))}
+      )}
       {error && (
         <Row label="">
           <span className="text-orange">{error}</span>

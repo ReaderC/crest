@@ -2556,6 +2556,7 @@
  "OCR-Sprachpakete": "حزم لغة OCR",
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "اللغات التي يستطيع Windows قراءتها في منطقة من الشاشة. يقوم Windows بتنزيل الحزمة المفقودة، ويطلب حقوق المسؤول لذلك.",
  "Installiert": "مثبّت",
+ "Installiert: {names}": "المثبّتة: {names}",
  "Installation abgebrochen": "أُلغي التثبيت",
  "Das Sprachpaket wurde nicht installiert": "لم يتم تثبيت حزمة اللغة"
 }

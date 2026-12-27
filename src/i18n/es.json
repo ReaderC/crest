@@ -2556,6 +2556,7 @@
  "OCR-Sprachpakete": "Paquetes de idioma OCR",
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Idiomas que Windows puede leer en una zona de la pantalla. Windows descarga el paquete que falta; para ello pide permisos de administrador.",
  "Installiert": "Instalado",
+ "Installiert: {names}": "Instalado: {names}",
  "Installation abgebrochen": "Instalación cancelada",
  "Das Sprachpaket wurde nicht installiert": "El paquete de idioma no se instaló"
 }
