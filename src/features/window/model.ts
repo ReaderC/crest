@@ -69,7 +69,7 @@ export type RulesPayload = WindowSettings["rules"] & { apps: AppRule[] };
 export const WINDOW_DEFAULTS: WindowSettings = {
   rules: { maximized: "normal", borderless: "normal", exclusive: "normal", background: true },
   apps: [],
-  hotkeys: { open: "Ctrl+Alt+Space", hide: "", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "", translateSelection: "Ctrl+Alt+Shift+KeyT" },
+  hotkeys: { open: "Ctrl+Alt+Space", hide: "", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "", translateSelection: "Ctrl+Alt+Shift+KeyT", translateOcr: "Ctrl+Alt+Shift+KeyO" },
   toolHotkeys: {},
   sizes: {},
   textSizes: {},
@@ -173,6 +173,7 @@ export function normalizeWindow(saved: unknown, legacyVisibility?: string): Wind
       todoDone: normalize("todoDone", text(h.todoDone)),
       // A saved empty text is "unset" on purpose; only a missing one takes the default.
       translateSelection: typeof h.translateSelection === "string" ? normalize("translateSelection", h.translateSelection) : d.hotkeys.translateSelection,
+      translateOcr: typeof h.translateOcr === "string" ? normalize("translateOcr", h.translateOcr) : d.hotkeys.translateOcr,
     },
     toolHotkeys: toolHotkeys(s.toolHotkeys),
     sizes: normalizeSizes(s.sizes),

@@ -2186,7 +2186,7 @@ export interface RunningApp {
 /** in-use: another program holds the combination. */
 export type HotkeyState = "unset" | "active" | "in-use" | "invalid";
 /** `tools`: each tool shortcut sent, by tool id (an older backend leaves it out). */
-export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; translateSelection?: HotkeyState; tools?: Record<string, HotkeyState> };
+export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; translateSelection?: HotkeyState; translateOcr?: HotkeyState; tools?: Record<string, HotkeyState> };
 export interface HotkeyConfig {
   open: string;
   hide: string;
@@ -2199,6 +2199,8 @@ export interface HotkeyConfig {
   todoDone: string;
   /** Translate the selected text in the closed notch, also with the Translate tool off; clearing the shortcut turns it off. */
   translateSelection: string;
+  /** Translate the text in a screen region picked by hand, read with Windows' OCR; clearing the shortcut turns it off. */
+  translateOcr: string;
   /** Read the selection through UI Automation before copying it (clipboard.rs). */
   translateUia: boolean;
   /** Translate on a double Ctrl+C as well. */
@@ -2251,6 +2253,7 @@ export const windowShell = {
           search: config.search ? "active" : "unset",
           todoDone: config.todoDone ? "active" : "unset",
           translateSelection: config.translateSelection ? "active" : "unset",
+          translateOcr: config.translateOcr ? "active" : "unset",
           tools: Object.fromEntries(config.tools.map((x) => [x.id, "active" as const])),
         }),
   /** The Find on screen shortcut. */
@@ -2277,10 +2280,10 @@ export const windowShell = {
     const off = listen("notch://todo-done", handler);
     return () => void off.then((f) => f());
   },
-  /** The translate-selection shortcut: the selected text ("" when nothing was selected), and whether it sits in a password field, which is refused. */
-  onTranslateSelection: (handler: (text: string, password: boolean) => void): (() => void) => {
+  /** The translate-selection shortcut: the selected text ("" when nothing was selected), whether it sits in a password field, which is refused, and for the OCR shortcut why no text came back ("no-text", "no-ocr", "failed"). */
+  onTranslateSelection: (handler: (text: string, password: boolean, error?: string) => void): (() => void) => {
     if (!isNative || !isNotchWindow) return () => {};
-    const off = listen<{ text: string; password: boolean }>("notch://translate-selection", (e) => handler(e.payload.text, e.payload.password));
+    const off = listen<{ text: string; password: boolean; error?: string }>("notch://translate-selection", (e) => handler(e.payload.text, e.payload.password, e.payload.error));
     return () => void off.then((f) => f());
   },
   crashLog: (text: string) => {

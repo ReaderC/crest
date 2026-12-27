@@ -11,7 +11,7 @@ import { cardMs, cardText, joinLines, linesOf, MAX_CHARS, plan, providerPrompt, 
 
 /*
  * Translate the selection (shell.rs reads it — UI Automation first, a copy as fallback — or a double Ctrl+C
- * sends what was copied): the same engines as the
+ * sends what was copied; the OCR shortcut sends the text Windows read in a screen region picked by hand): the same engines as the
  * tool, the answer on a card in the closed notch (SelectionNotice.tsx) that scrolls through it once and goes.
  * Long answers are capped on the card; the whole text waits in the tool (pendingSelection). A translation
  * started by hand in the tool (TranslateView.tsx) shares the card and the one running slot below, so leaving
@@ -203,7 +203,7 @@ async function translate(id: number, source: string, stop: AbortController) {
 
 /** The shortcut's text: "" when nothing was selected. Started once in the notch window (main.tsx). */
 export function startTranslateSelection() {
-  windowShell.onTranslateSelection((text, password) => {
+  windowShell.onTranslateSelection((text, password, error) => {
     const source = text.trim();
     if (!source) {
       // Nothing selected is a stray press, not a new translation: it must not cancel one already running,
@@ -211,7 +211,16 @@ export function startTranslateSelection() {
       // "nothing selected" over a selection the user can see.
       if (selectionCard.get()?.state === "busy") return;
       const id = nextId++;
-      const note = password ? t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen") : t("Nichts markiert");
+      // The OCR shortcut says why no text came back; "no-text" also covers a language Windows has no OCR pack for.
+      const note = password
+        ? t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
+        : error === "no-text"
+          ? t("Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket")
+          : error === "no-ocr"
+            ? t("Windows hat keine Texterkennung für deine Sprachen")
+            : error
+              ? t("Texterkennung fehlgeschlagen")
+              : t("Nichts markiert");
       pendingSelection.set({ id, source: "", text: "", error: note });
       return show({ id, state: "error", origin: "selection", source: "", text: note, truncated: false }, 4000);
     }

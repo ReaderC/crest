@@ -52,6 +52,7 @@ export function TranslateSettings() {
         </Row>
       )}
       {!noWinApis && <HotkeyRow kind="translateSelection" icon="translate" />}
+      {!noWinApis && <HotkeyRow kind="translateOcr" icon="screen_search_desktop" />}
       {!noWinApis && (
         <Row icon="visibility" label={t("Auswahl direkt lesen")} hint={t("Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.")}>
           <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />

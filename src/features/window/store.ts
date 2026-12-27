@@ -20,7 +20,7 @@ export function effectiveIdleStyle(idle: Settings["display"]["idleStyle"], behav
 }
 
 /** Each shortcut's state for the settings; "duplicate" = an earlier Crest shortcut has the combination. */
-export const hotkeyStatus = createStore<Record<HotkeyKind, HotkeyState | "duplicate">>({ open: "active", hide: "unset", resize: "unset", find: "unset", mic: "unset", search: "unset", todoDone: "unset", translateSelection: "unset" });
+export const hotkeyStatus = createStore<Record<HotkeyKind, HotkeyState | "duplicate">>({ open: "active", hide: "unset", resize: "unset", find: "unset", mic: "unset", search: "unset", todoDone: "unset", translateSelection: "unset", translateOcr: "unset" });
 /** The same for the tools' own shortcuts, by tool id; a tool that is off has none registered and no entry. */
 export const toolHotkeyStatus = createStore<Record<string, HotkeyState | "duplicate">>({});
 
@@ -49,7 +49,7 @@ export function takenByLauncher(s: Settings = settings.get()): string[] {
 
 /** Crest's shortcuts as they can be registered: Find on screen and the taskbar's own shortcuts are Windows-only. */
 export function usableHotkeys(s: Settings = settings.get()): Record<HotkeyKind, string> {
-  return noWinApis ? { ...s.behavior.hotkeys, find: "", search: "", todoDone: "", translateSelection: "" } : s.behavior.hotkeys;
+  return noWinApis ? { ...s.behavior.hotkeys, find: "", search: "", todoDone: "", translateSelection: "", translateOcr: "" } : s.behavior.hotkeys;
 }
 
 /** The tools' own shortcuts that can work now, `[tool id, shortcut]`: tools that are on, in dock order. */
@@ -68,7 +68,7 @@ function applyHotkeys() {
   // The selection is copied with Ctrl+C: Windows-only. It stands apart from the Translate tool, so the
   // shortcut works with the tool off; clearing the binding in the settings is how it is switched off.
   const translateSel = !noWinApis;
-  const key = `${s.translate.uia}|${s.translate.doubleCopy}|${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${translateSel ? h.translateSelection : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
+  const key = `${s.translate.uia}|${s.translate.doubleCopy}|${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${translateSel ? h.translateSelection : ""}|${translateSel ? h.translateOcr : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
   if (key === lastHotkeys) return;
   lastHotkeys = key;
   const clash = conflicts(h, launcher);
@@ -83,6 +83,7 @@ function applyHotkeys() {
     search: barSearch ? send("search") : "",
     todoDone: barTodo ? send("todoDone") : "",
     translateSelection: translateSel ? send("translateSelection") : "",
+    translateOcr: translateSel ? send("translateOcr") : "",
     translateUia: translateSel && s.translate.uia,
     translateDoubleCopy: translateSel && s.translate.doubleCopy,
     tools: paused ? [] : tools.filter(([id]) => !toolClash[id]).map(([id, keys]) => ({ id, keys })),
@@ -95,7 +96,7 @@ function applyHotkeys() {
     .then((r) => {
       if (wasPaused) return;
       const status = (k: HotkeyKind) => (clash[k] ? "duplicate" : (r[k] ?? "unset"));
-      hotkeyStatus.set({ open: status("open"), hide: status("hide"), resize: status("resize"), find: status("find"), mic: status("mic"), search: status("search"), todoDone: status("todoDone"), translateSelection: status("translateSelection") });
+      hotkeyStatus.set({ open: status("open"), hide: status("hide"), resize: status("resize"), find: status("find"), mic: status("mic"), search: status("search"), todoDone: status("todoDone"), translateSelection: status("translateSelection"), translateOcr: status("translateOcr") });
       toolHotkeyStatus.set(Object.fromEntries(tools.map(([id]) => [id, toolClash[id] ? "duplicate" : (r.tools?.[id] ?? "unset")])));
     })
     .catch(() => {});

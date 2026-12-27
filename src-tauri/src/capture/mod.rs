@@ -466,6 +466,38 @@ fn take_shot(mode: &str, monitor: Option<&str>, dir: &Path, owner: isize) -> Res
     }))
 }
 
+/// The text in a screen region the user picks, read with Windows' OCR (find.rs): the OCR translate
+/// shortcut (shell.rs). The copy stays in memory — nothing is saved and the clipboard is untouched.
+/// None when the pick was cancelled; "no-ocr" without an OCR language, "failed" when the read fails.
+pub(crate) fn ocr_region(app: &AppHandle) -> Result<Option<String>, String> {
+    // One pick at a time: a second press while the overlay is up does nothing.
+    static PICKING: AtomicBool = AtomicBool::new(false);
+    if PICKING.swap(true, Ordering::SeqCst) {
+        return Ok(None);
+    }
+    let done = ocr_pick(app);
+    PICKING.store(false, Ordering::SeqCst);
+    done
+}
+
+fn ocr_pick(app: &AppHandle) -> Result<Option<String>, String> {
+    let owner = app.get_webview_window("notch").map(|w| own_hwnd(&w)).unwrap_or(0);
+    let _hold = Hold::new(app);
+    unsafe {
+        let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    let screen = shot::virtual_screen();
+    let dib = shot::grab(screen).map_err(|_| "failed".to_string())?;
+    let list = monitors();
+    let crop = match shot::pick_region(&dib, screen, &list.iter().map(|m| m.rect).collect::<Vec<_>>(), owner).map_err(|_| "failed".to_string())? {
+        Some(r) => r,
+        None => return Ok(None),
+    };
+    let rgba = dib.crop_rgba(crop);
+    drop(dib);
+    find::read_picture(&rgba).map(Some)
+}
+
 // ---------- Recording ----------
 
 fn emit(app: &AppHandle, s: RecState) {

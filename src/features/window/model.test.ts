@@ -65,7 +65,7 @@ test("the selected tool's name shows unless saved off, also in settings saved be
 test("hotkeys: missing open takes the default, an empty one stays unset, invalid ones are dropped", () => {
   assert.equal(normalizeWindow({}).hotkeys.open, "Ctrl+Alt+Space");
   assert.equal(normalizeWindow({ hotkeys: { open: "" } }).hotkeys.open, "");
-  assert.deepEqual(normalizeWindow({ hotkeys: { open: "KeyK", hide: "ctrl+alt+KeyH", resize: "Alt+Arrows" } }).hotkeys, { open: "", hide: "Ctrl+Alt+KeyH", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "", translateSelection: "Ctrl+Alt+Shift+KeyT" });
+  assert.deepEqual(normalizeWindow({ hotkeys: { open: "KeyK", hide: "ctrl+alt+KeyH", resize: "Alt+Arrows" } }).hotkeys, { open: "", hide: "Ctrl+Alt+KeyH", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "", translateSelection: "Ctrl+Alt+Shift+KeyT", translateOcr: "Ctrl+Alt+Shift+KeyO" });
   // The bar search key starts unset: Alt+Space is Windows window menu and PowerToys Run, so it is asked for, never taken.
   assert.equal(normalizeWindow({}).hotkeys.search, "");
   assert.equal(normalizeWindow({ hotkeys: { search: "alt+Space" } }).hotkeys.search, "Alt+Space");
@@ -78,6 +78,10 @@ test("hotkeys: missing open takes the default, an empty one stays unset, invalid
   assert.equal(normalizeWindow({}).hotkeys.todoDone, "");
   assert.equal(normalizeWindow({ hotkeys: { todoDone: "ctrl+alt+KeyD" } }).hotkeys.todoDone, "Ctrl+Alt+KeyD");
   assert.equal(normalizeWindow({ hotkeys: { todoDone: "KeyD" } }).hotkeys.todoDone, "");
+  // The OCR shortcut defaults like the selection one; a saved empty text stays unset.
+  assert.equal(normalizeWindow({}).hotkeys.translateOcr, "Ctrl+Alt+Shift+KeyO");
+  assert.equal(normalizeWindow({ hotkeys: { translateOcr: "" } }).hotkeys.translateOcr, "");
+  assert.equal(normalizeWindow({ hotkeys: { translateOcr: "ctrl+alt+shift+KeyO" } }).hotkeys.translateOcr, "Ctrl+Alt+Shift+KeyO");
 });
 
 test("tool shortcuts keep usable combinations by tool id and drop the rest", () => {
