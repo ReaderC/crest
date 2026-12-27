@@ -98,7 +98,7 @@ pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<Strin
         let result = engine.RecognizeAsync(&bitmap)?.join()?;
         Ok(result.Lines()?.into_iter().filter_map(|line| line.Text().ok().map(|t| t.to_string())).collect())
     };
-    read().map(|lines| lines.join("\n")).map_err(|_| "failed".into())
+    read().map(|lines| lines.iter().map(|l| clean_cjk(l)).collect::<Vec<_>>().join("\n")).map_err(|_| "failed".into())
 }
 
 /// OCR in the user's profile languages, else English.
@@ -116,7 +116,7 @@ fn read(engine: &OcrEngine, dib: shot::Dib, monitor: Rect, scale: f32) -> Result
     for line in result.Lines()? {
         let words: Vec<_> = line.Words().into_iter().flatten().filter_map(|w| w.BoundingRect().ok()).map(|r| (r.X, r.Y, r.Width, r.Height)).collect();
         if let (Ok(text), Some(rect)) = (line.Text(), line_rect(&words, monitor, scale)) {
-            out.push((text.to_string(), rect));
+            out.push((clean_cjk(&text.to_string()), rect));
         }
     }
     Ok(out)
@@ -193,6 +193,66 @@ fn highlight(rect: Rect) -> Result<()> {
         let _ = DestroyWindow(hwnd);
     }
     Ok(())
+}
+
+/// Whether `c` is a CJK character or CJK punctuation: text in these scripts is written without spaces.
+fn cjk(c: char) -> bool {
+    matches!(c,
+        '\u{1100}'..='\u{11ff}' | '\u{2e80}'..='\u{303e}' | '\u{3040}'..='\u{33ff}'
+        | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{a960}'..='\u{a97f}'
+        | '\u{ac00}'..='\u{d7af}' | '\u{f900}'..='\u{faff}' | '\u{fe30}'..='\u{fe6f}'
+        | '\u{ff00}'..='\u{ff60}' | '\u{ffe0}'..='\u{ffe6}' | '\u{20000}'..='\u{2fa1f}')
+        || "。、，！？：；「」『』（）【】·…—～".contains(c)
+}
+
+/// Windows' OCR puts a space between CJK characters ("你 好 世 界"), which no search query matches and no
+/// translation wants. A space with a CJK character on both sides goes; one next to Latin text stays, as
+/// mixed text is written ("你好 world"). Full-width spaces count as spaces.
+fn clean_cjk(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    for (i, &c) in chars.iter().enumerate() {
+        if c == ' ' || c == '\u{3000}' {
+            let before = out.chars().next_back();
+            let after = chars[i + 1..].iter().find(|&&n| n != ' ' && n != '\u{3000}');
+            if before.is_some_and(cjk) && after.is_some_and(|&n| cjk(n)) {
+                continue;
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean_cjk;
+
+    #[test]
+    fn spaces_between_cjk_characters_go() {
+        assert_eq!(clean_cjk("你 好 世 界"), "你好世界");
+        assert_eq!(clean_cjk("你  好"), "你好");
+        assert_eq!(clean_cjk("你\u{3000}好"), "你好");
+        // Japanese kana and kanji alike.
+        assert_eq!(clean_cjk("こ ん に ち は 世 界"), "こんにちは世界");
+        assert_eq!(clean_cjk("東 京 ス カ イ ツ リ ー"), "東京スカイツリー");
+    }
+
+    #[test]
+    fn spaces_next_to_latin_text_stay() {
+        assert_eq!(clean_cjk("你好 world"), "你好 world");
+        assert_eq!(clean_cjk("hello 世界"), "hello 世界");
+        assert_eq!(clean_cjk("中 文 English 中 文"), "中文 English 中文");
+        assert_eq!(clean_cjk("hello world"), "hello world");
+    }
+
+    #[test]
+    fn spaces_beside_cjk_punctuation_go() {
+        assert_eq!(clean_cjk("你 好 ， 世 界 。"), "你好，世界。");
+        assert_eq!(clean_cjk("真 的 吗 ？ 是 的 ！"), "真的吗？是的！");
+        // Latin punctuation keeps its space.
+        assert_eq!(clean_cjk("你好, 世界"), "你好, 世界");
+    }
 }
 
 #[cfg(test)]
