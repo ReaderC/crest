@@ -510,13 +510,27 @@ fn copy_selection() -> String {
     let seq = unsafe { GetClipboardSequenceNumber() };
     let front = unsafe { GetForegroundWindow() };
     CAPTURING.store(true, Ordering::Relaxed);
-    let sent = unsafe { SendInput(&ctrl_c(), std::mem::size_of::<INPUT>() as i32) };
-    if sent < 8 {
-        // Blocked (UIPI, a higher-integrity window in front): nothing was pressed, nothing to wait for.
-        CAPTURING.store(false, Ordering::Relaxed);
-        return String::new();
+    // The shortcut's own keys are often still physically held when this runs, and a synthetic chord
+    // sent into that state can be swallowed by the app in front (a browser selection then reads as
+    // "nothing selected"). One retry with a clean chord covers it; a second copy of the same
+    // selection is harmless.
+    let mut landed = false;
+    for attempt in 0..2 {
+        if attempt > 0 {
+            thread::sleep(Duration::from_millis(150));
+        }
+        let sent = unsafe { SendInput(&ctrl_c(), std::mem::size_of::<INPUT>() as i32) };
+        if sent < 9 {
+            // Blocked (UIPI, a higher-integrity window in front): nothing was pressed, nothing to wait for.
+            CAPTURING.store(false, Ordering::Relaxed);
+            return String::new();
+        }
+        if wait_for(Duration::from_millis(800), || unsafe { GetClipboardSequenceNumber() } != seq) {
+            landed = true;
+            break;
+        }
     }
-    if !wait_for(Duration::from_millis(600), || unsafe { GetClipboardSequenceNumber() } != seq) {
+    if !landed {
         // A slow app may still deliver the copy after this. Watch a little longer off-thread: if the
         // sequence moves while the same window is in front, that late copy is ours and the old text
         // goes back, so the selection is not left on the clipboard to be pasted or recorded later.
@@ -533,7 +547,15 @@ fn copy_selection() -> String {
         return String::new();
     }
     let copied = unsafe { GetClipboardSequenceNumber() };
-    let text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+    // The sequence moves before the text is always readable; a held clipboard must not read as empty.
+    let mut text = String::new();
+    for _ in 0..5 {
+        text = arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default();
+        if !text.is_empty() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
     // Back what was there before ("" clears it when there was no text) — but only while the clipboard still
     // holds this capture's copy: a newer copy by the user or another app is theirs, not ours to overwrite.
     // One retry, so a momentarily held clipboard does not leave the selection behind to be pasted later.
@@ -549,10 +571,11 @@ fn copy_selection() -> String {
     text
 }
 
-/// Ctrl+C, with the shortcut's other modifiers let go first: held Alt or Shift would turn it into another
+/// Ctrl+C, with every modifier let go first — Ctrl included — so the chord is clean even while the
+/// shortcut's keys are still physically held: held Alt or Shift would turn it into another
 /// combination in the app in front. Their physical release afterwards is harmless.
 #[cfg(windows)]
-fn ctrl_c() -> [INPUT; 8] {
+fn ctrl_c() -> [INPUT; 9] {
     let key = |vk: VIRTUAL_KEY, flags| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
@@ -562,6 +585,7 @@ fn ctrl_c() -> [INPUT; 8] {
         key(VK_SHIFT, KEYEVENTF_KEYUP),
         key(VK_LWIN, KEYEVENTF_KEYUP),
         key(VK_RWIN, KEYEVENTF_KEYUP),
+        key(VK_CONTROL, KEYEVENTF_KEYUP),
         key(VK_CONTROL, Default::default()),
         key(VK_C, Default::default()),
         key(VK_C, KEYEVENTF_KEYUP),
