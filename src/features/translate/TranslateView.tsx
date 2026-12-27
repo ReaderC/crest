@@ -14,7 +14,7 @@ import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
 import { notchOpen } from "../../notch/useNotchState";
 import { LANGS, MAX_CHARS, joinLines, linesOf, panelCardAction, panelCardOnHide, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
-import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, onTranslateRunSuperseded, pendingSelection, selectionCard, showTranslateCard } from "./selection";
+import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, liveSelection, onTranslateRunSuperseded, pendingSelection, selectionCard, showTranslateCard } from "./selection";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -101,12 +101,21 @@ const nameOf = (code: string) => {
  *   status                                  16 / 5000  [Translate]
  */
 export function TranslateView() {
-  const { text, from: pickedFrom, to: pickedTo } = draft.use();
+  const { text: draftText, from: pickedFrom, to: pickedTo } = draft.use();
   const s = settings.use();
   const status = offlineStatus.use();
   const done = result.use();
-  const busy = busyState.use();
-  const error = errorState.use();
+  const panelBusy = busyState.use();
+  const errorStateValue = errorState.use();
+  // A selection (or OCR region) translating right now: the tool mirrors it live — its source in the
+  // source field, the tool busy, Translate waiting — instead of showing the stale draft until the
+  // result lands. pendingSelection bridges the frame between the run ending and the effect below
+  // adopting it into the draft, so the fields never flash back to the old text.
+  const live = liveSelection.use();
+  const pending = pendingSelection.use();
+  const text = live?.source ?? pending?.source ?? draftText;
+  const busy = panelBusy || !!live;
+  const error = live ? null : pending ? (pending.error ?? null) : errorStateValue;
   const [loading, setLoading] = useState<"busy" | "failed" | null>(null);
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const [askOn, setAskOn] = useState(false);
@@ -125,7 +134,6 @@ export function TranslateView() {
 
   // Expanded from the selection's card: its source and whole translation, without translating again;
   // a failed selection brings its whole error instead.
-  const pending = pendingSelection.use();
   useEffect(() => {
     if (!pending) return;
     pendingSelection.set(null);
@@ -159,7 +167,9 @@ export function TranslateView() {
   }, []);
 
   const to = targetOf(pickedTo, s.translate.target, lang());
-  const from = sourceOf(pickedFrom, text);
+  // The selection's language is detected, whatever the tool last picked by hand.
+  const fromPicked = live || pending ? "auto" : pickedFrom;
+  const from = sourceOf(fromPicked, text);
   const useDeepl = s.translate.deepl && deeplOn;
   const useProvider = s.translate.provider && askOn;
   const p = plan(text, from, to, status, useProvider, useDeepl);
@@ -169,6 +179,8 @@ export function TranslateView() {
   // hand-started translation puts its busy card on the closed notch (selection.ts) and cards its end there
   // when the panel is gone by then (logic.ts panelCardAction).
   const translate = async (manual: boolean) => {
+    // The selection's run owns the slot; the tool starting its own would supersede it.
+    if (liveSelection.get()) return;
     if (busyState.get() && p.kind !== "local") return;
     if (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl") return;
     if (p.kind === "deepl" && done.via === "deepl" && done.key === key && done.text) return;
@@ -243,7 +255,7 @@ export function TranslateView() {
 
   // The local models translate by themselves a moment after typing stops; a provider only on Ctrl+Enter or the button.
   useEffect(() => {
-    if (p.kind !== "local" || done.key === key) return;
+    if (live || p.kind !== "local" || done.key === key) return;
     const timer = window.setTimeout(() => {
       // Reopening the tool while a hand-started translation of this same text is still running must not let
       // the automatic one take its slot and its card; a changed text still supersedes it, as typing did.
@@ -252,10 +264,11 @@ export function TranslateView() {
       void translate(false);
     }, AUTO_MS);
     return () => window.clearTimeout(timer);
-  }, [key, p.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, p.kind, live]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The local models replace the last translation in a moment, so it stays while typing; any other text has none yet.
-  const shown = done.key === key || busy || p.kind === "local" ? done.text : "";
+  // A running selection has no translation yet — the old one must not stand under its source.
+  const shown = live ? "" : pending ? pending.text : done.key === key || busy || p.kind === "local" ? done.text : "";
 
   const download = (pairs: [string, string][]) => {
     setLoading("busy");
@@ -294,6 +307,9 @@ export function TranslateView() {
   // Clearing goes through the field's own editing, so Ctrl+Z brings the text back; setting the state alone would
   // bypass the undo stack. It clears the translation with the text: one reset, in the header like the copy button.
   const clear = () => {
+    // Clearing while the selection translates cancels that run too: the fields it mirrors go with it.
+    const liveRun = liveSelection.get();
+    if (liveRun) cancelTranslateRun(liveRun.id);
     // Cancels the tool's run and takes its card down; a run the shortcut already superseded is not this one's
     // to cancel, and its card is not this one's to clear (selection.ts cancelTranslateRun).
     if (currentRun) cancelTranslateRun(currentRun.id);
@@ -354,9 +370,9 @@ export function TranslateView() {
           </>
         );
       default:
-        return done.via === "deepl" && shown
+        return (pending ? pending.via : done.via) === "deepl" && shown
           ? <span className="truncate">{t("Übersetzt von {p}", { p: "DeepL" })}</span>
-          : done.via === "provider" && shown
+          : (pending ? pending.via : done.via) === "provider" && shown
             ? <span className="truncate">{t("Übersetzt von {p}", { p: t(providerInfo[ask.provider].label) })}</span>
             : null;
     }
@@ -378,17 +394,18 @@ export function TranslateView() {
       <div className="flex items-center gap-2">
         <Select
           width="w-48"
-          value={pickedFrom}
+          value={fromPicked}
+          disabled={!!live}
           options={[
-            { value: "auto", label: pickedFrom === "auto" && from ? t("Erkannt: {lang}", { lang: nameOf(from) }) : t("Sprache erkennen") },
+            { value: "auto", label: fromPicked === "auto" && from ? t("Erkannt: {lang}", { lang: nameOf(from) }) : t("Sprache erkennen") },
             ...LANGS.map((code) => ({ value: code, label: nameOf(code) })),
           ]}
           onChange={(v) => draft.set((d) => ({ ...d, from: v }))}
         />
-        <HeaderButton label={t("Sprachen tauschen")} disabled={!from || from === to} onClick={swap}>
+        <HeaderButton label={t("Sprachen tauschen")} disabled={!!live || !from || from === to} onClick={swap}>
           <ArrowsLeftRight size={14} weight="bold" />
         </HeaderButton>
-        <Select width="w-48" value={to} options={LANGS.map((code) => ({ value: code, label: nameOf(code) }))} onChange={(v) => draft.set((d) => ({ ...d, to: v }))} />
+        <Select width="w-48" value={to} disabled={!!live} options={LANGS.map((code) => ({ value: code, label: nameOf(code) }))} onChange={(v) => draft.set((d) => ({ ...d, to: v }))} />
       </div>
 
       <div className="flex min-h-0 flex-1 gap-2">
@@ -397,6 +414,8 @@ export function TranslateView() {
             ref={area}
             dir="auto"
             value={text}
+            readOnly={!!live}
+            aria-busy={busy}
             onChange={(e) => {
               errorState.set(null);
               lastOutcome = null;

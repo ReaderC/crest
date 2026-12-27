@@ -42,6 +42,18 @@ export const selectionCard = createStore<SelectionCard | null>(null);
 export const selectionPanel = createStore(false);
 /** What expanding the card puts into the tool: the source and its whole translation, or the whole error. */
 export const pendingSelection = createStore<{ id: number; source: string; text: string; error?: string; via?: "local" | "provider" | "deepl" } | null>(null);
+/**
+ * The selection's translation while it runs, so opening the tool mid-run finds its source in the source
+ * field and the tool busy, instead of the stale draft and a live Translate button that would supersede
+ * the run. Memory only, never persisted: it goes when the run ends, is cancelled or is superseded, and
+ * from there pendingSelection's rules decide what the tool keeps — a selection whose card expires unread
+ * is still not kept past its card.
+ */
+export const liveSelection = createStore<{ id: number; source: string } | null>(null);
+
+function clearLive(id: number) {
+  if (liveSelection.get()?.id === id) liveSelection.set(null);
+}
 
 let nextId = 1;
 let timer: number | undefined;
@@ -102,6 +114,14 @@ export function beginTranslateRun(source: string, origin: SelectionCard["origin"
   const id = nextId++;
   const stop = new AbortController();
   running = { id, stop };
+  // The tool mirrors a running selection (liveSelection); a run of the tool's own supersedes it, so the
+  // mirror goes with the run it showed.
+  if (origin === "selection") {
+    liveSelection.set({ id, source });
+    // The busy card replaces whatever card was up; its pending text must not outlive it and land in
+    // the tool if this run is cancelled.
+    pendingSelection.set(null);
+  } else liveSelection.set(null);
   if (card) show({ id, state: "busy", origin, source, text: t("Wird übersetzt …"), truncated: false });
   else {
     const shown = selectionCard.get();
@@ -112,6 +132,7 @@ export function beginTranslateRun(source: string, origin: SelectionCard["origin"
 
 /** Take the card down if it is still this run's: the tool finished in plain sight, or its text was cleared. */
 export function clearTranslateCard(id: number) {
+  clearLive(id);
   if (selectionCard.get()?.id !== id) return;
   window.clearTimeout(timer);
   cardLeft = 0;
@@ -120,6 +141,7 @@ export function clearTranslateCard(id: number) {
 
 /** Cancel this run and take its card down, unless a newer run has already taken the slot and the card. */
 export function cancelTranslateRun(id: number) {
+  clearLive(id);
   if (running?.id === id) {
     // The tool drops its busy state now, not when the cancelled engine eventually answers.
     superseded?.(id);
@@ -148,6 +170,7 @@ export function finishTranslateCard(id: number, text: string, via?: "local" | "p
   const card = selectionCard.get();
   if (card?.id !== id || card.state !== "busy") return;
   if (card.origin === "selection") pendingSelection.set({ id, source: card.source, text, via });
+  clearLive(id);
   outcomeCard(id, card.origin, card.source, "done", text);
 }
 
@@ -156,6 +179,7 @@ export function failTranslateCard(id: number, text: string) {
   const card = selectionCard.get();
   if (card?.id !== id || card.state !== "busy") return;
   if (card.origin === "selection") pendingSelection.set({ id, source: card.source, text: "", error: text });
+  clearLive(id);
   outcomeCard(id, card.origin, card.source, "error", text);
 }
 
@@ -174,6 +198,7 @@ export function showTranslateCard(id: number, source: string, state: "done" | "e
  */
 export function dismissSelection(keepPending = false) {
   const card = selectionCard.get();
+  if (card) clearLive(card.id);
   window.clearTimeout(timer);
   cardLeft = 0;
   if (card?.state === "busy" && running?.id === card.id) {
