@@ -2290,6 +2290,12 @@ export const windowShell = {
     });
     return () => void off.then((f) => f());
   },
+  /** The OCR shortcut picked a region and is reading it: the notch shows it is working. */
+  onTranslateOcrReading: (handler: () => void): (() => void) => {
+    if (!isNative || !isNotchWindow) return () => {};
+    const off = listen("notch://translate-ocr-reading", handler);
+    return () => void off.then((f) => f());
+  },
   crashLog: (text: string) => {
     if (isNative) void invoke("crash_log", { text });
   },

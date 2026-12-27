@@ -288,6 +288,10 @@ export function startTranslateSelection() {
   };
   syncEnhanced();
   settings.subscribe(syncEnhanced);
+  windowShell.onTranslateOcrReading(() => {
+    if (selectionCard.get()?.state === "busy") return;
+    show({ id: nextId++, state: "busy", origin: "selection", source: "", text: t("Text wird erkannt …"), truncated: false });
+  });
   windowShell.onTranslateSelection((text, password, error, ocrFallback) => {
     // Defence in depth: a password refusal never carries text onward, whatever arrived with it.
     const source = password ? "" : text.trim();

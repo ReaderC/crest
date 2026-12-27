@@ -521,6 +521,9 @@ fn ocr_pick(app: &AppHandle) -> Result<Option<(String, bool)>, String> {
     };
     let rgba = dib.crop_rgba(crop);
     drop(dib);
+    // A big region on a dense screen takes a while to read; say so on the notch instead of
+    // leaving the user to guess whether anything is happening.
+    let _ = app.emit_to("notch", "notch://translate-ocr-reading", ());
     find::read_picture(&rgba).map(Some)
 }
 
