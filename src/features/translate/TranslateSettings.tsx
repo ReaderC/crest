@@ -206,19 +206,22 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
             </span>
           }
         >
-          <div className="flex items-center gap-2">
-            <Select
-              value={choice}
-              options={OCR_PACKS.map((pack) => ({ value: pack.tag, label: t("{name} (ca. {mb} MB)", { name: nameOf(pack.name), mb: pack.mb }) }))}
-              onChange={setPicked}
-              disabled={busy !== null}
-            />
-            <Button disabled={busy !== null || choiceInstalled} onClick={() => change(choice, false)}>
-              {busy?.startsWith("install:") ? t("Wird geladen …") : t("Laden")}
-            </Button>
-            <Button disabled={busy !== null || !choiceInstalled} onClick={() => change(choice, true)}>
-              {busy?.startsWith("remove:") ? t("Wird geladen …") : t("Entfernen")}
-            </Button>
+          <div className="flex flex-col items-end gap-1">
+            <span className="text-caption text-label-2">{t("ca. {mb} MB", { mb: OCR_PACKS.find((pack) => pack.tag === choice)?.mb ?? 0 })}</span>
+            <div className="flex items-center gap-2">
+              <Select
+                value={choice}
+                options={OCR_PACKS.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
+                onChange={setPicked}
+                disabled={busy !== null}
+              />
+              <Button disabled={busy !== null || choiceInstalled} onClick={() => change(choice, false)}>
+                {busy?.startsWith("install:") ? t("Wird geladen …") : t("Laden")}
+              </Button>
+              <Button disabled={busy !== null || !choiceInstalled} onClick={() => change(choice, true)}>
+                {busy?.startsWith("remove:") ? t("Wird geladen …") : t("Entfernen")}
+              </Button>
+            </div>
           </div>
         </Row>
       )}
