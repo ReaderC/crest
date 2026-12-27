@@ -2556,7 +2556,7 @@
  "OCR-Sprachpakete": "OCR language packs",
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Languages Windows can read in a screen region. Windows downloads a missing pack; it asks for administrator rights to do so.",
  "Installiert": "Installed",
- "Installiert: {names}": "Installed: {names}",
+ "Installiert: {count}": "{count} installed",
  "Installation abgebrochen": "Installation cancelled",
  "Das Sprachpaket wurde nicht installiert": "The language pack was not installed",
  "Deinstallation abgebrochen": "Uninstall cancelled",

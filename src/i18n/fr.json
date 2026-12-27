@@ -2556,7 +2556,7 @@
  "OCR-Sprachpakete": "Modules linguistiques OCR",
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Langues que Windows peut lire dans une zone de l’écran. Windows télécharge un module manquant ; il demande les droits d’administrateur pour cela.",
  "Installiert": "Installé",
- "Installiert: {names}": "Installé : {names}",
+ "Installiert: {count}": "{count} installés",
  "Installation abgebrochen": "Installation annulée",
  "Das Sprachpaket wurde nicht installiert": "Le module linguistique n’a pas été installé",
  "Deinstallation abgebrochen": "Désinstallation annulée",

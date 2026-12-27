@@ -138,7 +138,13 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
         hint={t("Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.")}
       />
       {installed !== null && (
-        <Row label={<span className="text-label-2">{t("Installiert: {names}", { names: have.map((pack) => nameOf(pack.name)).join(", ") || "—" })}</span>}>
+        <Row
+          label={
+            <span className="text-label-2" title={have.length > 0 ? have.map((pack) => nameOf(pack.name)).join(", ") : undefined}>
+              {t("Installiert: {count}", { count: have.length })}
+            </span>
+          }
+        >
           <div className="flex flex-col items-end gap-2">
             {missing.length > 0 && (
               <div className="flex items-center gap-2">
