@@ -1,5 +1,5 @@
 //! Find on screen: every monitor copied in memory and read with Windows' own OCR
-//! (Windows.Media.Ocr, in the user's profile languages, else English). Nothing is written
+//! (Windows.Media.Ocr, every installed script tried, the longest read kept). Nothing is written
 //! to disk; each copy is dropped once read, and the text only goes to the Find page.
 //! Crest's windows are kept out of the copies, as for screenshots.
 
@@ -55,7 +55,7 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    let engine = engine().map_err(|_| "no-ocr")?;
+    let engines = engines().map_err(|_| "no-ocr")?;
     let list = monitors();
     let shots: Vec<_> = {
         let _hold = Hold::new(app);
@@ -67,7 +67,7 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
         let mut dpi = (96u32, 96u32);
         let _ = unsafe { GetDpiForMonitor(m.handle, MDT_EFFECTIVE_DPI, &mut dpi.0, &mut dpi.1) };
         // shortcut: a monitor past OcrEngine::MaxImageDimension (10000 px) is skipped, downscale it if such screens show up.
-        let Ok(lines) = read(&engine, dib, m.rect, dpi.0 as f32 / 96.0) else { continue };
+        let Ok(lines) = read(&engines, dib, m.rect, dpi.0 as f32 / 96.0) else { continue };
         out.extend(lines.into_iter().map(|(text, rect)| FoundLine { text, monitor: i, rect }));
     }
     Ok(out)
@@ -78,7 +78,7 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
 /// "no-ocr" without an OCR language, "failed" when the read fails.
 pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<String, String> {
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let engine = engine().map_err(|_| "no-ocr")?;
+    let engines = engines().map_err(|_| "no-ocr")?;
     // shortcut: past OcrEngine::MaxImageDimension (10000 px) the picture is scaled down, so very small text in it may be lost.
     let max = OcrEngine::MaxImageDimension().unwrap_or(10_000).max(1);
     let fitted;
@@ -92,34 +92,135 @@ pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<Strin
     };
     let over = crate::qr::over_white;
     let bgra: Vec<u8> = img.as_raw().chunks_exact(4).flat_map(|p| [over(p[2], p[3]), over(p[1], p[3]), over(p[0], p[3]), 255]).collect();
-    let read = || -> Result<Vec<String>> {
-        let buffer = CryptographicBuffer::CreateFromByteArray(&bgra)?;
-        let bitmap = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&buffer, BitmapPixelFormat::Bgra8, img.width() as i32, img.height() as i32, BitmapAlphaMode::Ignore)?;
-        let result = engine.RecognizeAsync(&bitmap)?.join()?;
-        Ok(result.Lines()?.into_iter().filter_map(|line| line.Text().ok().map(|t| t.to_string())).collect())
-    };
-    read().map(|lines| lines.iter().map(|l| clean_cjk(l)).collect::<Vec<_>>().join("\n")).map_err(|_| "failed".into())
+    let bitmap = CryptographicBuffer::CreateFromByteArray(&bgra)
+        .and_then(|b| SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&b, BitmapPixelFormat::Bgra8, img.width() as i32, img.height() as i32, BitmapAlphaMode::Ignore))
+        .map_err(|_| "failed".to_string())?;
+    // Every installed script reads the picture; the longest read wins (see `engines`).
+    let mut best: Option<Vec<String>> = None;
+    for engine in &engines {
+        let Ok(result) = engine.RecognizeAsync(&bitmap).and_then(|op| op.join()) else { continue };
+        let Ok(lines) = result.Lines() else { continue };
+        let lines: Vec<String> = lines.into_iter().filter_map(|line| line.Text().ok().map(|t| clean_cjk(&t.to_string()))).collect();
+        if best.as_ref().is_none_or(|b| text_len(&lines) > text_len(b)) {
+            best = Some(lines);
+        }
+    }
+    best.map(|lines| lines.join("\n")).ok_or_else(|| "failed".into())
 }
 
-/// OCR in the user's profile languages, else English.
-fn engine() -> Result<OcrEngine> {
-    OcrEngine::TryCreateFromUserProfileLanguages().or_else(|_| OcrEngine::TryCreateFromLanguage(&Language::CreateLanguage(h!("en-US"))?))
+/// One engine per script among the installed OCR languages. A single engine reads only its own
+/// script: with English installed, the profile pick is English and kanji read as nothing, where
+/// the Chinese engine alone read them fine. So every script tries and the longest read wins.
+/// Mixed text is why not stop at the first non-empty read: English can succeed and still drop
+/// the Chinese. Within a script the engines overlap almost completely — German reads English
+/// text about as well as English does — so one representative per script is enough and keeps
+/// the serial reads few however many packs are installed. Chinese, Japanese and Korean are
+/// each their own script here: their characters overlap but no one engine reads all three.
+fn engines() -> Result<Vec<OcrEngine>> {
+    let langs: Vec<Language> = OcrEngine::AvailableRecognizerLanguages().map(|langs| langs.into_iter().collect()).unwrap_or_default();
+    let tags: Vec<String> = langs.iter().map(|lang| lang.LanguageTag().map(|tag| tag.to_string()).unwrap_or_default()).collect();
+    // The profile language represents its script when installed; English represents Latin.
+    let profile = OcrEngine::TryCreateFromUserProfileLanguages()
+        .ok()
+        .and_then(|engine| engine.RecognizerLanguage().ok())
+        .and_then(|lang| lang.LanguageTag().ok())
+        .map(|tag| tag.to_string());
+    let mut out: Vec<OcrEngine> = representatives(&tags, profile.as_deref())
+        .into_iter()
+        .filter_map(|i| OcrEngine::TryCreateFromLanguage(&langs[i]).ok())
+        .collect();
+    if out.is_empty() {
+        out.push(OcrEngine::TryCreateFromUserProfileLanguages().or_else(|_| OcrEngine::TryCreateFromLanguage(&Language::CreateLanguage(h!("en-US"))?))?);
+    }
+    Ok(out)
+}
+
+/// The script a language tag is read in, for grouping engines: Latin and Cyrillic languages
+/// share one group each, everything else (Chinese, Japanese, Korean, Greek, Arabic, ...) is
+/// its own group, keyed by its primary subtag.
+fn script(tag: &str) -> &str {
+    // Simplified and Traditional Chinese are different reads, not one script.
+    let lower = tag.to_lowercase();
+    if lower.starts_with("zh-hant") || lower.starts_with("zh-tw") || lower.starts_with("zh-hk") || lower.starts_with("zh-mo") {
+        return "zh-hant";
+    }
+    let primary = tag.split('-').next().unwrap_or(tag);
+    match primary {
+        // Latin script, as far as Windows ships OCR packs for it.
+        "en" | "de" | "fr" | "es" | "it" | "pt" | "nl" | "sv" | "da" | "nb" | "nn" | "fi" | "pl" | "cs" | "sk" | "sl" | "hr" | "hu" | "tr" | "id"
+        | "ms" | "vi" | "ro" | "bs" | "sq" | "et" | "lv" | "lt" | "ca" | "eu" | "gl" | "af" | "sw" | "fil" | "uz" | "az" => "latin",
+        // Cyrillic script.
+        "ru" | "uk" | "bg" | "sr" | "mk" | "be" | "kk" | "ky" | "mn" | "tg" => "cyrillic",
+        other => other,
+    }
+}
+
+/// Indices of the tags that represent their script: the profile language for its script,
+/// English for Latin, else the first installed. Groups keep their first-appearance order.
+fn representatives(tags: &[String], profile: Option<&str>) -> Vec<usize> {
+    let mut groups: Vec<(&str, usize)> = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        let group = script(tag);
+        // The profile language outranks English as Latin's representative.
+        let rank = |tag: &str| {
+            if profile.is_some_and(|p| p.eq_ignore_ascii_case(tag)) {
+                2
+            } else if group == "latin" && tag.to_lowercase().starts_with("en") {
+                1
+            } else {
+                0
+            }
+        };
+        match groups.iter_mut().find(|(g, _)| *g == group) {
+            Some((_, kept)) => {
+                if rank(tag) > rank(&tags[*kept]) {
+                    *kept = i;
+                }
+            }
+            None => groups.push((group, i)),
+        }
+    }
+    groups.into_iter().map(|(_, i)| i).collect()
+}
+
+/// How much text a read found, in characters: the score the longest read wins by.
+fn text_len(lines: &[String]) -> usize {
+    lines.iter().map(|l| l.chars().count()).sum()
 }
 
 /// The lines in a copy of `monitor` taken at `scale`, as text and screen rectangle. Takes the copy to drop it once handed to OCR.
-fn read(engine: &OcrEngine, dib: shot::Dib, monitor: Rect, scale: f32) -> Result<Vec<(String, Rect)>> {
+fn read(engines: &[OcrEngine], dib: shot::Dib, monitor: Rect, scale: f32) -> Result<Vec<(String, Rect)>> {
     // GDI leaves the alpha byte at 0: ignored, or the copy would count as transparent.
-    let bitmap = CryptographicBuffer::CreateFromByteArray(dib.pixels()).and_then(|b| SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&b, BitmapPixelFormat::Bgra8, dib.w, dib.h, BitmapAlphaMode::Ignore));
+    let bitmap = CryptographicBuffer::CreateFromByteArray(dib.pixels()).and_then(|b| SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&b, BitmapPixelFormat::Bgra8, dib.w, dib.h, BitmapAlphaMode::Ignore))?;
     drop(dib);
-    let result = engine.RecognizeAsync(&bitmap?)?.join()?;
-    let mut out = Vec::new();
-    for line in result.Lines()? {
-        let words: Vec<_> = line.Words().into_iter().flatten().filter_map(|w| w.BoundingRect().ok()).map(|r| (r.X, r.Y, r.Width, r.Height)).collect();
-        if let (Ok(text), Some(rect)) = (line.Text(), line_rect(&words, monitor, scale)) {
-            out.push((clean_cjk(&text.to_string()), rect));
+    // Every installed script reads the copy; the longest read's lines (with their rects) win.
+    let mut best: Option<Vec<(String, Rect)>> = None;
+    let mut last_err = None;
+    for engine in engines {
+        let result = match engine.RecognizeAsync(&bitmap).and_then(|op| op.join()) {
+            Ok(result) => result,
+            Err(e) => {
+                last_err = Some(e);
+                continue;
+            }
+        };
+        let Ok(lines) = result.Lines() else { continue };
+        let mut out = Vec::new();
+        for line in lines {
+            let words: Vec<_> = line.Words().into_iter().flatten().filter_map(|w| w.BoundingRect().ok()).map(|r| (r.X, r.Y, r.Width, r.Height)).collect();
+            if let (Ok(text), Some(rect)) = (line.Text(), line_rect(&words, monitor, scale)) {
+                out.push((clean_cjk(&text.to_string()), rect));
+            }
+        }
+        let score = out.iter().map(|(t, _)| t.chars().count()).sum::<usize>();
+        if best.as_ref().is_none_or(|b| score > b.iter().map(|(t, _)| t.chars().count()).sum()) {
+            best = Some(out);
         }
     }
-    Ok(out)
+    match best {
+        Some(lines) => Ok(lines),
+        None => Err(last_err.expect("an engine was tried")),
+    }
 }
 
 /// A frame around `rect` (from `find_scan`) for two seconds: always on top, click-through, never in captures.
@@ -322,7 +423,21 @@ fn run_pack(lang: &str, verb: &str) -> std::result::Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::clean_cjk;
+    use super::{clean_cjk, representatives};
+
+    #[test]
+    fn one_engine_represents_each_script() {
+        let tags = |list: &[&str]| list.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        // Latin languages collapse to English, Cyrillic to the first installed.
+        assert_eq!(representatives(&tags(&["de-DE", "fr-FR", "en-US", "es-ES"]), None), [2]);
+        assert_eq!(representatives(&tags(&["uk-UA", "ru-RU"]), None), [0]);
+        // The profile language represents its script instead.
+        assert_eq!(representatives(&tags(&["en-US", "de-DE"]), Some("de-DE")), [1]);
+        assert_eq!(representatives(&tags(&["ru-RU", "uk-UA"]), Some("uk-UA")), [1]);
+        // Chinese, Japanese and Korean each try, and Latin alongside them.
+        assert_eq!(representatives(&tags(&["en-US", "zh-Hans-CN", "ja-JP", "ko-KR"]), None), [0, 1, 2, 3]);
+        assert_eq!(representatives(&tags(&["zh-TW", "zh-CN"]), None), [0, 1]);
+    }
 
     #[test]
     fn spaces_between_cjk_characters_go() {
@@ -375,7 +490,7 @@ mod live {
             let _ = TextOutW(dib.dc, 40, 60, &text);
         }
         let monitor = Rect { x: -1920, y: 100, w: 800, h: 200 };
-        let lines = read(&engine().unwrap(), dib, monitor, 1.0).unwrap();
+        let lines = read(&engines().unwrap(), dib, monitor, 1.0).unwrap();
         eprintln!("{lines:?}");
         let (found, rect) = lines.iter().find(|(t, _)| t.contains("Invoice")).expect("line read");
         assert!(found.contains("2026"), "{found}");
