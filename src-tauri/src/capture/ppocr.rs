@@ -709,9 +709,9 @@ fn recognize(sessions: &mut Sessions, rgba: &image::RgbaImage, b: &Box2) -> Stri
 
 /// Ruby annotations (furigana) over Japanese text read as stray kana lines between the body
 /// lines and poison the translation. A line far shorter than the body lines and sitting
-/// directly on top of one is annotation, not text, and goes. Conservative on purpose: the
-/// line below must be body-sized, the gap a fraction of its height, and the small line
-/// narrower than it — footnotes (below the body, stacked at their own size) stay.
+/// directly on top of one is annotation, not text, and goes. The line below must be
+/// body-sized and the gap a fraction of its height — footnotes (below the body, stacked
+/// at their own size) stay.
 fn drop_ruby(boxes: Vec<Box2>) -> Vec<Box2> {
     if boxes.len() < 2 {
         return boxes;
@@ -726,10 +726,12 @@ fn drop_ruby(boxes: Vec<Box2>) -> Vec<Box2> {
             let ruby = b.h * 20 < body * 13
                 && boxes.iter().any(|below| {
                     below.h * 5 >= body * 4
-                        && b.w * 5 < below.w * 3
                         && b.x < below.x + below.w
                         && below.x < b.x + b.w
-                        && (0..=below.h * 3 / 5).contains(&(below.y - (b.y + b.h)))
+                        // Unclipping grows the ruby box down over the body line, so the gap
+                        // is often negative; a ruby row merged across the line is as wide as
+                        // the body, so width cannot separate them either.
+                        && (-below.h / 2..=below.h * 3 / 5).contains(&(below.y - (b.y + b.h)))
                 });
             !ruby
         })
