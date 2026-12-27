@@ -241,7 +241,7 @@ fn exclude(app: &AppHandle, on: bool) {
         // A hidden window (the settings kept after a close) stays untouched: switching its display
         // affinity brings it back on screen blank, its page already unmounted (#284). It takes the
         // flag when it opens again (refresh_exclusion).
-        if w.is_visible() != Ok(true) || w.is_minimized() == Ok(true) {
+        if !matches!(w.is_visible(), Ok(true)) || matches!(w.is_minimized(), Ok(true)) {
             crate::shell::diag_log(&format!("[white-window] exclude skips hidden window {label}"));
             continue;
         }
