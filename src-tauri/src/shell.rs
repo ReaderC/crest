@@ -449,6 +449,12 @@ pub fn crash_log(text: String) {
     append(&format!("frontend: {text}"));
 }
 
+/// Temporary diagnostics for the blank settings window (#284): crash.log and the dev terminal alike.
+pub(crate) fn diag_log(text: &str) {
+    eprintln!("{text}");
+    append(text);
+}
+
 fn append(text: &str) {
     let Some(dir) = LOG_DIR.get() else { return };
     let _ = write_entry(dir, text);

@@ -92,6 +92,7 @@ struct Hold<'a>(&'a AppHandle);
 
 impl<'a> Hold<'a> {
     fn new(app: &'a AppHandle) -> Self {
+        crate::shell::diag_log("[white-window] capture hold taken");
         let state = app.state::<CaptureState>();
         state.holds.fetch_add(1, Ordering::SeqCst);
         if !state.excluded() {
@@ -105,6 +106,7 @@ impl<'a> Hold<'a> {
 
 impl Drop for Hold<'_> {
     fn drop(&mut self) {
+        crate::shell::diag_log("[white-window] capture hold released");
         let state = self.0.state::<CaptureState>();
         if state.holds.fetch_sub(1, Ordering::SeqCst) == 1 && !state.excluded() {
             exclude(self.0, false);
@@ -224,6 +226,10 @@ fn exclude(app: &AppHandle, on: bool) {
     let hidden = crate::sharing::hidden();
     let state = app.state::<CaptureState>();
     let (live, bar_live) = (state.live.load(Ordering::SeqCst), state.bar_live.load(Ordering::SeqCst));
+    crate::shell::diag_log(&format!(
+        "[white-window] exclude(on={on}) windows={:?}",
+        app.webview_windows().keys().collect::<Vec<_>>()
+    ));
     for (label, w) in app.webview_windows() {
         if let Ok(hwnd) = w.hwnd() {
             let _ = unsafe { SetWindowDisplayAffinity(hwnd, window_affinity(on, hidden, live, bar_live, &label)) };
@@ -471,12 +477,21 @@ fn take_shot(mode: &str, monitor: Option<&str>, dir: &Path, owner: isize) -> Res
 /// shortcut (shell.rs). The copy stays in memory — nothing is saved and the clipboard is untouched.
 /// None when the pick was cancelled; "no-ocr" without an OCR language, "failed" when the read fails.
 pub(crate) fn ocr_region(app: &AppHandle) -> Result<Option<String>, String> {
+    crate::shell::diag_log("[white-window] OCR region pick started");
     // One pick at a time: a second press while the overlay is up does nothing.
     static PICKING: AtomicBool = AtomicBool::new(false);
     if PICKING.swap(true, Ordering::SeqCst) {
         return Ok(None);
     }
     let done = ocr_pick(app);
+    crate::shell::diag_log(&format!(
+        "[white-window] OCR region pick finished: {}",
+        match &done {
+            Ok(Some(text)) => format!("read {} chars", text.chars().count()),
+            Ok(None) => "cancelled".into(),
+            Err(e) => format!("error {e}"),
+        }
+    ));
     PICKING.store(false, Ordering::SeqCst);
     done
 }
