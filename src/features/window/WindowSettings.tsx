@@ -364,10 +364,10 @@ export function HotkeyField({ kind }: { kind: HotkeyKind }) {
   const altGr = !isMac && altGrRisk(kind, value);
   const warn = !!rec.error || !!clash || status === "in-use" || status === "invalid" || altGr;
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className="flex flex-col items-center gap-1">
       <span className="text-caption text-label-2">{t(hotkeyLabel[kind])}</span>
       <ShortcutBox rec={rec} value={value} name={t(hotkeyLabel[kind])} onClear={() => save("")} />
-      {warn && <span className="max-w-56 text-right text-caption">{shortcutHint({ error: rec.error, clash, status, altGr }, "")}</span>}
+      {warn && <span className="max-w-56 text-center text-caption">{shortcutHint({ error: rec.error, clash, status, altGr }, "")}</span>}
     </div>
   );
 }
