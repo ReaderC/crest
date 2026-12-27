@@ -214,7 +214,8 @@ export function startTranslateSelection() {
   syncEnhanced();
   settings.subscribe(syncEnhanced);
   windowShell.onTranslateSelection((text, password, error) => {
-    const source = text.trim();
+    // Defence in depth: a password refusal never carries text onward, whatever arrived with it.
+    const source = password ? "" : text.trim();
     if (!source) {
       // Nothing selected is a stray press, not a new translation: it must not cancel one already running,
       // and while one runs its busy card is feedback enough. A password field says so, rather than
@@ -224,7 +225,9 @@ export function startTranslateSelection() {
       // The OCR shortcut says why no text came back; "no-text" also covers a language Windows has no OCR pack for.
       const note = password
         ? t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
-        : error === "no-text"
+        : error === "unconfirmed"
+          ? t("Nicht gelesen: ob das ein Passwortfeld ist, ließ sich nicht sicher feststellen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
+          : error === "no-text"
           ? t("Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket")
           : error === "no-ocr"
             ? t("Windows hat keine Texterkennung für deine Sprachen")

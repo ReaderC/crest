@@ -2589,5 +2589,6 @@
  "Optionale Komponente (ca. 40 MB Download): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.": "Optional component (about 40 MB to download): PP-OCRv5 mobile by PaddlePaddle (Apache-2.0) reads mixed-script text in one pass, with no language packs or administrator rights. Recognition stays on this PC.",
  "DeepL mit deinem eigenen Schlüssel (Free oder Pro) geht vor; sonst übersetzt das lokale Modell, und fehlt es, der in Ask eingestellte Anbieter. Der Text geht dann an ihn.": "DeepL with your own key (Free or Pro) comes first; otherwise the local model translates, and where it is missing, the provider set in Ask. The text is sent to it then.",
  "ca. {mb} MB": "about {mb} MB",
- "Nicht heruntergeladen; bis dahin liest Windows OCR": "Not downloaded; Windows OCR reads until then"
+ "Nicht heruntergeladen; bis dahin liest Windows OCR": "Not downloaded; Windows OCR reads until then",
+ "Nicht gelesen: ob das ein Passwortfeld ist, ließ sich nicht sicher feststellen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "Non lu : impossible de confirmer qu'il s'agit d'un champ de mot de passe. Pour le traduire, copiez-le vous-même et collez-le dans l'outil"
 }

@@ -340,8 +340,8 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         {
             let app = app.clone();
             std::thread::spawn(move || {
-                let (text, password) = crate::clipboard::capture_selection(translate_uia);
-                let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password }));
+                let (text, password, error) = crate::clipboard::capture_selection(translate_uia);
+                let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password, "error": error }));
             });
         }
     } else if translate_ocr {

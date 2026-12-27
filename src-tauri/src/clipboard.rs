@@ -362,88 +362,145 @@ static CAPTURE_LOCK: Mutex<()> = Mutex::new(());
 /// app in front decides what its copy carries, and no private mark can be added to it from here.
 static CAPTURING: AtomicBool = AtomicBool::new(false);
 
-/// The selected text in the app in front, for translating it (shell.rs), and whether it sits in a password
-/// field. First UI Automation reads the selection directly, leaving the clipboard alone; apps that expose
-/// none (self-drawn ones like WeChat) fall back to Ctrl+C, read, put the old text back. "" when nothing was
-/// selected or the app would not copy. A password field is refused either way — read or copied, never — and
-/// told apart from an empty selection, so the notch can say why instead of "nothing selected".
-/// Only text is saved and restored on the fallback: an image, files or rich-text formatting on the clipboard
-/// are lost to the copy, as with any Ctrl+C. The restore is marked private (vault.rs), so histories do not
-/// record it; the selection itself may still land in one (not Crest's own, see CAPTURING).
+/// The selected text in the app in front, for translating it (shell.rs), whether it sits in a password
+/// field, and why it was refused when that could not be told apart. First UI Automation reads the
+/// selection directly, leaving the clipboard alone; apps that expose none (self-drawn ones like WeChat)
+/// fall back to Ctrl+C, read, put the old text back. "" when nothing was selected or the app would not
+/// copy. A password field is refused either way — read or copied, never — and so is a field whose
+/// password state UI Automation cannot confirm (a timeout, a failed query): refusing a translation is
+/// recoverable, sending a password to a provider is not. Only text is saved and restored on the
+/// fallback: an image, files or rich-text formatting on the clipboard are lost to the copy, as with any
+/// Ctrl+C. The restore is marked private (vault.rs), so histories do not record it; the selection itself
+/// may still land in one (not Crest's own, see CAPTURING).
 #[cfg(windows)]
-pub fn capture_selection(uia: bool) -> (String, bool) {
-    let _guard = CAPTURE_LOCK.lock().unwrap();
-    if let Some(found) = uia_selection(uia) {
-        return found;
+pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
+    let _guard = CAPTURE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let front = unsafe { GetForegroundWindow() };
+    match uia_selection(uia) {
+        Uia::Text(text) => (text, false, None),
+        Uia::Password => (String::new(), true, None),
+        Uia::Unconfirmed => (String::new(), false, Some("unconfirmed")),
+        // The copy goes to the window the check just cleared: if the foreground changed meanwhile, the
+        // check says nothing about the new window, so nothing is copied there.
+        Uia::Copy => {
+            if unsafe { GetForegroundWindow() } != front {
+                (String::new(), false, Some("unconfirmed"))
+            } else {
+                (copy_selection(), false, None)
+            }
+        }
     }
-    (copy_selection(), false)
+}
+
+/// What UI Automation could establish about the focused element.
+#[cfg(windows)]
+enum Uia {
+    /// The selection, read directly, from a field confirmed not to be a password field.
+    Text(String),
+    /// A password field: refused.
+    Password,
+    /// The password state could not be confirmed (timeout, failed query): refused, fail-closed.
+    Unconfirmed,
+    /// Confirmed not a password field, but no readable selection: the caller copies instead.
+    Copy,
 }
 
 /// The selection through UI Automation's TextPattern, on its own thread with a short wait: a hung app
-/// must not hold the shortcut (the thread is left to finish on its own then). None when the focused
-/// element has no text pattern or no selection — the caller copies instead. The password check runs even
-/// with direct reading switched off (`read` false): copying a password field's selection is no better.
+/// must not hold the shortcut (the thread is left to finish on its own then). A timeout is Unconfirmed,
+/// never a licence to copy. The password check runs even with direct reading switched off (`read`
+/// false): copying a password field's selection is no better.
 #[cfg(windows)]
-fn uia_selection(read: bool) -> Option<(String, bool)> {
+fn uia_selection(read: bool) -> Uia {
     let (tx, rx) = std::sync::mpsc::channel();
     thread::spawn(move || {
         let _ = tx.send(uia_read(read));
     });
-    rx.recv_timeout(Duration::from_millis(300)).ok().flatten()
+    rx.recv_timeout(Duration::from_millis(300)).unwrap_or(Uia::Unconfirmed)
+}
+
+/// Whether the focused element is a password field, for the double Ctrl+C path: the copy already
+/// happened by the user's own hand, but sending it on is ours to refuse. Same fail-closed rule.
+#[cfg(windows)]
+fn password_state() -> Uia {
+    uia_selection(false)
 }
 
 #[cfg(windows)]
-fn uia_read(read: bool) -> Option<(String, bool)> {
+fn uia_read(read: bool) -> Uia {
     use windows::core::Interface;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::System::Variant::{VariantClear, VariantToBoolean};
     use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, UIA_IsPasswordPropertyId, UIA_TextPatternId};
+    #[derive(PartialEq)]
+    enum Pw {
+        Yes,
+        No,
+        Unknown,
+    }
     // The element or one of its parents is a password field: in a browser the focused element is often a
     // wrapper around the input, and the selection's enclosing element can sit inside it either way.
-    unsafe fn is_password(automation: &IUIAutomation, element: &IUIAutomationElement) -> bool {
+    // No only when some element in the chain answered the property with a readable false; a chain that
+    // never answers is Unknown, not No.
+    unsafe fn is_password(automation: &IUIAutomation, element: &IUIAutomationElement) -> Pw {
         unsafe {
+            let mut answered = false;
             let mut current = element.clone();
-            for _ in 0..8 {
+            for _ in 0..16 {
                 if let Ok(mut value) = current.GetCurrentPropertyValue(UIA_IsPasswordPropertyId) {
-                    let password = VariantToBoolean(&value).is_ok_and(|b| b.as_bool());
-                    let _ = VariantClear(&mut value);
-                    if password {
-                        return true;
+                    if let Ok(b) = VariantToBoolean(&value) {
+                        answered = true;
+                        if b.as_bool() {
+                            let _ = VariantClear(&mut value);
+                            return Pw::Yes;
+                        }
                     }
+                    let _ = VariantClear(&mut value);
                 }
                 let Ok(walker) = automation.ControlViewWalker() else { break };
                 let Ok(parent) = walker.GetParentElement(&current) else { break };
                 current = parent;
             }
-            false
+            if answered { Pw::No } else { Pw::Unknown }
         }
     }
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
-        let focused = automation.GetFocusedElement().ok()?;
-        // A password field's selection is never read — and the caller must not copy it either, so this
-        // answers the refusal rather than None, which would fall through to the copy.
-        if is_password(&automation, &focused) {
-            return Some((String::new(), true));
+        let Ok(automation) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) else {
+            return Uia::Unconfirmed;
+        };
+        let Ok(focused) = automation.GetFocusedElement() else {
+            return Uia::Unconfirmed;
+        };
+        match is_password(&automation, &focused) {
+            Pw::Yes => return Uia::Password,
+            Pw::Unknown => return Uia::Unconfirmed,
+            Pw::No => {}
         }
         if !read {
-            return None;
+            return Uia::Copy;
         }
-        let pattern: IUIAutomationTextPattern = focused.GetCurrentPattern(UIA_TextPatternId).ok()?.cast().ok()?;
-        let ranges = pattern.GetSelection().ok()?;
-        if ranges.Length().ok()? < 1 {
-            return None;
+        let Ok(pattern) = focused.GetCurrentPattern(UIA_TextPatternId).and_then(|p| p.cast::<IUIAutomationTextPattern>()) else {
+            return Uia::Copy;
+        };
+        let Ok(ranges) = pattern.GetSelection() else {
+            return Uia::Copy;
+        };
+        if ranges.Length().map_or(true, |n| n < 1) {
+            return Uia::Copy;
         }
         if let Ok(enclosing) = ranges.GetElement(0).and_then(|range| range.GetEnclosingElement()) {
-            if is_password(&automation, &enclosing) {
-                return Some((String::new(), true));
+            match is_password(&automation, &enclosing) {
+                Pw::Yes => return Uia::Password,
+                Pw::Unknown => return Uia::Unconfirmed,
+                Pw::No => {}
             }
         }
         // One past the tool's 5,000-character limit, so an over-long selection still reads as over-long
         // there without hauling the whole of it through first.
-        let text = ranges.GetElement(0).ok()?.GetText(5001).ok()?.to_string();
-        (!text.trim().is_empty()).then_some((text, false))
+        match ranges.GetElement(0).and_then(|range| range.GetText(5001)) {
+            Ok(text) if !text.to_string().trim().is_empty() => Uia::Text(text.to_string()),
+            _ => Uia::Copy,
+        }
     }
 }
 
@@ -451,10 +508,28 @@ fn uia_read(read: bool) -> Option<(String, bool)> {
 fn copy_selection() -> String {
     let before = arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
     let seq = unsafe { GetClipboardSequenceNumber() };
+    let front = unsafe { GetForegroundWindow() };
     CAPTURING.store(true, Ordering::Relaxed);
-    unsafe { SendInput(&ctrl_c(), std::mem::size_of::<INPUT>() as i32) };
-    if !wait_for(Duration::from_millis(600), || unsafe { GetClipboardSequenceNumber() } != seq) {
+    let sent = unsafe { SendInput(&ctrl_c(), std::mem::size_of::<INPUT>() as i32) };
+    if sent < 8 {
+        // Blocked (UIPI, a higher-integrity window in front): nothing was pressed, nothing to wait for.
         CAPTURING.store(false, Ordering::Relaxed);
+        return String::new();
+    }
+    if !wait_for(Duration::from_millis(600), || unsafe { GetClipboardSequenceNumber() } != seq) {
+        // A slow app may still deliver the copy after this. Watch a little longer off-thread: if the
+        // sequence moves while the same window is in front, that late copy is ours and the old text
+        // goes back, so the selection is not left on the clipboard to be pasted or recorded later.
+        thread::spawn(move || {
+            let landed = wait_for(Duration::from_millis(2400), || unsafe { GetClipboardSequenceNumber() } != seq);
+            if landed && unsafe { GetForegroundWindow() } == front {
+                let copied = unsafe { GetClipboardSequenceNumber() };
+                if unsafe { GetClipboardSequenceNumber() } == copied {
+                    let _ = crate::vault::copy_private(before.as_deref().unwrap_or(""), false);
+                }
+            }
+            CAPTURING.store(false, Ordering::Relaxed);
+        });
         return String::new();
     }
     let copied = unsafe { GetClipboardSequenceNumber() };
@@ -496,20 +571,34 @@ fn ctrl_c() -> [INPUT; 8] {
 
 /// Translating by double Ctrl+C: a low-level keyboard hook watches for two real Ctrl+C presses close
 /// together (Crest's own simulated copy is injected and never counts), then the copied text is sent to
-/// the notch like the shortcut's. The hook thread is installed once and only acts while switched on.
+/// the notch like the shortcut's. The hook lives only while switched on: switching off unhooks it, so a
+/// disabled feature leaves no keyboard hook behind, and a failed install can be retried.
 #[cfg(windows)]
 static DOUBLE_COPY: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static DOUBLE_COPY_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+/// The hook thread's id while installed (0 = none), so switching off can ask it to unhook and end.
 #[cfg(windows)]
-static LAST_COPY: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
+static HOOK_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// The first press of a possible double: when (ms since start), the clipboard sequence before it, and
+/// the foreground window it was pressed in. Atomics only — the hook callback takes no lock.
+#[cfg(windows)]
+static LAST_COPY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(windows)]
+static LAST_COPY_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(windows)]
+static LAST_COPY_FRONT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+#[cfg(windows)]
+static HOOK_START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
 /// Whether a copy landed since `before`: the clipboard sequence number moved. For double Ctrl+C the
 /// baseline is taken before the first press, not the second: the first press is the one that copies the
 /// selection, and the second copy of the same selection does not move the number in apps that no-op a
 /// copy that changes nothing, so a baseline before the second press would turn those away. A baseline
 /// before the first press still proves a copy landed during the gesture — a stale clipboard from before
-/// it (a password copied earlier, a copy that failed) keeps its number and is never sent on.
+/// it (a password copied earlier, a copy that failed) keeps its number and is never sent on. The
+/// foreground window must also be the same at both presses (the hook checks), so a copy another app
+/// made in between is not mistaken for the selection.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn copy_landed(before: u32, now: u32) -> bool {
     before != now
@@ -518,14 +607,35 @@ fn copy_landed(before: u32, now: u32) -> bool {
 #[cfg(windows)]
 pub fn set_double_copy(app: &AppHandle, on: bool) {
     DOUBLE_COPY.store(on, Ordering::Relaxed);
-    if on && DOUBLE_COPY_APP.set(app.clone()).is_ok() {
+    if on {
+        let _ = DOUBLE_COPY_APP.set(app.clone());
+        if HOOK_THREAD.load(Ordering::Relaxed) != 0 {
+            return;
+        }
         thread::spawn(|| unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, SetWindowsHookExW, MSG, WH_KEYBOARD_LL};
-            if SetWindowsHookExW(WH_KEYBOARD_LL, Some(double_copy_proc), None, 0).is_ok() {
-                let mut msg = MSG::default();
-                while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+            use windows::Win32::System::Threading::GetCurrentThreadId;
+            use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, MSG, WH_KEYBOARD_LL, WM_QUIT};
+            let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(double_copy_proc), None, 0) else {
+                // Nothing recorded, so the next switch-on tries again instead of staying dead.
+                return;
+            };
+            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::Relaxed);
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                if msg.message == WM_QUIT {
+                    break;
+                }
             }
+            let _ = UnhookWindowsHookEx(hook);
+            HOOK_THREAD.store(0, Ordering::Relaxed);
         });
+    } else {
+        LAST_COPY_MS.store(0, Ordering::Relaxed);
+        let tid = HOOK_THREAD.swap(0, Ordering::Relaxed);
+        if tid != 0 {
+            use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+            let _ = unsafe { PostThreadMessageW(tid, WM_QUIT, Default::default(), Default::default()) };
+        }
     }
 }
 
@@ -535,44 +645,60 @@ unsafe extern "system" fn double_copy_proc(code: i32, wparam: windows::Win32::Fo
     use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, WM_KEYDOWN, WM_KEYUP};
     // Holding Ctrl+C down repeats keydown with no keyup between: only a press after a release counts, so a
     // held copy (a terminal's, say) never adds up to a double. Ctrl+Shift+C and friends are other commands,
-    // not copies, and do not count either.
+    // not copies, and do not count either. The release is noted even while switched off, so a key let go
+    // then is not swallowed by the next press after switching on.
     static C_DOWN: AtomicBool = AtomicBool::new(false);
-    if code >= 0 && DOUBLE_COPY.load(Ordering::Relaxed) {
+    if code >= 0 {
         let key = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
         if key.vkCode == VK_C.0 as u32 && wparam.0 as u32 == WM_KEYUP {
             C_DOWN.store(false, Ordering::Relaxed);
         }
-        let down = |vk: VIRTUAL_KEY| GetAsyncKeyState(vk.0 as i32) < 0;
-        let plain_copy = down(VK_CONTROL) && !down(VK_MENU) && !down(VK_SHIFT) && !down(VK_LWIN) && !down(VK_RWIN);
-        if wparam.0 as u32 == WM_KEYDOWN && key.vkCode == VK_C.0 as u32 && plain_copy && !C_DOWN.swap(true, Ordering::Relaxed) && !key.flags.contains(LLKHF_INJECTED) && !own_window_in_front() {
-            let now = Instant::now();
-            let mut last = LAST_COPY.lock().unwrap();
-            if let Some((at, before)) = *last {
-                if now.duration_since(at) < Duration::from_millis(500) {
-                    *last = None;
-                    drop(last);
-                    thread::spawn(move || {
-                        // The copy lands a moment later (a slow app may only deliver the first one now):
-                        // wait for the sequence number to move, as the shortcut's copy does. Unmoved means
-                        // nothing was selected or the copy failed, and what is on the clipboard is not the
-                        // selection — send the empty text that shows "nothing selected", never the stale one.
-                        let landed = wait_for(Duration::from_millis(600), || copy_landed(before, unsafe { GetClipboardSequenceNumber() }));
-                        let text = if landed {
-                            arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default()
-                        } else {
-                            String::new()
-                        };
-                        if let Some(app) = DOUBLE_COPY_APP.get() {
-                            let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": false }));
-                        }
-                    });
-                    return CallNextHookEx(None, code, wparam, lparam);
+        if DOUBLE_COPY.load(Ordering::Relaxed) {
+            let down = |vk: VIRTUAL_KEY| GetAsyncKeyState(vk.0 as i32) < 0;
+            let plain_copy = down(VK_CONTROL) && !down(VK_MENU) && !down(VK_SHIFT) && !down(VK_LWIN) && !down(VK_RWIN);
+            if wparam.0 as u32 == WM_KEYDOWN && key.vkCode == VK_C.0 as u32 && plain_copy && !C_DOWN.swap(true, Ordering::Relaxed) && !key.flags.contains(LLKHF_INJECTED) && !own_window_in_front() {
+                let start = *HOOK_START.get_or_init(Instant::now);
+                let now_ms = start.elapsed().as_millis() as u64;
+                let front = unsafe { GetForegroundWindow() }.0 as isize;
+                let last_ms = LAST_COPY_MS.load(Ordering::Relaxed);
+                let same_window = LAST_COPY_FRONT.load(Ordering::Relaxed) == front;
+                if last_ms != 0 && now_ms.saturating_sub(last_ms) < 500 && same_window {
+                    let before = LAST_COPY_SEQ.load(Ordering::Relaxed);
+                    LAST_COPY_MS.store(0, Ordering::Relaxed);
+                    // Off the hook at once: a low-level hook that dawdles is silently removed by Windows.
+                    thread::spawn(move || double_copy_landed(before));
+                } else {
+                    LAST_COPY_SEQ.store(unsafe { GetClipboardSequenceNumber() }, Ordering::Relaxed);
+                    LAST_COPY_FRONT.store(front, Ordering::Relaxed);
+                    LAST_COPY_MS.store(now_ms.max(1), Ordering::Relaxed);
                 }
             }
-            *last = Some((now, unsafe { GetClipboardSequenceNumber() }));
         }
     }
     CallNextHookEx(None, code, wparam, lparam)
+}
+
+/// The second Ctrl+C landed: wait for the copy, refuse a password field (or one that cannot be
+/// confirmed), and send what was copied to the notch.
+#[cfg(windows)]
+fn double_copy_landed(before: u32) {
+    // The copy lands a moment later (a slow app may only deliver the first one now): wait for the
+    // sequence number to move, as the shortcut's copy does. Unmoved means nothing was selected or the
+    // copy failed, and what is on the clipboard is not the selection — send the empty text that shows
+    // "nothing selected", never the stale one.
+    let landed = wait_for(Duration::from_millis(600), || copy_landed(before, unsafe { GetClipboardSequenceNumber() }));
+    let (text, password, error) = if !landed {
+        (String::new(), false, None)
+    } else {
+        match password_state() {
+            Uia::Password => (String::new(), true, None),
+            Uia::Unconfirmed => (String::new(), false, Some("unconfirmed")),
+            _ => (arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default(), false, None),
+        }
+    };
+    if let Some(app) = DOUBLE_COPY_APP.get() {
+        let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password, "error": error }));
+    }
 }
 
 /// Copying inside Crest itself (the tool's fields) is not a selection to translate.
