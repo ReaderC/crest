@@ -2561,5 +2561,17 @@
  "Das Sprachpaket wurde nicht installiert": "Мовний пакет не було встановлено",
  "Deinstallation abgebrochen": "Видалення скасовано",
  "Ein Sprachpaket wird bereits installiert oder entfernt": "Мовний пакет уже встановлюється або видаляється",
- "Das Sprachpaket wurde nicht entfernt": "Мовний пакет не було видалено"
+ "Das Sprachpaket wurde nicht entfernt": "Мовний пакет не було видалено",
+ "Erweiterte Texterkennung": "Розширене розпізнавання тексту",
+ "Optionale Komponente (ca. 40 MB Download): ein mehrsprachiges Modell liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.": "Необов'язковий компонент (завантаження близько 40 МБ): багатомовна модель читає змішаний текст за один прохід, без мовних пакетів і прав адміністратора. Розпізнавання виконується на цьому ПК.",
+ "Unterschied": "Різниця",
+ "Heruntergeladen ({mb} MB)": "Завантажено ({mb} МБ)",
+ "Nicht heruntergeladen": "Не завантажено",
+ "Die Komponente wurde nicht heruntergeladen": "Компонент не було завантажено",
+ "Die Komponente wurde nicht entfernt": "Компонент не було видалено",
+ "Die Komponente ist noch geladen; nach einem Neustart von Crest lässt sie sich entfernen": "Компонент ще завантажений; його можна буде видалити після перезапуску Crest",
+ "Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung": "Різниця між Windows OCR і розширеним розпізнаванням тексту",
+ "Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.": "Windows OCR — вбудоване у Windows розпізнавання тексту; сам рушій не потрібно завантажувати, він швидкий і надійно читає друкований текст. Його обмеження: один прохід розпізнає лише одну мову, тому в змішаному тексті частини іншими мовами можуть пропускатися або читатися неправильно. Додавання мови вимагає завантаження й встановлення системного мовного пакета, для чого потрібні права адміністратора.",
+ "Die erweiterte Texterkennung ist eine optionale Komponente von ca. 40 MB Download. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch, Japanisch und Koreanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR.": "Розширене розпізнавання тексту — необов'язковий компонент обсягом завантаження близько 40 МБ. Його багатомовна модель за один прохід розпізнає змішаний текст китайською, англійською, японською та корейською мовами, без мовних пакетів і прав адміністратора, і стабільніше працює на складному тлі. Ціна — завантаження та розпізнавання дещо повільніше, ніж у Windows OCR.",
+ "Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.": "Для тексту однією мовою Windows OCR достатньо. Якщо ви часто розпізнаєте багатомовний вміст, рекомендується завантажити розширене розпізнавання. Компонент можна видалити будь-коли; після цього знову використовуватиметься Windows OCR."
 }

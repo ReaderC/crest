@@ -56,6 +56,7 @@ export function TranslateSettings() {
       {!noWinApis && <HotkeyRow kind="translateSelection" icon="translate" />}
       {!noWinApis && <HotkeyRow kind="translateOcr" icon="screen_search_desktop" />}
       {!noWinApis && <OcrPacks nameOf={nameOf} />}
+      {!noWinApis && <EnhancedOcr enabled={s.translate.ocrEnhanced} onEnabled={(ocrEnhanced) => set({ ocrEnhanced })} />}
       {!noWinApis && (
         <Row icon="visibility" label={t("Auswahl direkt lesen")} hint={t("Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.")}>
           <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />
@@ -141,6 +142,7 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
       />
       {installed !== null && (
         <Row
+          icon="screen_search_desktop"
           label={
             <span className="text-label-2" title={have.length > 0 ? have.map((pack) => nameOf(pack.name)).join(", ") : undefined}>
               {t("Installiert: {count}", { count: have.length })}
@@ -164,9 +166,94 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
         </Row>
       )}
       {error && (
-        <Row label="">
+        <Row icon="warning" label="">
           <span className="text-orange">{error}</span>
         </Row>
+      )}
+    </>
+  );
+}
+
+/**
+ * The enhanced OCR component (PP-OCR, capture/ppocr.rs): an optional download that reads
+ * mixed-script text in one pass. The switch only takes effect once it is downloaded;
+ * removing it falls back to Windows' OCR.
+ */
+function EnhancedOcr({ enabled, onEnabled }: { enabled: boolean; onEnabled: (v: boolean) => void }) {
+  const [status, setStatus] = useState<{ state: "absent" | "ready"; bytes: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [explain, setExplain] = useState(false);
+  const load = () => capture.ppocrStatus().then(setStatus, () => setStatus({ state: "absent", bytes: 0 }));
+  useEffect(() => {
+    void load();
+  }, []);
+  const ready = status?.state === "ready";
+  const change = (remove: boolean) => {
+    setBusy(true);
+    setError(null);
+    (remove ? capture.ppocrRemove() : capture.ppocrDownload())
+      .then(load)
+      .catch((e: unknown) =>
+        setError(
+          e === "in-use"
+            ? t("Die Komponente ist noch geladen; nach einem Neustart von Crest lässt sie sich entfernen")
+            : t(remove ? "Die Komponente wurde nicht entfernt" : "Die Komponente wurde nicht heruntergeladen"),
+        ),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <Row
+        icon="screen_search_desktop"
+        label={t("Erweiterte Texterkennung")}
+        hint={t("Optionale Komponente (ca. 40 MB Download): ein mehrsprachiges Modell liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.")}
+      >
+        <div className="flex items-center gap-2">
+          <Button onClick={() => setExplain(true)}>{t("Unterschied")}</Button>
+          {status !== null && !ready && (
+            <Button disabled={busy} onClick={() => change(false)}>
+              {busy ? t("Wird geladen …") : t("Laden")}
+            </Button>
+          )}
+          {ready && (
+            <Button disabled={busy} onClick={() => change(true)}>
+              {busy ? t("Wird geladen …") : t("Entfernen")}
+            </Button>
+          )}
+          <Switch label={t("Erweiterte Texterkennung")} checked={enabled && ready} onChange={(v) => ready && onEnabled(v)} />
+        </div>
+      </Row>
+      {status !== null && (
+        <Row icon="screen_search_desktop" label={<span className="text-label-2">{ready ? t("Heruntergeladen ({mb} MB)", { mb: Math.round(status.bytes / 1e6) }) : t("Nicht heruntergeladen")}</span>} />
+      )}
+      {error && (
+        <Row icon="warning" label="">
+          <span className="text-orange">{error}</span>
+        </Row>
+      )}
+      {explain && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onClick={() => setExplain(false)}>
+          <div
+            role="dialog"
+            aria-label={t("Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung")}
+            className="max-h-full w-full max-w-md overflow-y-auto rounded-[16px] bg-fill-1 p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="mb-3 text-body font-semibold text-label">{t("Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung")}</h3>
+            <div className="space-y-3 text-body text-label-2">
+              <p>{t("Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.")}</p>
+              <p>{t("Die erweiterte Texterkennung ist eine optionale Komponente von ca. 40 MB Download. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch, Japanisch und Koreanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR.")}</p>
+              <p>{t("Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.")}</p>
+            </div>
+            <div className="mt-4 flex justify-end">
+              <Button primary onClick={() => setExplain(false)}>
+                {t("Schließen")}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

@@ -21,7 +21,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, SetThreadDpiAwarenessContext, 
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::math::{intersect, line_rect, Rect};
-use super::{monitors, shot, Hold};
+use super::{monitors, ppocr, shot, Hold};
 
 /// OCR of a few screens takes about a second; past this the page says so instead of waiting.
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -55,7 +55,9 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    let engines = engines().map_err(|_| "no-ocr")?;
+    // The enhanced engine needs no Windows language pack; Windows' engines are only built
+    // when it is off or fails (see ppocr.rs).
+    let mut engines = if ppocr::active() { None } else { Some(engines().map_err(|_| "no-ocr")?) };
     let list = monitors();
     let shots: Vec<_> = {
         let _hold = Hold::new(app);
@@ -66,8 +68,18 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
         let Ok(dib) = dib else { continue };
         let mut dpi = (96u32, 96u32);
         let _ = unsafe { GetDpiForMonitor(m.handle, MDT_EFFECTIVE_DPI, &mut dpi.0, &mut dpi.1) };
+        if engines.is_none() {
+            if let Some(lines) = read_ppocr(&dib, m.rect) {
+                out.extend(lines.into_iter().map(|(text, rect)| FoundLine { text, monitor: i, rect }));
+                continue;
+            }
+        }
+        if engines.is_none() {
+            engines = engines().ok();
+        }
+        let Some(engines) = &engines else { continue };
         // shortcut: a monitor past OcrEngine::MaxImageDimension (10000 px) is skipped, downscale it if such screens show up.
-        let Ok(lines) = read(&engines, dib, m.rect, dpi.0 as f32 / 96.0) else { continue };
+        let Ok(lines) = read(engines, dib, m.rect, dpi.0 as f32 / 96.0) else { continue };
         out.extend(lines.into_iter().map(|(text, rect)| FoundLine { text, monitor: i, rect }));
     }
     Ok(out)
@@ -77,6 +89,13 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
 /// over white. Joins this thread to COM's multithreaded apartment, as `scan` does: the caller runs it on a thread of its own.
 /// "no-ocr" without an OCR language, "failed" when the read fails.
 pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<String, String> {
+    // Enhanced OCR first when switched on and downloaded; any failure falls through to
+    // Windows' OCR below.
+    if ppocr::active() {
+        if let Some(lines) = ppocr::read_lines(rgba) {
+            return Ok(lines.into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n"));
+        }
+    }
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let engines = engines().map_err(|_| "no-ocr")?;
     // shortcut: past OcrEngine::MaxImageDimension (10000 px) the picture is scaled down, so very small text in it may be lost.
@@ -106,6 +125,22 @@ pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<Strin
         }
     }
     best.map(|lines| lines.join("\n")).ok_or_else(|| "failed".into())
+}
+
+/// A monitor copy read by the enhanced engine, its boxes moved onto the monitor.
+fn read_ppocr(dib: &shot::Dib, monitor: Rect) -> Option<Vec<(String, Rect)>> {
+    let (w, h) = (dib.w as u32, dib.h as u32);
+    let mut rgba = Vec::with_capacity(dib.pixels().len());
+    for p in dib.pixels().chunks_exact(4) {
+        rgba.extend_from_slice(&[p[2], p[1], p[0], 255]);
+    }
+    let img = image::RgbaImage::from_raw(w, h, rgba)?;
+    ppocr::read_lines(&img).map(|lines| {
+        lines
+            .into_iter()
+            .map(|(text, r)| (text, Rect { x: monitor.x + r.x, y: monitor.y + r.y, w: r.w, h: r.h }))
+            .collect()
+    })
 }
 
 /// One engine per script among the installed OCR languages. A single engine reads only its own

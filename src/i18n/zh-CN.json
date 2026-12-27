@@ -2562,5 +2562,17 @@
  "Das Sprachpaket wurde nicht installiert": "语言包未能安装",
  "Deinstallation abgebrochen": "卸载已取消",
  "Ein Sprachpaket wird bereits installiert oder entfernt": "已有语言包正在安装或卸载",
- "Das Sprachpaket wurde nicht entfernt": "语言包未能卸载"
+ "Das Sprachpaket wurde nicht entfernt": "语言包未能卸载",
+ "Erweiterte Texterkennung": "增强 OCR",
+ "Optionale Komponente (ca. 40 MB Download): ein mehrsprachiges Modell liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.": "可选组件（下载约 40 MB）：多语言模型一次识别混合文本，无需语言包或管理员权限。识别全程在本机完成。",
+ "Unterschied": "区别",
+ "Heruntergeladen ({mb} MB)": "已下载（{mb} MB）",
+ "Nicht heruntergeladen": "未下载",
+ "Die Komponente wurde nicht heruntergeladen": "组件未能下载",
+ "Die Komponente wurde nicht entfernt": "组件未能移除",
+ "Die Komponente ist noch geladen; nach einem Neustart von Crest lässt sie sich entfernen": "组件仍在加载中，重启 Crest 后可移除",
+ "Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung": "Windows OCR 与增强 OCR 的区别",
+ "Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.": "Windows OCR 为系统内置引擎，引擎本身无需下载，识别速度快，对印刷体文本准确率较高。其限制在于单次识别仅支持一种语言，混合语言文本中非当前语言的部分可能无法识别或识别错误；新增语言需下载安装系统语言包，并需要管理员权限。",
+ "Die erweiterte Texterkennung ist eine optionale Komponente von ca. 40 MB Download. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch, Japanisch und Koreanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR.": "增强 OCR 为可选组件，下载大小约 40 MB。采用多语言模型，可在一次识别中处理中文、英文、日文、韩文的混合文本，无需安装语言包或管理员权限，对复杂背景文本的识别稳定性更高。其代价是需要下载组件，且识别速度略慢于 Windows OCR。",
+ "Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.": "如仅识别单一语言文本，Windows OCR 已可满足需求。如经常识别混合语言内容，建议下载增强 OCR。组件可随时移除，移除后将自动恢复使用 Windows OCR。"
 }

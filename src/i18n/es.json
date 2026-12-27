@@ -2562,5 +2562,17 @@
  "Das Sprachpaket wurde nicht installiert": "El paquete de idioma no se instaló",
  "Deinstallation abgebrochen": "Desinstalación cancelada",
  "Ein Sprachpaket wird bereits installiert oder entfernt": "Ya se está instalando o eliminando un paquete de idioma",
- "Das Sprachpaket wurde nicht entfernt": "El paquete de idioma no se eliminó"
+ "Das Sprachpaket wurde nicht entfernt": "El paquete de idioma no se eliminó",
+ "Erweiterte Texterkennung": "Reconocimiento de texto mejorado",
+ "Optionale Komponente (ca. 40 MB Download): ein mehrsprachiges Modell liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.": "Componente opcional (unos 40 MB de descarga): un modelo multilingüe lee texto mixto en una sola pasada, sin paquetes de idioma ni derechos de administrador. El reconocimiento permanece en este PC.",
+ "Unterschied": "Diferencia",
+ "Heruntergeladen ({mb} MB)": "Descargado ({mb} MB)",
+ "Nicht heruntergeladen": "No descargado",
+ "Die Komponente wurde nicht heruntergeladen": "El componente no se descargó",
+ "Die Komponente wurde nicht entfernt": "El componente no se eliminó",
+ "Die Komponente ist noch geladen; nach einem Neustart von Crest lässt sie sich entfernen": "El componente sigue cargado; podrá eliminarse tras reiniciar Crest",
+ "Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung": "La diferencia entre Windows OCR y el reconocimiento de texto mejorado",
+ "Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.": "Windows OCR es el reconocimiento de texto integrado en Windows; el motor en sí no necesita descarga, es rápido y lee el texto impreso de forma fiable. Su limitación: una pasada reconoce un solo idioma, por lo que en textos mixtos las partes en otros idiomas pueden omitirse o leerse mal. Añadir un idioma requiere descargar e instalar un paquete de idioma del sistema, lo que necesita derechos de administrador.",
+ "Die erweiterte Texterkennung ist eine optionale Komponente von ca. 40 MB Download. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch, Japanisch und Koreanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR.": "El reconocimiento de texto mejorado es un componente opcional de unos 40 MB de descarga. Su modelo multilingüe reconoce texto mixto en chino, inglés, japonés y coreano en una sola pasada, sin paquetes de idioma ni derechos de administrador, y se mantiene más estable con texto sobre fondos complejos. El coste es la descarga y un reconocimiento algo más lento que Windows OCR.",
+ "Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.": "Para texto en un solo idioma, Windows OCR es suficiente. Si reconoce a menudo contenido en varios idiomas, se recomienda descargar el reconocimiento mejorado. El componente puede eliminarse en cualquier momento; entonces Windows OCR vuelve a encargarse."
 }

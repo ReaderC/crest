@@ -16,6 +16,7 @@ pub(crate) mod backdrop;
 pub(crate) mod eyedropper;
 pub(crate) mod find;
 pub(crate) mod glass_live;
+pub(crate) mod ppocr;
 mod math;
 mod record;
 mod shot;

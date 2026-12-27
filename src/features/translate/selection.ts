@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createStore } from "../../lib/store";
 import { lang, t, tBackend } from "../../i18n";
 import { isNative } from "../../platform/native";
-import { secrets, windowShell } from "../../platform/services";
+import { capture, secrets, windowShell } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { providerInfo, streamChat } from "../ask/providers";
 import { offlineStatus, translateOffline } from "../now-playing/offlineEngine";
@@ -203,6 +203,16 @@ async function translate(id: number, source: string, stop: AbortController) {
 
 /** The shortcut's text: "" when nothing was selected. Started once in the notch window (main.tsx). */
 export function startTranslateSelection() {
+  // The enhanced OCR switch lives in the settings; Rust reads it from here, now and on change.
+  let lastEnhanced: boolean | null = null;
+  const syncEnhanced = () => {
+    const on = settings.get().translate.ocrEnhanced;
+    if (on === lastEnhanced) return;
+    lastEnhanced = on;
+    capture.ppocrSetEnabled(on);
+  };
+  syncEnhanced();
+  settings.subscribe(syncEnhanced);
   windowShell.onTranslateSelection((text, password, error) => {
     const source = text.trim();
     if (!source) {

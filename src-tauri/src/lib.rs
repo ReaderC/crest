@@ -1019,6 +1019,14 @@ pub fn run() {
             #[cfg(windows)]
             capture::find::ocr_remove,
             #[cfg(windows)]
+            capture::ppocr::ppocr_status,
+            #[cfg(windows)]
+            capture::ppocr::ppocr_download,
+            #[cfg(windows)]
+            capture::ppocr::ppocr_remove,
+            #[cfg(windows)]
+            capture::ppocr::ppocr_set_enabled,
+            #[cfg(windows)]
             capture::eyedropper::colour_pick,
             #[cfg(windows)]
             capture::backdrop::glass_backdrop,

@@ -2554,6 +2554,17 @@ export const capture = {
   /** Removes one Windows OCR language pack; asks for administrator rights. Rejects with "cancelled" or "failed". */
   ocrRemove: (lang: string): Promise<void> =>
     isNative ? invoke("ocr_remove", { lang }) : new Promise((done) => setTimeout(done, 800)),
+  /** The enhanced OCR component (PP-OCR, capture/ppocr.rs): downloaded or not, and its size. */
+  ppocrStatus: (): Promise<{ state: "absent" | "ready"; bytes: number }> =>
+    isNative ? invoke("ppocr_status") : Promise.resolve({ state: "absent", bytes: 0 }),
+  /** Downloads the enhanced OCR component (~28 MB, hash-checked in Rust). Rejects with "busy", "unavailable" or "checksum". */
+  ppocrDownload: (): Promise<void> => (isNative ? invoke("ppocr_download") : new Promise((done) => setTimeout(done, 800))),
+  /** Removes the component; "in-use" while its library is still loaded (until Crest restarts). */
+  ppocrRemove: (): Promise<void> => (isNative ? invoke("ppocr_remove") : Promise.resolve()),
+  /** Tells Rust whether the enhanced engine reads instead of Windows' OCR. */
+  ppocrSetEnabled: (enabled: boolean): void => {
+    if (isNative) void invoke("ppocr_set_enabled", { enabled }).catch(() => {});
+  },
   /** Recording state from Rust: start, pause, resume, end. */
   onState: (handler: (s: CaptureRecState) => void): (() => void) => {
     if (!isNative) return () => {};

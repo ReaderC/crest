@@ -1,0 +1,519 @@
+//! Enhanced OCR: PP-OCRv5 mobile (PaddlePaddle, Apache-2.0) as an optional component the user
+//! downloads once (~28 MB: two models, the dictionary, and Microsoft's ONNX Runtime library,
+//! MIT). One multilingual model reads mixed-script text in one pass, where Windows' OCR picks
+//! one language and garbles the rest. The component lives in the app data folder, every file
+//! checked against a pinned SHA-256, and can be removed again in the settings. Nothing here
+//! runs until the user downloads it and switches it on; screenshots stay in memory and are
+//! never written to disk or sent anywhere — the component download is the only network
+//! request this module makes. Any failure (missing files, the runtime refusing to load, a
+//! model error) falls back to Windows' OCR in find.rs.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use tauri::AppHandle;
+
+use super::math::Rect;
+
+/// The pinned component files: name on disk, where it comes from, its SHA-256. The runtime
+/// library is Microsoft's official NuGet package, but only the one DLL inside it is fetched
+/// (HTTP range requests into the zip, ~6.4 MB instead of the whole 160 MB package); its
+/// version matches the `ort` crate's API level (1.31).
+const DET_URL: &str = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx";
+const DET_SHA: &str = "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d";
+const REC_URL: &str = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx";
+const REC_SHA: &str = "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092";
+const DICT_URL: &str = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml";
+const DICT_SHA: &str = "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e";
+const NUPKG_URL: &str =
+    "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.31.0/microsoft.ml.onnxruntime.1.31.0.nupkg";
+const DLL_ENTRY: &str = "runtimes/win-x64/native/onnxruntime.dll";
+const DLL_SHA: &str = "0c42dc4e278f0968fdf9ebf1b1e54a74c657a9942e70803e453c91993451cf4c";
+const FILES: [&str; 4] = ["det.onnx", "rec.onnx", "dict.yml", "onnxruntime.dll"];
+/// No single download may grow past this: the largest file is the runtime at ~17 MB.
+const FILE_MAX: usize = 64 * 1024 * 1024;
+
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+static DOWNLOADING: AtomicBool = AtomicBool::new(false);
+
+fn dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = crate::portable::app_data_dir(app).map_err(|_| "app-data".to_string())?.join("ppocr");
+    *DIR.lock().unwrap() = Some(dir.clone());
+    Ok(dir)
+}
+
+fn known_dir() -> Option<PathBuf> {
+    DIR.lock().unwrap().clone()
+}
+
+fn ready_in(dir: &Path) -> bool {
+    FILES.iter().all(|name| dir.join(name).is_file())
+}
+
+/// Whether the enhanced engine should read instead of Windows' OCR: switched on in the
+/// settings (synced here by `ppocr_set_enabled`) and the component downloaded.
+pub(crate) fn active() -> bool {
+    ENABLED.load(Ordering::SeqCst) && known_dir().is_some_and(|d| ready_in(&d))
+}
+
+#[derive(Serialize)]
+pub struct PpocrStatus {
+    state: &'static str,
+    bytes: u64,
+}
+
+#[tauri::command]
+pub fn ppocr_status(app: AppHandle) -> PpocrStatus {
+    let Ok(dir) = dir(&app) else { return PpocrStatus { state: "absent", bytes: 0 } };
+    let bytes = FILES.iter().filter_map(|name| std::fs::metadata(dir.join(name)).ok()).map(|m| m.len()).sum();
+    PpocrStatus { state: if ready_in(&dir) { "ready" } else { "absent" }, bytes }
+}
+
+#[tauri::command]
+pub fn ppocr_set_enabled(app: AppHandle, enabled: bool) {
+    let _ = dir(&app);
+    ENABLED.store(enabled, Ordering::SeqCst);
+}
+
+#[tauri::command]
+pub async fn ppocr_download(app: AppHandle) -> Result<(), String> {
+    if DOWNLOADING.swap(true, Ordering::SeqCst) {
+        return Err("busy".into());
+    }
+    let result = download_all(&app).await;
+    DOWNLOADING.store(false, Ordering::SeqCst);
+    result
+}
+
+#[tauri::command]
+pub fn ppocr_remove(app: AppHandle) -> Result<(), String> {
+    let dir = dir(&app)?;
+    // Drop the sessions first; the runtime library itself stays mapped once loaded, so its
+    // file may refuse deletion until Crest restarts — say so instead of faking success.
+    *SESSIONS.lock().unwrap() = None;
+    let mut failed = false;
+    for name in FILES {
+        let file = dir.join(name);
+        if file.is_file() && std::fs::remove_file(&file).is_err() {
+            failed = true;
+        }
+    }
+    if failed {
+        Err("in-use".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(600))
+        .user_agent("Crest")
+        .build()
+        .map_err(|_| "unavailable".to_string())
+}
+
+async fn fetch(client: &reqwest::Client, url: &str, range: Option<(u64, u64)>) -> Result<Vec<u8>, String> {
+    let mut request = client.get(url);
+    if let Some((from, to)) = range {
+        request = request.header(reqwest::header::RANGE, format!("bytes={from}-{to}"));
+    }
+    let mut response = request.send().await.map_err(|_| "unavailable")?;
+    if !response.status().is_success() {
+        return Err("unavailable".into());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "unavailable")? {
+        body.extend_from_slice(&chunk);
+        if body.len() > FILE_MAX {
+            return Err("checksum".into());
+        }
+    }
+    Ok(body)
+}
+
+fn sha256_matches(body: &[u8], sha256: &str) -> bool {
+    format!("{:x}", Sha256::digest(body)) == sha256
+}
+
+/// One component file into place: checked, written beside its name, renamed, so a broken
+/// download never looks like a ready component.
+fn place(dir: &Path, name: &str, body: &[u8], sha256: &str) -> Result<(), String> {
+    if !sha256_matches(body, sha256) {
+        return Err("checksum".into());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let part = dir.join(format!("{name}.part"));
+    std::fs::write(&part, body).map_err(|e| e.to_string())?;
+    std::fs::rename(&part, dir.join(name)).map_err(|e| e.to_string())
+}
+
+async fn download_all(app: &AppHandle) -> Result<(), String> {
+    let dir = dir(app)?;
+    let client = client()?;
+    for (name, url, sha) in [("det.onnx", DET_URL, DET_SHA), ("rec.onnx", REC_URL, REC_SHA), ("dict.yml", DICT_URL, DICT_SHA)] {
+        if !dir.join(name).is_file() {
+            place(&dir, name, &fetch(&client, url, None).await?, sha)?;
+        }
+    }
+    if !dir.join("onnxruntime.dll").is_file() {
+        let dll = fetch_dll(&client).await?;
+        place(&dir, "onnxruntime.dll", &dll, DLL_SHA)?;
+    }
+    Ok(())
+}
+
+/// The runtime DLL out of Microsoft's NuGet package without downloading the package: a zip's
+/// directory sits at its end, so range requests fetch the directory, then only the DLL's
+/// compressed bytes. The result is still SHA-256 checked by the caller.
+async fn fetch_dll(client: &reqwest::Client) -> Result<Vec<u8>, String> {
+    // The package size first, from a one-byte range's Content-Range.
+    let head = client
+        .get(NUPKG_URL)
+        .header(reqwest::header::RANGE, "bytes=0-0")
+        .send()
+        .await
+        .map_err(|_| "unavailable")?;
+    let total: u64 = head
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit('/').next())
+        .and_then(|v| v.parse().ok())
+        .ok_or("unavailable")?;
+    // The end-of-central-directory record is in the last 64 KiB or so.
+    let tail_from = total.saturating_sub(65_557);
+    let tail = fetch(client, NUPKG_URL, Some((tail_from, total - 1))).await?;
+    let eocd = tail.windows(4).rposition(|w| w == b"PK\x05\x06").ok_or("checksum")?;
+    let read32 = |at: usize| u32::from_le_bytes(tail[at..at + 4].try_into().unwrap()) as u64;
+    let (cd_size, cd_from) = (read32(eocd + 12), read32(eocd + 16));
+    let cd = fetch(client, NUPKG_URL, Some((cd_from, cd_from + cd_size - 1))).await?;
+    // Walk the central directory to the DLL's entry.
+    let (mut at, mut entry) = (0usize, None);
+    while at + 46 <= cd.len() && &cd[at..at + 4] == b"PK\x01\x02" {
+        let u16at = |o: usize| u16::from_le_bytes(cd[at + o..at + o + 2].try_into().unwrap()) as usize;
+        let u32at = |o: usize| u32::from_le_bytes(cd[at + o..at + o + 4].try_into().unwrap()) as u64;
+        let (name_len, extra_len, comment_len) = (u16at(28), u16at(30), u16at(32));
+        let name = &cd[at + 46..at + 46 + name_len];
+        if name == DLL_ENTRY.as_bytes() {
+            entry = Some((u16at(10), u32at(20), u32at(42))); // method, compressed size, local header offset
+            break;
+        }
+        at += 46 + name_len + extra_len + comment_len;
+    }
+    let (method, compressed, local) = entry.ok_or("checksum")?;
+    let header = fetch(client, NUPKG_URL, Some((local, local + 29))).await?;
+    if header.len() < 30 || &header[..4] != b"PK\x03\x04" {
+        return Err("checksum".into());
+    }
+    let name_len = u16::from_le_bytes(header[26..28].try_into().unwrap()) as u64;
+    let extra_len = u16::from_le_bytes(header[28..30].try_into().unwrap()) as u64;
+    let data_from = local + 30 + name_len + extra_len;
+    let data = fetch(client, NUPKG_URL, Some((data_from, data_from + compressed - 1))).await?;
+    match method {
+        0 => Ok(data),
+        8 => {
+            let mut out = Vec::new();
+            flate2::read::DeflateDecoder::new(&data[..]).read_to_end(&mut out).map_err(|_| "checksum")?;
+            Ok(out)
+        }
+        _ => Err("checksum".into()),
+    }
+}
+
+// ---------- inference ----------
+
+struct Sessions {
+    det: ort::session::Session,
+    rec: ort::session::Session,
+    dict: Vec<String>,
+}
+
+static SESSIONS: Mutex<Option<Sessions>> = Mutex::new(None);
+static INIT: OnceLock<Result<(), String>> = OnceLock::new();
+
+fn sessions(dir: &Path) -> Result<(), String> {
+    let mut slot = SESSIONS.lock().unwrap();
+    if slot.is_some() {
+        return Ok(());
+    }
+    // The runtime loads once per process, from the downloaded library; telemetry stays off.
+    std::env::set_var("ORT_DISABLE_TELEMETRY", "1");
+    INIT.get_or_init(|| {
+        ort::init_from(dir.join("onnxruntime.dll")).map(|init| init.commit()).map(|_| ()).map_err(|e| e.to_string())
+    })
+    .clone()?;
+    let build = |name: &str| {
+        ort::session::Session::builder()
+            .and_then(|b| b.with_intra_threads(4))
+            .and_then(|b| b.commit_from_file(dir.join(name)))
+            .map_err(|e| e.to_string())
+    };
+    let yml = std::fs::read_to_string(dir.join("dict.yml")).map_err(|e| e.to_string())?;
+    *slot = Some(Sessions { det: build("det.onnx")?, rec: build("rec.onnx")?, dict: parse_dict(&yml) });
+    Ok(())
+}
+
+/// The recognizer's character dictionary out of its inference.yml (`character_dict:` list).
+fn parse_dict(yml: &str) -> Vec<String> {
+    let mut dict = Vec::new();
+    let mut inside = false;
+    for line in yml.lines() {
+        if line.trim_start().starts_with("character_dict:") {
+            inside = true;
+            continue;
+        }
+        if inside {
+            let Some(item) = line.trim_start().strip_prefix("- ") else { break };
+            let item = item.trim();
+            // YAML single-quoted strings double their quotes; plain ones stand as written.
+            let value = if item.len() >= 2 && item.starts_with('\'') && item.ends_with('\'') {
+                item[1..item.len() - 1].replace("''", "'")
+            } else {
+                item.to_string()
+            };
+            dict.push(value);
+        }
+    }
+    dict
+}
+
+/// One detected text box in picture pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Box2 {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+/// Reading order: top to bottom, left to right within a line (boxes whose vertical centres
+/// are closer than half the shorter height count as one line).
+fn sort_boxes(boxes: &mut [Box2]) {
+    boxes.sort_by(|a, b| {
+        let (ca, cb) = (a.y * 2 + a.h, b.y * 2 + b.h);
+        if (ca - cb).abs() < a.h.min(b.h) {
+            a.x.cmp(&b.x)
+        } else {
+            ca.cmp(&cb)
+        }
+    });
+}
+
+/// DBNet's unclip: grow a box by area × ratio / perimeter on every side, so the recognizer
+/// sees the whole glyphs the probability map shrank.
+fn unclip(b: Box2, ratio: f32, max_w: i32, max_h: i32) -> Box2 {
+    let grow = ((b.w * b.h) as f32 * ratio / (2 * (b.w + b.h)) as f32).round() as i32;
+    let x = (b.x - grow).max(0);
+    let y = (b.y - grow).max(0);
+    Box2 { x, y, w: (b.w + 2 * grow).min(max_w - x), h: (b.h + 2 * grow).min(max_h - y) }
+}
+
+/// Boxes from a probability map: pixels over the threshold, grouped by connection.
+fn boxes_from(prob: &[f32], w: usize, h: usize) -> Vec<Box2> {
+    let mut seen = vec![false; w * h];
+    let mut out = Vec::new();
+    for start in 0..w * h {
+        if seen[start] || prob[start] <= 0.3 {
+            continue;
+        }
+        let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0usize, 0usize);
+        let (mut stack, mut count, mut sum) = (vec![start], 0usize, 0f32);
+        seen[start] = true;
+        while let Some(at) = stack.pop() {
+            let (x, y) = (at % w, at / w);
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+            count += 1;
+            sum += prob[at];
+            for (nx, ny) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                if nx < w && ny < h {
+                    let next = ny * w + nx;
+                    if !seen[next] && prob[next] > 0.3 {
+                        seen[next] = true;
+                        stack.push(next);
+                    }
+                }
+            }
+        }
+        // Specks and faint blobs are not text lines.
+        if count >= 8 && sum / count as f32 > 0.5 && max_x > min_x && max_y > min_y {
+            out.push(Box2 {
+                x: min_x as i32,
+                y: min_y as i32,
+                w: (max_x - min_x + 1) as i32,
+                h: (max_y - min_y + 1) as i32,
+            });
+        }
+    }
+    out
+}
+
+/// CTC greedy decode: the likeliest character per step, repeats and blanks (index 0) dropped;
+/// the dictionary follows the blank, with a space after it.
+fn ctc_decode(logits: &[f32], steps: usize, classes: usize, dict: &[String]) -> String {
+    let mut out = String::new();
+    let mut last = 0usize;
+    for step in 0..steps {
+        let row = &logits[step * classes..(step + 1) * classes];
+        let best = row.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|(i, _)| i).unwrap_or(0);
+        if best != 0 && best != last {
+            if best - 1 < dict.len() {
+                out.push_str(&dict[best - 1]);
+            } else if best - 1 == dict.len() {
+                out.push(' ');
+            }
+        }
+        last = best;
+    }
+    out.trim().to_string()
+}
+
+/// Bilinear resize of an RGBA picture to `w`×`h`, as BGR floats normalized per channel —
+/// PP-OCR's models were trained on BGR.
+fn tensor(rgba: &image::RgbaImage, w: usize, h: usize, mean: [f32; 3], std: [f32; 3]) -> Vec<f32> {
+    let (sw, sh) = (rgba.width() as f32, rgba.height() as f32);
+    let mut out = vec![0f32; 3 * w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let sx = ((x as f32 + 0.5) * sw / w as f32 - 0.5).clamp(0.0, sw - 1.0);
+            let sy = ((y as f32 + 0.5) * sh / h as f32 - 0.5).clamp(0.0, sh - 1.0);
+            let (x0, y0) = (sx.floor() as u32, sy.floor() as u32);
+            let (x1, y1) = ((x0 + 1).min(rgba.width() - 1), (y0 + 1).min(rgba.height() - 1));
+            let (fx, fy) = (sx - x0 as f32, sy - y0 as f32);
+            for (channel, source) in [2usize, 1, 0].into_iter().enumerate() {
+                let sample = |px: u32, py: u32| {
+                    let p = rgba.get_pixel(px, py).0;
+                    crate::qr::over_white(p[source], p[3]) as f32 / 255.0
+                };
+                let top = sample(x0, y0) * (1.0 - fx) + sample(x1, y0) * fx;
+                let bottom = sample(x0, y1) * (1.0 - fx) + sample(x1, y1) * fx;
+                out[channel * w * h + y * w + x] = (top * (1.0 - fy) + bottom * fy - mean[channel]) / std[channel];
+            }
+        }
+    }
+    out
+}
+
+fn run(session: &mut ort::session::Session, shape: [usize; 4], data: Vec<f32>) -> Result<(Vec<i64>, Vec<f32>), String> {
+    let tensor = ort::value::Tensor::from_array((shape, data)).map_err(|e| e.to_string())?;
+    let outputs = session.run(ort::inputs![tensor]).map_err(|e| e.to_string())?;
+    let (shape, data) = outputs[0].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
+    Ok((shape.to_vec(), data.to_vec()))
+}
+
+/// The picture's text lines with their boxes, in reading order. None when the component is
+/// not ready or anything fails, so the caller falls back to Windows' OCR.
+pub(crate) fn read_lines(rgba: &image::RgbaImage) -> Option<Vec<(String, Rect)>> {
+    let dir = known_dir()?;
+    if !ready_in(&dir) || sessions(&dir).is_err() {
+        return None;
+    }
+    let mut slot = SESSIONS.lock().unwrap();
+    let sessions = slot.as_mut()?;
+    read_lines_with(sessions, rgba)
+}
+
+fn read_lines_with(sessions: &mut Sessions, rgba: &image::RgbaImage) -> Option<Vec<(String, Rect)>> {
+    let (width, height) = (rgba.width() as i32, rgba.height() as i32);
+    // Detection runs on a copy whose sides are multiples of 32, longest side at most 960.
+    let scale = (960.0 / width.max(height) as f32).min(1.0);
+    let side = |v: i32| (((v as f32 * scale) as i32 + 31) / 32 * 32).max(32) as usize;
+    let (dw, dh) = (side(width), side(height));
+    let input = tensor(rgba, dw, dh, [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
+    let (_, prob) = run(&mut sessions.det, [1, 3, dh, dw], input).ok()?;
+    if prob.len() < dw * dh {
+        return None;
+    }
+    let mut boxes: Vec<Box2> = boxes_from(&prob, dw, dh)
+        .into_iter()
+        .map(|b| {
+            let back = |v: i32, from: usize, to: i32| (v as f32 * to as f32 / from as f32).round() as i32;
+            unclip(
+                Box2 { x: back(b.x, dw, width), y: back(b.y, dh, height), w: back(b.w, dw, width).max(1), h: back(b.h, dh, height).max(1) },
+                1.5,
+                width,
+                height,
+            )
+        })
+        .filter(|b| b.w >= 4 && b.h >= 4)
+        .collect();
+    sort_boxes(&mut boxes);
+    let mut out = Vec::new();
+    for b in boxes {
+        let crop = image::imageops::crop_imm(rgba, b.x as u32, b.y as u32, b.w as u32, b.h as u32).to_image();
+        // Recognition: height 48, width by aspect, at most 320 (the model's training shape).
+        let rw = ((48.0 * b.w as f32 / b.h as f32).ceil() as usize).clamp(16, 320);
+        let input = tensor(&crop, rw, 48, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5]);
+        let Ok((shape, logits)) = run(&mut sessions.rec, [1, 3, 48, rw], input) else { continue };
+        if shape.len() != 3 {
+            continue;
+        }
+        let text = ctc_decode(&logits, shape[1] as usize, shape[2] as usize, &sessions.dict);
+        if !text.is_empty() {
+            out.push((text, Rect { x: b.x, y: b.y, w: b.w, h: b.h }));
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{boxes_from, ctc_decode, parse_dict, sort_boxes, unclip, Box2};
+
+    #[test]
+    fn ctc_drops_blanks_and_repeats() {
+        let dict = vec!["a".to_string(), "b".to_string()];
+        // Steps pick a, a, blank, b, space (index 3 = after the dictionary).
+        let mut logits = vec![0f32; 5 * 4];
+        for (step, pick) in [1usize, 1, 0, 2, 3].into_iter().enumerate() {
+            logits[step * 4 + pick] = 1.0;
+        }
+        assert_eq!(ctc_decode(&logits, 5, 4, &dict), "ab");
+    }
+
+    #[test]
+    fn boxes_read_top_to_bottom_then_left_to_right() {
+        let mut boxes = [
+            Box2 { x: 100, y: 50, w: 40, h: 10 },
+            Box2 { x: 10, y: 52, w: 40, h: 10 },
+            Box2 { x: 10, y: 10, w: 40, h: 10 },
+        ];
+        sort_boxes(&mut boxes);
+        assert_eq!(boxes.map(|b| (b.x, b.y)), [(10, 10), (10, 52), (100, 50)]);
+    }
+
+    #[test]
+    fn unclip_grows_and_clamps() {
+        let grown = unclip(Box2 { x: 0, y: 0, w: 100, h: 20 }, 1.5, 1000, 1000);
+        assert_eq!((grown.x, grown.y), (0, 0));
+        assert!(grown.w > 100 && grown.h > 20);
+    }
+
+    #[test]
+    fn probability_blobs_become_boxes() {
+        let (w, h) = (40usize, 20usize);
+        let mut prob = vec![0f32; w * h];
+        for y in 5..10 {
+            for x in 5..25 {
+                prob[y * w + x] = 0.9;
+            }
+        }
+        assert_eq!(boxes_from(&prob, w, h), [Box2 { x: 5, y: 5, w: 20, h: 5 }]);
+    }
+
+    #[test]
+    fn dictionary_parses_quoted_and_plain() {
+        let yml = "PostProcess:\n  character_dict:\n  - 'a'\n  - ''''\n  - \u{4e2d}\n  other: 1\n";
+        assert_eq!(parse_dict(yml), ["a", "'", "\u{4e2d}"]);
+    }
+}

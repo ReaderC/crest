@@ -2562,5 +2562,17 @@
  "Das Sprachpaket wurde nicht installiert": "The language pack was not installed",
  "Deinstallation abgebrochen": "Uninstall cancelled",
  "Ein Sprachpaket wird bereits installiert oder entfernt": "A language pack is already being installed or removed",
- "Das Sprachpaket wurde nicht entfernt": "The language pack was not removed"
+ "Das Sprachpaket wurde nicht entfernt": "The language pack was not removed",
+ "Erweiterte Texterkennung": "Enhanced text recognition",
+ "Optionale Komponente (ca. 40 MB Download): ein mehrsprachiges Modell liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.": "Optional component (about 40 MB to download): a multilingual model reads mixed text in one pass, with no language packs or administrator rights. Recognition stays on this PC.",
+ "Unterschied": "Difference",
+ "Heruntergeladen ({mb} MB)": "Downloaded ({mb} MB)",
+ "Nicht heruntergeladen": "Not downloaded",
+ "Die Komponente wurde nicht heruntergeladen": "The component was not downloaded",
+ "Die Komponente wurde nicht entfernt": "The component was not removed",
+ "Die Komponente ist noch geladen; nach einem Neustart von Crest lässt sie sich entfernen": "The component is still loaded; it can be removed after restarting Crest",
+ "Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung": "The difference between Windows OCR and enhanced text recognition",
+ "Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.": "Windows OCR is the text recognition built into Windows; the engine itself needs no download, it is fast and reads printed text reliably. Its limitation: one pass recognises only one language, so in mixed text the parts in other languages may be missed or read incorrectly. Adding a language requires downloading and installing a system language pack, which needs administrator rights.",
+ "Die erweiterte Texterkennung ist eine optionale Komponente von ca. 40 MB Download. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch, Japanisch und Koreanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR.": "Enhanced text recognition is an optional component of about 40 MB to download. Its multilingual model recognises mixed Chinese, English, Japanese and Korean text in one pass, without language packs or administrator rights, and stays more stable on text over busy backgrounds. The cost is the download and recognition that is somewhat slower than Windows OCR.",
+ "Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.": "For text in a single language, Windows OCR is sufficient. If you often recognise mixed-language content, downloading the enhanced text recognition is recommended. The component can be removed at any time; Windows OCR then takes over again."
 }
