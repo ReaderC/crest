@@ -44,8 +44,9 @@ type Plan =
   | { kind: "download"; pairs: [string, string][]; missing: number };
 
 /**
- * What translates the text. The models on this PC first; the provider set in Ask only when the user turned it on here and it
- * can answer, since the text then leaves the PC. Otherwise a missing model is offered for download, never fetched by itself.
+ * What translates the text, in the upstream order: DeepL first when the user turned it on with a key, then the
+ * models on this PC, then the provider set in Ask when the user turned it on here and it can answer (the text
+ * then leaves the PC). Otherwise a missing model is offered for download, never fetched by itself.
  */
 export function plan(text: string, from: string | null, to: string, status: Status, provider: boolean, deepl = false): Plan {
   if (!text.trim()) return { kind: "empty" };
@@ -88,7 +89,8 @@ export function providerPrompt(from: string | null, to: string): string {
 export function cardText(text: string, max: number): { text: string; truncated: boolean } {
   const flat = text.replace(/\s+/g, " ").trim();
   if (flat.length <= max) return { text: flat, truncated: false };
-  const cut = flat.slice(0, max);
+  // Cut by code point, so a surrogate pair (an emoji, a rare character) is never halved.
+  const cut = [...flat].slice(0, max).join("");
   const space = cut.lastIndexOf(" ");
   return { text: `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`, truncated: true };
 }

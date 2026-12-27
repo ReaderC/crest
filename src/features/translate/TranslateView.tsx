@@ -13,7 +13,7 @@ import { providerInfo, streamChat } from "../ask/providers";
 import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
 import { notchOpen } from "../../notch/useNotchState";
-import { LANGS, MAX_CHARS, joinLines, linesOf, panelCardAction, panelCardOnHide, plan, providerPrompt, sourceOf, targetOf } from "./logic";
+import { LANGS, MAX_CHARS, joinLines, linesOf, panelCardAction, panelCardOnHide, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
 import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, onTranslateRunSuperseded, pendingSelection, selectionCard, showTranslateCard } from "./selection";
 
 /*
@@ -28,8 +28,16 @@ interface Draft {
   /** "" follows Settings > Tools > Translate. */
   to: string;
 }
-/** The text and the languages, saved as they change (localStorage, nothing leaves the PC). */
-const draft = createStore<Draft>({ text: "", from: "auto", to: "" }, { persist: "translate" });
+/** The languages are saved as they change; the text is not — a selection expanded from its card
+ * must not land in localStorage and outlive the card. It lives in memory only. */
+const draft = createStore<Draft>(
+  { text: "", from: "auto", to: "" },
+  {
+    persist: "translate",
+    persistWrite: (d) => ({ ...d, text: "" }),
+    persistRead: (saved, current) => ({ ...saved, text: current.text }),
+  },
+);
 draft.set((d) => ({
   text: typeof d?.text === "string" ? d.text : "",
   from: d?.from === "auto" || LANGS.includes(d?.from) ? d.from : "auto",
@@ -184,14 +192,14 @@ export function TranslateView() {
       }
     };
     try {
-      if (p.kind === "local") {
-        const { lines, at } = linesOf(text);
-        const out = await translateOffline(p.pairs, lines);
-        if (!stale()) finish(joinLines(text, at, out));
-      } else if (p.kind === "deepl") {
-        const out = await invoke<string>("translate_deepl", { text, from: p.from, to });
-        if (!stale()) finish(out);
-      } else {
+      // The same 60-second deadline the selection's card has (selection.ts), through the same
+      // runner, so the two paths cannot drift apart on it again.
+      const work = async (signal: AbortSignal): Promise<string> => {
+        if (p.kind === "local") {
+          const { lines, at } = linesOf(text);
+          return joinLines(text, at, await translateOffline(p.pairs, lines));
+        }
+        if (p.kind === "deepl") return invoke<string>("translate_deepl", { text, from: p.from, to });
         let reply = "";
         result.set({ key, text: "", via: "provider" });
         const config = { ...ask.configs[ask.provider], ...(s.translate.model ? { model: s.translate.model } : {}), effort: "off" as const };
@@ -199,9 +207,14 @@ export function TranslateView() {
           if (stale()) return;
           reply += d;
           result.set({ key, text: reply, via: "provider" });
-        }, stop.signal, providerPrompt(p.from, to));
-        if (!stale()) finish(reply);
-      }
+        }, signal, providerPrompt(p.from, to));
+        return reply;
+      };
+      const run = await runSelection(work, stop, 60_000);
+      if (run.kind === "cancelled" || stale()) return;
+      if (run.kind === "timeout") throw new Error(t("Zeitüberschreitung: keine Antwort nach 60 Sekunden"));
+      if (run.kind === "error") throw run.error;
+      finish(run.text);
     } catch (e) {
       if (stale()) return;
       const msg = e instanceof Error ? e.message : String(e);
@@ -379,7 +392,7 @@ export function TranslateView() {
       </div>
 
       <div className="flex min-h-0 flex-1 gap-2">
-        <div className="relative min-w-0 flex-1">
+        <div className="min-w-0 flex-1">
           <textarea
             ref={area}
             dir="auto"
@@ -396,7 +409,7 @@ export function TranslateView() {
             className={field}
           />
         </div>
-        <div className="relative min-w-0 flex-1">
+        <div className="min-w-0 flex-1">
           <textarea readOnly dir="auto" value={shown} aria-label={t("Übersetzung")} placeholder={t("Übersetzung")} className={`${field} text-label-2`} />
         </div>
       </div>

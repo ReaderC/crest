@@ -8,7 +8,6 @@ import { startThemes } from "../../themes/store";
 import { startCrashLog } from "../../window/store";
 import { nav, settingsQuery } from "../../../notch/nav";
 import { settingsWindow } from "../../../platform/native";
-import { windowShell } from "../../../platform/services";
 import { tauriTransport } from "../../../lib/tauriTransport";
 import { followNotch } from "./reopen";
 import { SettingsWindow } from "./SettingsWindow";
@@ -64,11 +63,7 @@ let root: Root | null = null;
 let ready = false;
 let shown = true;
 
-// Temporary diagnostics for the blank settings window (#284), to crash.log via Rust.
-const diag = (text: string) => windowShell.crashLog(`[white-window] page: ${text}`);
-
 function mount() {
-  diag(`mount called ready=${ready} shown=${shown} hasRoot=${root !== null}`);
   if (!ready || !shown || root) return;
   root = createRoot(document.getElementById("root")!);
   root.render(
@@ -81,14 +76,12 @@ function mount() {
 // What only the notch knows (update, shortcuts, readings), over the bridge, and the closes and reopens of this window.
 followNotch(tauriTransport, {
   close() {
-    diag("close event: unmounting");
     shown = false;
     // Every effect's cleanup runs: the shortcuts a recording paused come back, the vault locks, a theme preview ends.
     root?.unmount();
     root = null;
   },
   reopen() {
-    diag("reopen event: mounting again");
     shown = true;
     mount();
   },
@@ -102,6 +95,5 @@ const asked = Promise.all([
 ]).catch(() => {});
 void Promise.all([startLanguage(settings), Promise.race([asked, new Promise((r) => setTimeout(r, 100))])]).then(() => {
   ready = true;
-  diag("page ready");
   mount();
 });

@@ -192,6 +192,14 @@ const SETTINGS_DENIED: &[&str] = &[
     "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set", "quick_night_light",
 ];
 
+/// Deliberate exceptions to the settings deny-list above: the Translate settings page itself
+/// installs OCR language packs (UAC) and downloads/removes the enhanced OCR component, so
+/// these stay reachable from the settings window. Anything new that acts on the system
+/// belongs in SETTINGS_DENIED, not here by default — the test below pins this list.
+const SETTINGS_SYSTEM_EXCEPTIONS: &[&str] = &[
+    "ocr_languages", "ocr_install", "ocr_remove", "ppocr_status", "ppocr_download", "ppocr_remove", "ppocr_set_enabled",
+];
+
 /// What the bar may call: its own hit zones, window list and window in front, listing and starting apps, pinning a listed window,
 /// a new instance or File Explorer from one (taskbar/ownpins.rs), opening the notch and the settings, the Crest menu, its own
 /// glass with the power state that stops it in Energy saver (`status_seed`, read-only), its
@@ -1070,6 +1078,12 @@ pub fn run() {
         })
         // Tauri quits only once its last window is gone: a notch closed beside the bar or the settings left Crest running without it.
         .on_window_event(|window, event| {
+            // A window restored from minimized (or shown again) may carry a capture flag the
+            // pass skipped while it was away; one pass puts it right.
+            #[cfg(windows)]
+            if let tauri::WindowEvent::Focused(true) = event {
+                capture::refresh_exclusion(window.app_handle());
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 match close_action(window.label()) {
                     CloseAction::Quit => {
@@ -1617,6 +1631,8 @@ mod tests {
         assert!(!ok("plugin", "secret_set") && !ok("", "mirror_picture"));
         assert!(ok("settings", "secret_set") && ok("settings", "settings_window_section") && ok("settings", "notch_open"));
         assert!(!ok("settings", "display_apply") && !ok("settings", "keyboard_focus") && !ok("settings", "hotkeys_apply"));
+        // The Translate settings page's own system actions, and nothing beyond them by accident.
+        assert!(super::SETTINGS_SYSTEM_EXCEPTIONS.iter().all(|c| ok("settings", c) && !ok("taskbar", c)));
         // Focus mode makes the notch ignore the mouse: only the notch may turn that on.
         assert!(!ok("settings", "set_passthrough"));
         assert!(ok("taskbar", "taskbar_hit_rects") && ok("taskbar", "launcher_open") && ok("taskbar", "app_quit") && ok("taskbar-2", "notch_open"));

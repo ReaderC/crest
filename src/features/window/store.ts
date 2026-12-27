@@ -58,7 +58,7 @@ export function activeToolHotkeys(s: Settings = settings.get()): [string, string
   return s.tools.filter((x) => x.enabled && keys[x.id]).map((x) => [x.id, keys[x.id]]);
 }
 
-/** Registers the saved shortcuts in Rust; a duplicate is not sent, so it can't take the other one's place. */
+/** Registers the saved shortcuts in Rust (translate selection/OCR among them); a duplicate is not sent, so it can't take the other one's place. */
 function applyHotkeys() {
   const h = usableHotkeys(), launcher = takenByLauncher(), tools = activeToolHotkeys();
   const s = settings.get();
@@ -85,7 +85,9 @@ function applyHotkeys() {
     translateSelection: translateSel ? send("translateSelection") : "",
     translateOcr: translateSel ? send("translateOcr") : "",
     translateUia: translateSel && s.translate.uia,
-    translateDoubleCopy: translateSel && s.translate.doubleCopy,
+    // Recording a shortcut pauses the double-copy hook too: Ctrl+C presses while recording
+    // are the user typing a combination, not asking for a translation.
+    translateDoubleCopy: translateSel && !paused && s.translate.doubleCopy,
     tools: paused ? [] : tools.filter(([id]) => !toolClash[id]).map(([id, keys]) => ({ id, keys })),
     openLabel: label(h.open),
   };
@@ -99,7 +101,10 @@ function applyHotkeys() {
       hotkeyStatus.set({ open: status("open"), hide: status("hide"), resize: status("resize"), find: status("find"), mic: status("mic"), search: status("search"), todoDone: status("todoDone"), translateSelection: status("translateSelection"), translateOcr: status("translateOcr") });
       toolHotkeyStatus.set(Object.fromEntries(tools.map(([id]) => [id, toolClash[id] ? "duplicate" : (r.tools?.[id] ?? "unset")])));
     })
-    .catch(() => {});
+    .catch(() => {
+      // A failed registration is not remembered as applied: the next settings change retries.
+      if (lastHotkeys === key) lastHotkeys = "";
+    });
 }
 
 /** Uncaught errors in the page go to crash.log (shell.rs); a few per session, so a loop can't flood it. */

@@ -1,7 +1,7 @@
-//! Find on screen: every monitor copied in memory and read with Windows' own OCR
-//! (Windows.Media.Ocr, every installed script tried, the longest read kept). Nothing is written
-//! to disk; each copy is dropped once read, and the text only goes to the Find page.
-//! Crest's windows are kept out of the copies, as for screenshots.
+//! Find on screen and region OCR: monitors or a picked region copied in memory and read by
+//! the enhanced PP-OCR component when it is on, else Windows' own OCR (Windows.Media.Ocr,
+//! every installed script tried, the longest read kept). Nothing is written to disk; each
+//! copy is dropped once read. Crest's windows are kept out of the copies, as for screenshots.
 
 use std::sync::Once;
 use std::time::{Duration, Instant};
@@ -36,12 +36,21 @@ pub struct FoundLine {
     rect: Rect,
 }
 
+/// One scan at a time: a second while one runs (or one timed out and is still reading)
+/// would queue behind the same engines and pile up threads holding screen copies.
+static SCANNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[tauri::command]
 pub async fn find_scan(app: AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
+    if SCANNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("timeout".into());
+    }
     let (tx, rx) = tokio::sync::oneshot::channel();
     // Its own thread: on a timeout it finishes on its own and drops what it read.
     std::thread::spawn(move || {
-        let _ = tx.send(scan(&app));
+        let result = scan(&app);
+        SCANNING.store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = tx.send(result);
     });
     match tokio::time::timeout(TIMEOUT, rx).await {
         Ok(Ok(lines)) => lines,
@@ -89,10 +98,21 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
 /// over white. Joins this thread to COM's multithreaded apartment, as `scan` does: the caller runs it on a thread of its own.
 /// "no-ocr" without an OCR language, "failed" when the read fails.
 pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<String, String> {
-    // Enhanced OCR first when switched on and downloaded; any failure falls through to
-    // Windows' OCR below.
+    // On its own thread with a deadline: a hung engine must not hold the shortcut (and the
+    // capture hold behind it) forever. The thread is left to finish and drop its copy.
+    let owned = rgba.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(read_picture_now(&owned));
+    });
+    rx.recv_timeout(TIMEOUT).unwrap_or_else(|_| Err("failed".into()))
+}
+
+fn read_picture_now(rgba: &image::RgbaImage) -> std::result::Result<String, String> {
+    // Enhanced OCR first when switched on and downloaded; any failure — including finding
+    // no text at all — falls through to Windows' OCR below.
     if ppocr::active() {
-        if let Some(lines) = ppocr::read_lines(rgba) {
+        if let Some(lines) = ppocr::read_lines(rgba).filter(|lines| !lines.is_empty()) {
             return Ok(lines.into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n"));
         }
     }
@@ -135,7 +155,7 @@ fn read_ppocr(dib: &shot::Dib, monitor: Rect) -> Option<Vec<(String, Rect)>> {
         rgba.extend_from_slice(&[p[2], p[1], p[0], 255]);
     }
     let img = image::RgbaImage::from_raw(w, h, rgba)?;
-    ppocr::read_lines(&img).map(|lines| {
+    ppocr::read_lines(&img).filter(|lines| !lines.is_empty()).map(|lines| {
         lines
             .into_iter()
             .map(|(text, r)| (text, Rect { x: monitor.x + r.x, y: monitor.y + r.y, w: r.w, h: r.h }))
@@ -153,8 +173,8 @@ fn read_ppocr(dib: &shot::Dib, monitor: Rect) -> Option<Vec<(String, Rect)>> {
 /// each their own script here: their characters overlap but no one engine reads all three.
 /// Known limit: the longest read wins the whole picture, so in mixed-script text the winning
 /// engine garbles the other script (kanji plus Latin: "HIRO" came back "HIR()"). Picking each
-/// script's text separately reads cleanly. Doing better means merging engines line by line or
-/// a multilingual model such as PP-OCR; neither is in scope here.
+/// script's text separately reads cleanly. The enhanced PP-OCR component is that multilingual
+/// model; this path is the Windows-only fallback when it is off or finds nothing.
 fn engines() -> Result<Vec<OcrEngine>> {
     let langs: Vec<Language> = OcrEngine::AvailableRecognizerLanguages().map(|langs| langs.into_iter().collect()).unwrap_or_default();
     let tags: Vec<String> = langs.iter().map(|lang| lang.LanguageTag().map(|tag| tag.to_string()).unwrap_or_default()).collect();
@@ -369,12 +389,18 @@ fn clean_cjk(text: &str) -> String {
 const OCR_PACKS: [&str; 9] = ["en-US", "ja-JP", "ko-KR", "de-DE", "fr-FR", "es-ES", "ru-RU", "zh-CN", "zh-TW"];
 
 /// The OCR languages Windows can read now, as language tags ("en-US", "zh-Hans-CN", …).
+/// Off the main thread: COM is initialised on the thread that asks, never the main one,
+/// whose apartment the rest of the app assumes.
 #[tauri::command]
-pub fn ocr_languages() -> Vec<String> {
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    OcrEngine::AvailableRecognizerLanguages()
-        .map(|langs| langs.into_iter().filter_map(|l| l.LanguageTag().ok().map(|t| t.to_string())).collect())
-        .unwrap_or_default()
+pub async fn ocr_languages() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        OcrEngine::AvailableRecognizerLanguages()
+            .map(|langs| langs.into_iter().filter_map(|l| l.LanguageTag().ok().map(|t| t.to_string())).collect())
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 /// Installs one Windows OCR language pack (a system component, so this asks for administrator
@@ -412,14 +438,21 @@ async fn change_pack(lang: String, verb: &'static str) -> std::result::Result<()
     if PACK_BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return Err("busy".into());
     }
-    let _guard = PackGuard;
-    tauri::async_runtime::spawn_blocking(move || run_pack(&lang, verb)).await.map_err(|_| "failed".to_string())?
+    // The guard lives in the blocking work, not this future: cancelling the future must not
+    // free the slot while DISM is still running behind it.
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = PackGuard;
+        run_pack(&lang, verb)
+    })
+    .await
+    .map_err(|_| "failed".to_string())?
 }
 
 fn run_pack(lang: &str, verb: &str) -> std::result::Result<(), String> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
-    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+    use windows::Win32::System::Threading::{GetExitCodeProcess, TerminateProcess, WaitForSingleObject};
     use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
@@ -430,12 +463,27 @@ fn run_pack(lang: &str, verb: &str) -> std::result::Result<(), String> {
     .encode_utf16()
     .chain(Some(0))
     .collect();
+    // The full path, never a bare name: elevation must not resolve powershell.exe through a
+    // search order that includes the (writable) folder a portable Crest sits in.
+    let mut system_dir = [0u16; 260];
+    let len = unsafe { GetSystemDirectoryW(Some(&mut system_dir)) } as usize;
+    if len == 0 || len >= system_dir.len() {
+        return Err("failed".into());
+    }
+    let system_dir: Vec<u16> = system_dir[..len].iter().copied().chain(Some(0)).collect();
+    let powershell: Vec<u16> = system_dir[..len]
+        .iter()
+        .copied()
+        .chain("\\WindowsPowerShell\\v1.0\\powershell.exe".encode_utf16())
+        .chain(Some(0))
+        .collect();
     let mut info = SHELLEXECUTEINFOW {
         cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS,
         lpVerb: w!("runas"),
-        lpFile: w!("powershell.exe"),
+        lpFile: PCWSTR(powershell.as_ptr()),
         lpParameters: PCWSTR(params.as_ptr()),
+        lpDirectory: PCWSTR(system_dir.as_ptr()),
         nShow: SW_HIDE.0,
         ..Default::default()
     };
@@ -449,6 +497,11 @@ fn run_pack(lang: &str, verb: &str) -> std::result::Result<(), String> {
         // Ten minutes: the download rides Windows Update and can be slow; past that the
         // settings say it failed rather than waiting forever (the change may still finish).
         let waited = WaitForSingleObject(info.hProcess, 600_000);
+        if waited != WAIT_OBJECT_0 {
+            // Past ten minutes the change is given up on, not left running behind the next
+            // one in DISM. (Windows Update may still finish its part on its own.)
+            let _ = TerminateProcess(info.hProcess, 1);
+        }
         let mut code = 1;
         let _ = GetExitCodeProcess(info.hProcess, &mut code);
         let _ = CloseHandle(info.hProcess);
@@ -530,7 +583,6 @@ mod live {
         }
         let monitor = Rect { x: -1920, y: 100, w: 800, h: 200 };
         let lines = read(&engines().unwrap(), dib, monitor, 1.0).unwrap();
-        eprintln!("{lines:?}");
         let (found, rect) = lines.iter().find(|(t, _)| t.contains("Invoice")).expect("line read");
         assert!(found.contains("2026"), "{found}");
         // Drawn at 40, 60 on a monitor at -1920, 100: the frame lies around it, moved onto that monitor.

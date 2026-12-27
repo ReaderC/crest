@@ -45,6 +45,36 @@ export const pendingSelection = createStore<{ id: number; source: string; text: 
 
 let nextId = 1;
 let timer: number | undefined;
+/** The outcome card's remaining life and when it started counting: the clock runs only while
+ * the card is actually on show — not behind a higher notice, not while presenting, not under
+ * the pointer — so a result cannot expire unseen. */
+let cardLeft = 0;
+let cardSince = 0;
+const cardPauses = new Set<string>();
+
+function armCardTimer(id: number) {
+  window.clearTimeout(timer);
+  if (cardPauses.size > 0 || cardLeft <= 0) return;
+  cardSince = Date.now();
+  timer = window.setTimeout(() => {
+    // The card going takes its pending text with it: the selection is not kept past its card.
+    if (pendingSelection.get()?.id === id) pendingSelection.set(null);
+    selectionCard.set((c) => (c?.id === id ? null : c));
+  }, cardLeft);
+}
+
+/** Hold the card's clock (a higher notice over it, presenting, the pointer on it), or let it run. */
+export function pauseSelectionCard(reason: string, paused: boolean) {
+  const card = selectionCard.get();
+  if (paused) {
+    if (cardPauses.size === 0 && cardLeft > 0) cardLeft = Math.max(0, cardLeft - (Date.now() - cardSince));
+    cardPauses.add(reason);
+    window.clearTimeout(timer);
+  } else {
+    cardPauses.delete(reason);
+    if (card && cardPauses.size === 0) armCardTimer(card.id);
+  }
+}
 /** The one translation running, the shortcut's or the tool's: a newer one takes its place and aborts it. */
 let running: { id: number; stop: AbortController } | null = null;
 /** Told when a run is superseded, so the tool can drop its busy state at once instead of when the old engine
@@ -56,13 +86,9 @@ export function onTranslateRunSuperseded(fn: (id: number) => void) {
 
 function show(card: SelectionCard, ms?: number) {
   window.clearTimeout(timer);
+  cardLeft = ms ?? 0;
   selectionCard.set({ ...card, ms });
-  if (ms)
-    timer = window.setTimeout(() => {
-      // The card going takes its pending text with it: the selection is not kept past its card.
-      if (pendingSelection.get()?.id === card.id) pendingSelection.set(null);
-      selectionCard.set((c) => (c?.id === card.id ? null : c));
-    }, ms);
+  if (ms) armCardTimer(card.id);
 }
 
 /**
@@ -88,12 +114,18 @@ export function beginTranslateRun(source: string, origin: SelectionCard["origin"
 export function clearTranslateCard(id: number) {
   if (selectionCard.get()?.id !== id) return;
   window.clearTimeout(timer);
+  cardLeft = 0;
   selectionCard.set(null);
 }
 
 /** Cancel this run and take its card down, unless a newer run has already taken the slot and the card. */
 export function cancelTranslateRun(id: number) {
-  if (running?.id === id) running.stop.abort();
+  if (running?.id === id) {
+    // The tool drops its busy state now, not when the cancelled engine eventually answers.
+    superseded?.(id);
+    running.stop.abort();
+    running = null;
+  }
   clearTranslateCard(id);
 }
 
@@ -104,7 +136,10 @@ function outcomeCard(id: number, origin: SelectionCard["origin"], source: string
     const capped = cardText(text, s.cardMax);
     show({ id, state, origin, source, text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
   } else {
-    show({ id, state, origin, source, text, truncated: false }, cardMs(text, s.cardSpeed));
+    // A provider's error can echo the input or carry a whole endpoint answer: the card shows
+    // a capped share; the whole error waits in the tool (pendingSelection / the panel).
+    const capped = cardText(text, 320);
+    show({ id, state, origin, source, text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
   }
 }
 
@@ -140,7 +175,12 @@ export function showTranslateCard(id: number, source: string, state: "done" | "e
 export function dismissSelection(keepPending = false) {
   const card = selectionCard.get();
   window.clearTimeout(timer);
-  if (card?.state === "busy" && running?.id === card.id) running.stop.abort();
+  cardLeft = 0;
+  if (card?.state === "busy" && running?.id === card.id) {
+    superseded?.(card.id);
+    running.stop.abort();
+    running = null;
+  }
   if (!keepPending && card && pendingSelection.get()?.id === card.id) pendingSelection.set(null);
   selectionCard.set(null);
 }
@@ -187,7 +227,7 @@ async function translate(id: number, source: string, stop: AbortController) {
       return out;
     };
     // The busy card has no timer of its own, and the engines' own limits are long (the provider reads for
-    // 180 s, DeepL 30 s, the local worker none): a selection gives up after a minute and says so.
+    // 180 s, DeepL 30 s, the local worker only its watchdog): a selection gives up after a minute and says so.
     const run = await runSelection(work, stop, 60_000);
     if (run.kind === "cancelled" || selectionCard.get()?.id !== id) return;
     if (run.kind === "timeout") return fail(t("Zeitüberschreitung: keine Antwort nach 60 Sekunden"));
@@ -202,14 +242,20 @@ async function translate(id: number, source: string, stop: AbortController) {
 }
 
 /** The shortcut's text: "" when nothing was selected. Started once in the notch window (main.tsx). */
+let started = false;
 export function startTranslateSelection() {
+  if (started) return;
+  started = true;
   // The enhanced OCR switch lives in the settings; Rust reads it from here, now and on change.
+  // A failed sync is retried on the next settings change, not remembered as done.
   let lastEnhanced: boolean | null = null;
   const syncEnhanced = () => {
     const on = settings.get().translate.ocrEnhanced;
     if (on === lastEnhanced) return;
     lastEnhanced = on;
-    capture.ppocrSetEnabled(on);
+    Promise.resolve(capture.ppocrSetEnabled(on)).catch(() => {
+      if (lastEnhanced === on) lastEnhanced = null;
+    });
   };
   syncEnhanced();
   settings.subscribe(syncEnhanced);
@@ -221,6 +267,8 @@ export function startTranslateSelection() {
       // and while one runs its busy card is feedback enough. A password field says so, rather than
       // "nothing selected" over a selection the user can see.
       if (selectionCard.get()?.state === "busy") return;
+      // A stray press with nothing selected must not take a result card the user has not read yet.
+      if (!password && !error && selectionCard.get()?.state === "done") return;
       const id = nextId++;
       // The OCR shortcut says why no text came back; "no-text" also covers a language Windows has no OCR pack for.
       const note = password

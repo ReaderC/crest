@@ -2566,9 +2566,7 @@ export const capture = {
   /** Removes the component; "in-use" while its library is still loaded (until Crest restarts). */
   ppocrRemove: (): Promise<void> => (isNative ? invoke("ppocr_remove") : Promise.resolve()),
   /** Tells Rust whether the enhanced engine reads instead of Windows' OCR. */
-  ppocrSetEnabled: (enabled: boolean): void => {
-    if (isNative) void invoke("ppocr_set_enabled", { enabled }).catch(() => {});
-  },
+  ppocrSetEnabled: (enabled: boolean): Promise<void> => (isNative ? invoke("ppocr_set_enabled", { enabled }) : Promise.resolve()),
   /** Recording state from Rust: start, pause, resume, end. */
   onState: (handler: (s: CaptureRecState) => void): (() => void) => {
     if (!isNative) return () => {};

@@ -121,10 +121,16 @@ export async function translateOffline(pairs: [string, string][], lines: string[
     return await Promise.race([
       result,
       new Promise<never>((_, reject) => {
-        watchdog = window.setTimeout(() => {
-          closeWorker();
-          reject(new Error("timeout"));
-        }, 60_000);
+        // Only the task the worker is actually on can be stuck; one queued behind it gets
+        // its own minute once it reaches the front, instead of being killed with the worker.
+        const arm = () => {
+          watchdog = window.setTimeout(() => {
+            if (waiting.keys().next().value !== id) return arm();
+            closeWorker();
+            reject(new Error("timeout"));
+          }, 60_000);
+        };
+        arm();
       }),
     ]);
   } finally {

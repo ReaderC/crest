@@ -354,14 +354,21 @@ function ShortcutBox({ rec, value, name, onClear }: { rec: ReturnType<typeof use
  * below it only what is wrong with this combination (AltGr risk, clash, taken) — each field keeps its own
  * warning, since it belongs to the combination, not the row.
  */
-export function HotkeyField({ kind }: { kind: HotkeyKind }) {
+/** One shortcut's state, shared by its row and its captioned field. */
+function useHotkey(kind: HotkeyKind) {
   const s = settings.use();
   const status = hotkeyStatus.use()[kind];
   const value = s.behavior.hotkeys[kind];
   const save = (text: string) => updateBehavior((b) => ({ hotkeys: { ...b.hotkeys, [kind]: text } }));
   const rec = useRecorder(kind, save);
   const clash = conflicts(usableHotkeys(s), takenByLauncher(s))[kind];
+  // AltGr is a Windows and Linux key; a Mac types its characters with Option alone.
   const altGr = !isMac && altGrRisk(kind, value);
+  return { s, status, value, save, rec, clash, altGr };
+}
+
+export function HotkeyField({ kind }: { kind: HotkeyKind }) {
+  const { status, value, save, rec, clash, altGr } = useHotkey(kind);
   const warn = !!rec.error || !!clash || status === "in-use" || status === "invalid" || altGr;
   return (
     <div className="flex flex-col items-center gap-1">
@@ -373,14 +380,7 @@ export function HotkeyField({ kind }: { kind: HotkeyKind }) {
 }
 
 export function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
-  const s = settings.use();
-  const status = hotkeyStatus.use()[kind];
-  const value = s.behavior.hotkeys[kind];
-  const save = (text: string) => updateBehavior((b) => ({ hotkeys: { ...b.hotkeys, [kind]: text } }));
-  const rec = useRecorder(kind, save);
-  const clash = conflicts(usableHotkeys(s), takenByLauncher(s))[kind];
-  // AltGr is a Windows and Linux key; a Mac types its characters with Option alone.
-  const altGr = !isMac && altGrRisk(kind, value);
+  const { s, status, value, save, rec, clash, altGr } = useHotkey(kind);
   const off =
     kind === "todoDone" && value
       ? !s.taskbar.enabled

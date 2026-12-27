@@ -50,6 +50,10 @@ export interface Persist {
   key: string;
   storage: Pick<Storage, "getItem" | "setItem">;
   target?: Pick<Window, "addEventListener" | "removeEventListener">;
+  /** What of the state is written, when part of it must never reach disk. */
+  write?: (state: never) => unknown;
+  /** A saved value joined with the current state, keeping the parts that are never written. */
+  read?: (saved: never, current: never) => unknown;
 }
 
 /**
@@ -68,7 +72,8 @@ export function makeStore<T>(initial: T, persist: Persist | null): Store<T> {
     try {
       raw = storage.getItem(key);
       if (raw) {
-        state = JSON.parse(raw) as T;
+        const saved = JSON.parse(raw) as T;
+        state = (persist.read ? persist.read(saved as never, state as never) : saved) as T;
         lastRaw = raw;
       }
     } catch {
@@ -83,7 +88,8 @@ export function makeStore<T>(initial: T, persist: Persist | null): Store<T> {
         const now = storage.getItem(key);
         if (now === null || now === lastRaw) return;
         // Parts the other window left alone keep their reference, so a component selecting one of them is not drawn again.
-        const next = share(state, JSON.parse(now) as T);
+        const saved = JSON.parse(now) as T;
+        const next = share(state, (persist.read ? persist.read(saved as never, state as never) : saved) as T);
         lastRaw = now;
         if (next === state) return;
         state = next;
@@ -100,9 +106,9 @@ export function makeStore<T>(initial: T, persist: Persist | null): Store<T> {
       if (next === state) return;
       if (persist) {
         try {
-          const raw = JSON.stringify(next);
+          const raw = JSON.stringify(persist.write ? persist.write(next as never) : next);
           // The same content in a new object (a slider step that rounds to the value it has): nothing to save or draw.
-          if (raw === lastRaw) return;
+          if (raw === lastRaw && !persist.write) return;
           lastRaw = raw;
           persist.storage.setItem(persist.key, raw);
         } catch {

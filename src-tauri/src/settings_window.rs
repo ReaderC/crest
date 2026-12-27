@@ -90,13 +90,11 @@ impl Kept {
 
 #[tauri::command]
 pub async fn settings_window_open(section: Option<String>, query: Option<String>, app: AppHandle) -> Result<(), String> {
-    crate::shell::diag_log(&format!("[white-window] open requested section={section:?} loaded={}", LOADED.load(Ordering::Relaxed)));
     // The notch closing behind the window must not hand the keyboard to another app over it.
     crate::forget_focus(&app);
     let section = section.filter(|s| section_ok(s));
     let query = query.as_deref().and_then(query_ok);
     if !begin_open(&OPENING) {
-        crate::shell::diag_log("[white-window] open skipped: a build is already running");
         // A build is running: its page takes the section and the search when it loads.
         if section.is_some() {
             *PENDING.lock().unwrap() = section;
@@ -108,7 +106,6 @@ pub async fn settings_window_open(section: Option<String>, query: Option<String>
     }
     let _opening = Opening;
     let was = KEPT.show();
-    crate::shell::diag_log(&format!("[white-window] open: was={was:?} window_exists={}", app.get_webview_window(LABEL).is_some()));
     if let Some(window) = app.get_webview_window(LABEL).filter(|_| was != Life::Going) {
         let reopened = was != Life::Open;
         // Hidden since a close: where and as large as a new window would open.
@@ -120,7 +117,6 @@ pub async fn settings_window_open(section: Option<String>, query: Option<String>
         }
         let _ = window.unminimize();
         let shown = window.show();
-        crate::shell::diag_log(&format!("[white-window] existing window show -> {shown:?} visible={:?}", window.is_visible()));
         shown.map_err(|e| e.to_string())?;
         // Shown again during a recording or screenshot, or while hidden from sharing: out of it like a new window,
         // the capture pass having skipped it while it was hidden (capture/mod.rs `exclude`).
@@ -137,8 +133,7 @@ pub async fn settings_window_open(section: Option<String>, query: Option<String>
         }
         // After the section, so the page draws it from its first frame; the notch unpins as for a new window.
         if reopened {
-            let emitted = app.emit(EVENT, true);
-            crate::shell::diag_log(&format!("[white-window] emitted open=true (reopen) -> {emitted:?}"));
+            let _ = app.emit(EVENT, true);
         }
         return Ok(());
     }
@@ -146,7 +141,6 @@ pub async fn settings_window_open(section: Option<String>, query: Option<String>
     *PENDING_QUERY.lock().unwrap() = query;
     // A window still going holds the label.
     crate::clipboard::wait_for(Duration::from_secs(3), || app.get_webview_window(LABEL).is_none());
-    crate::shell::diag_log("[white-window] building a new settings window");
     let config = app.config().app.windows.iter().find(|w| w.label == LABEL).cloned().ok_or("Settings window missing in config")?;
     // A portable copy gives this window the notch's WebView2 folder too (portable.rs).
     let window = WebviewWindowBuilder::from_config(&app, &config)
@@ -174,41 +168,32 @@ pub async fn settings_window_open(section: Option<String>, query: Option<String>
     window.on_window_event(move |event| match event {
         WindowEvent::Focused(on) => FOCUSED.store(*on, Ordering::Relaxed),
         WindowEvent::CloseRequested { api, .. } => {
-            crate::shell::diag_log(&format!("[white-window] close requested loaded={}", LOADED.load(Ordering::Relaxed)));
             if !LOADED.load(Ordering::Relaxed) {
-                crate::shell::diag_log("[white-window] close not prevented: page not loaded, window will be destroyed");
                 return;
             }
             api.prevent_close();
             let Some(close) = KEPT.hide() else {
-                crate::shell::diag_log("[white-window] close ignored: already hidden");
                 return;
             };
-            crate::shell::diag_log(&format!("[white-window] hiding instead of closing, close #{close}"));
             FOCUSED.store(false, Ordering::Relaxed);
             if let Some(window) = handle.get_webview_window(LABEL) {
-                let hidden = window.hide();
-                crate::shell::diag_log(&format!("[white-window] hide -> {hidden:?} visible={:?}", window.is_visible()));
+                let _ = window.hide();
                 #[cfg(windows)]
                 crate::forget_window(&window);
             }
-            let emitted = handle.emit(EVENT, false);
-            crate::shell::diag_log(&format!("[white-window] emitted open=false -> {emitted:?}"));
+            let _ = handle.emit(EVENT, false);
             let handle = handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(KEEP_HIDDEN);
                 let due = KEPT.expire(close);
-                crate::shell::diag_log(&format!("[white-window] keep-hidden expired for close #{close}: due={due}"));
                 if due {
                     if let Some(window) = handle.get_webview_window(LABEL) {
-                        let destroyed = window.destroy();
-                        crate::shell::diag_log(&format!("[white-window] destroy -> {destroyed:?}"));
+                        let _ = window.destroy();
                     }
                 }
             });
         }
         WindowEvent::Destroyed => {
-            crate::shell::diag_log("[white-window] window destroyed");
             LOADED.store(false, Ordering::Relaxed);
             FOCUSED.store(false, Ordering::Relaxed);
             if !KEPT.destroyed() {
@@ -218,11 +203,9 @@ pub async fn settings_window_open(section: Option<String>, query: Option<String>
         _ => {}
     });
     let shown = window.show();
-    crate::shell::diag_log(&format!("[white-window] new window show -> {shown:?} visible={:?}", window.is_visible()));
     shown.map_err(|e| e.to_string())?;
     let _ = window.set_focus();
-    let emitted = app.emit(EVENT, true);
-    crate::shell::diag_log(&format!("[white-window] emitted open=true (new) -> {emitted:?}"));
+    let _ = app.emit(EVENT, true);
     Ok(())
 }
 
@@ -241,7 +224,6 @@ pub fn settings_window_query() -> Option<String> {
 /// The section the page opens on, asked once when it loads, after it started to listen.
 #[tauri::command]
 pub fn settings_window_section() -> Option<String> {
-    crate::shell::diag_log("[white-window] page loaded, section taken");
     LOADED.store(true, Ordering::Relaxed);
     PENDING.lock().unwrap().take()
 }

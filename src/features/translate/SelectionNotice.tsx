@@ -6,7 +6,7 @@ import { noticeCard } from "../../notch/row/NoticeCard";
 import { openOn } from "../../notch/nav";
 import { t } from "../../i18n";
 import { settings } from "../../settings/store";
-import { dismissSelection, selectionPanel, type SelectionCard } from "./selection";
+import { dismissSelection, pauseSelectionCard, selectionPanel, type SelectionCard } from "./selection";
 
 /**
  * A translation in the closed notch — the selection's, or one started by hand in the tool and left running:
@@ -39,7 +39,11 @@ export function selectionNotice(card: SelectionCard, max: number) {
       onOpen: openable ? open : undefined,
       actionsWidth: buttons * NOTICE_BUTTON + (buttons - 1) * 6,
       actions: (
-        <>
+        <span
+          className="flex items-center gap-1.5"
+          onPointerEnter={() => pauseSelectionCard("hover", true)}
+          onPointerLeave={() => pauseSelectionCard("hover", false)}
+        >
           {openable && (
             <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(done ? (card.full ?? card.text) : card.text).catch(() => {})}>
               <Copy size={12} weight="bold" />
@@ -49,7 +53,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
           <NoticeButton label={t("Schließen")} onClick={() => dismissSelection()}>
             <X size={12} weight="bold" />
           </NoticeButton>
-        </>
+        </span>
       ),
     },
     max,

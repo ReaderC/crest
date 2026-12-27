@@ -187,8 +187,10 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
         mic: bind(&app, &config.mic, &mut mic),
         search: bind(&app, &config.search, &mut search),
         todo_done: bind(&app, &config.todo_done, &mut todo_done),
-        translate_selection: bind(&app, &config.translate_selection, &mut translate_selection),
-        translate_ocr: bind(&app, &config.translate_ocr, &mut translate_ocr),
+        // Windows-only features: elsewhere the keys are not taken at all, so they are not
+        // swallowed system-wide for a handler that does nothing.
+        translate_selection: if cfg!(windows) { bind(&app, &config.translate_selection, &mut translate_selection) } else { "active" },
+        translate_ocr: if cfg!(windows) { bind(&app, &config.translate_ocr, &mut translate_ocr) } else { "active" },
         tools: HashMap::new(),
     };
     // After Crest's own, which the frontend never lets a tool take.
@@ -338,11 +340,17 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         let _ = translate_uia;
         #[cfg(windows)]
         {
-            let app = app.clone();
-            std::thread::spawn(move || {
-                let (text, password, error) = crate::clipboard::capture_selection(translate_uia);
-                let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password, "error": error }));
-            });
+            // One capture at a time: holding the key down must not pile up threads behind a
+            // hung app's UIA, each answering out of order when it finally returns.
+            static CAPTURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !CAPTURING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    let (text, password, error) = crate::clipboard::capture_selection(translate_uia);
+                    CAPTURING.store(false, std::sync::atomic::Ordering::SeqCst);
+                    let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password, "error": error }));
+                });
+            }
         }
     } else if translate_ocr {
         // Picking a region and reading it waits on the user and on OCR: not on the thread that handles the key.
@@ -446,18 +454,14 @@ fn install_crash_log(dir: PathBuf) {
 #[tauri::command]
 pub fn crash_log(text: String) {
     let text: String = text.chars().take(4000).collect();
-    eprintln!("frontend: {text}");
     append(&format!("frontend: {text}"));
-}
-
-/// Temporary diagnostics for the blank settings window (#284): crash.log and the dev terminal alike.
-pub(crate) fn diag_log(text: &str) {
-    eprintln!("{text}");
-    append(text);
 }
 
 fn append(text: &str) {
     let Some(dir) = LOG_DIR.get() else { return };
+    // One writer at a time: concurrent appends and the rotation must not interleave.
+    static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let _ = write_entry(dir, text);
 }
 

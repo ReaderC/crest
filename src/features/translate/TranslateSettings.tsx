@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
 import { capture } from "../../platform/services";
@@ -132,6 +132,8 @@ const OCR_PACKS: { tag: string; installed: string[]; name: string; mb: number }[
  */
 function OcrSection({ nameOf, enabled, onEnabled }: { nameOf: (code: string) => string; enabled: boolean; onEnabled: (v: boolean) => void }) {
   const [view, setView] = useState<"windows" | "enhanced">(enabled ? "enhanced" : "windows");
+  // The setting can change elsewhere (another window, a restore): the switch follows it.
+  useEffect(() => setView(enabled ? "enhanced" : "windows"), [enabled]);
   return (
     <>
       <Row icon="screen_search_desktop" label={t("Texterkennung")}>
@@ -158,6 +160,8 @@ function OcrSection({ nameOf, enabled, onEnabled }: { nameOf: (code: string) => 
 // The last known pack list, kept across mounts: switching back to Windows OCR shows it at once instead of
 // an empty row that pops in when the query answers.
 let packsCache: string[] | null = null;
+/** A pack change or component change already running, across remounts of these rows. */
+let ocrBusy = false;
 
 function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   const [installed, setInstalledState] = useState<string[] | null>(packsCache);
@@ -168,13 +172,22 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState("");
-  const load = () => capture.ocrLanguages().then(setInstalled, () => setInstalled([]));
+  const loads = useRef(0);
+  const load = () => {
+    const mine = ++loads.current;
+    return capture.ocrLanguages().then(
+      (list) => mine === loads.current && setInstalled(list),
+      () => mine === loads.current && setInstalled([]),
+    );
+  };
   useEffect(() => {
     void load();
   }, []);
   const has = (pack: (typeof OCR_PACKS)[number]) =>
     installed?.some((tag) => pack.installed.some((prefix) => tag.toLowerCase() === prefix || tag.toLowerCase().startsWith(`${prefix}-`))) ?? false;
   const change = (tag: string, remove: boolean) => {
+    if (ocrBusy) return;
+    ocrBusy = true;
     setBusy(`${remove ? "remove" : "install"}:${tag}`);
     setError(null);
     (remove ? capture.ocrRemove(tag) : capture.ocrInstall(tag))
@@ -188,7 +201,10 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
             : t(remove ? "Das Sprachpaket wurde nicht entfernt" : "Das Sprachpaket wurde nicht installiert"),
         ),
       )
-      .finally(() => setBusy(null));
+      .finally(() => {
+        ocrBusy = false;
+        setBusy(null);
+      });
   };
   const have = installed === null ? [] : OCR_PACKS.filter(has);
   const missing = installed === null ? [] : OCR_PACKS.filter((pack) => !has(pack));
@@ -236,20 +252,29 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
 
 /**
  * The enhanced OCR component (PP-OCR, capture/ppocr.rs): an optional download that reads
- * mixed-script text in one pass. The switch only takes effect once it is downloaded;
- * removing it falls back to Windows' OCR.
+ * mixed-script text in one pass. The Windows/Enhanced switch above is the choice; until the
+ * component is downloaded, Windows' OCR reads instead.
  */
 function EnhancedOcr() {
   const [status, setStatus] = useState<{ state: "absent" | "ready"; bytes: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [explain, setExplain] = useState(false);
-  const load = () => capture.ppocrStatus().then(setStatus, () => setStatus({ state: "absent", bytes: 0 }));
+  const loads = useRef(0);
+  const load = () => {
+    const mine = ++loads.current;
+    return capture.ppocrStatus().then(
+      (next) => mine === loads.current && setStatus(next),
+      () => mine === loads.current && setStatus({ state: "absent", bytes: 0 }),
+    );
+  };
   useEffect(() => {
     void load();
   }, []);
   const ready = status?.state === "ready";
   const change = (remove: boolean) => {
+    if (ocrBusy) return;
+    ocrBusy = true;
     setBusy(true);
     setError(null);
     (remove ? capture.ppocrRemove() : capture.ppocrDownload())
@@ -261,7 +286,10 @@ function EnhancedOcr() {
             : t(remove ? "Die Komponente wurde nicht entfernt" : "Die Komponente wurde nicht heruntergeladen"),
         ),
       )
-      .finally(() => setBusy(false));
+      .finally(() => {
+        ocrBusy = false;
+        setBusy(false);
+      });
   };
   return (
     <>
@@ -269,7 +297,7 @@ function EnhancedOcr() {
         icon="screen_search_desktop"
         label={t("Erweiterte Texterkennung")}
         hint={
-          t("Optionale Komponente (ca. 40 MB Download): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.") +
+          t("Optionale Komponente (ca. 28 MB Download, 39 MB auf der Platte): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.") +
           (status === null ? "" : ` ${ready ? t("Heruntergeladen ({mb} MB)", { mb: Math.round(status.bytes / 1e6) }) : t("Nicht heruntergeladen; bis dahin liest Windows OCR")}.`)
         }
       >
@@ -303,7 +331,7 @@ function EnhancedOcr() {
             <h3 className="mb-3 text-body font-semibold text-label">{t("Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung")}</h3>
             <div className="space-y-3 text-body text-label-2">
               <p>{t("Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.")}</p>
-              <p>{t("Die erweiterte Texterkennung ist eine optionale Komponente von ca. 40 MB Download. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch, Japanisch und Koreanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR.")}</p>
+              <p>{t("Die erweiterte Texterkennung ist eine optionale Komponente von ca. 28 MB Download (39 MB auf der Platte). Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch, Japanisch und Koreanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR.")}</p>
               <p>{t("Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.")}</p>
             </div>
             <div className="mt-4 flex justify-end">

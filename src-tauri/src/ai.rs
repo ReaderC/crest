@@ -111,16 +111,14 @@ pub async fn stream_chat(
         other => return Err(format!("Unbekannter Anbieter: {other}")),
     };
 
-    let mut builder = reqwest::Client::builder()
+    // No redirects for any provider: a redirect would re-send the request body — the text
+    // being asked about or translated — to wherever it points, and custom headers such as
+    // Anthropic's x-api-key are not stripped across hosts the way Authorization is.
+    let builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         // Reasoning models can think for a while before the first token.
-        .read_timeout(Duration::from_secs(180));
-    if config.provider == "custom" {
-        // A redirect would re-send the request body — the text being asked about or translated — to
-        // wherever it points. The named providers' own endpoints are fixed; a custom one is the user's
-        // address and gets no say in forwarding it.
-        builder = builder.redirect(reqwest::redirect::Policy::none());
-    }
+        .read_timeout(Duration::from_secs(180))
+        .redirect(reqwest::redirect::Policy::none());
     let client = builder.build().map_err(|e| e.to_string())?;
 
     let request = if anthropic {

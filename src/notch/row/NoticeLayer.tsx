@@ -24,7 +24,7 @@ import { waterDue } from "../../features/water/store";
 import { waterNotice } from "../../features/water/WaterNotice";
 import { breakShown } from "../../features/breaks/store";
 import { breaksNotice } from "../../features/breaks/BreakNotice";
-import { selectionCard } from "../../features/translate/selection";
+import { pauseSelectionCard, selectionCard } from "../../features/translate/selection";
 import { selectionNotice } from "../../features/translate/SelectionNotice";
 import { calendarDue } from "../../features/calendar/store";
 import { calendarNotice } from "../../features/calendar/CalendarNotice";
@@ -172,7 +172,8 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     // A question shows on the idle line too: a coding agent waits on it.
     ask: !!ask,
     // Asked for by the shortcut just now: shows on the idle line too, like a question.
-    translate: !!sel,
+    // The card's title is the selected text itself: not while presenting, like the thumbnail.
+    translate: !!sel && !presenting,
     saved: !urgentOnly && !!shot && !presenting,
     download: !urgentOnly && !!download && !presenting,
     status: !!status,
@@ -187,6 +188,11 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     water: !urgentOnly && drink,
     whatsnew: !urgentOnly && !!news,
   }, powerWarning?.final, hidden);
+
+  // The translation card's clock runs only while it is the notice on show.
+  useEffect(() => {
+    pauseSelectionCard("hidden", kind !== "translate");
+  }, [kind]);
 
   // Notices on one line keep the row's 30; a card (NoticeCard.tsx) is taller and the notch grows to it.
   let width = 0, height = ROW_H, key = "", body: ReactNode = null;

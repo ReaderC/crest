@@ -7,6 +7,7 @@
 //! DPI aware, so every coordinate is a physical pixel, also across monitors with
 //! different scaling.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Once;
 
 use windows::core::{w, Result};
@@ -161,6 +162,17 @@ const LABEL_H: i32 = 28;
 /// `click_monitor`: a click without a drag picks the monitor under the cursor instead of reporting the click.
 /// `owner` (the notch window, 0 for none) keeps the overlay above it: an owned window always sits over its owner.
 pub fn pick_region(shot: &Dib, screen: Rect, monitors: &[Rect], owner: isize, click_monitor: bool) -> Result<Picked> {
+    // One overlay at a time, whichever shortcut asked: two would stack full-screen.
+    static PICKING: AtomicBool = AtomicBool::new(false);
+    if PICKING.swap(true, Ordering::SeqCst) {
+        return Ok(Picked::Cancelled);
+    }
+    let picked = pick_region_now(shot, screen, monitors, owner, click_monitor);
+    PICKING.store(false, Ordering::SeqCst);
+    picked
+}
+
+fn pick_region_now(shot: &Dib, screen: Rect, monitors: &[Rect], owner: isize, click_monitor: bool) -> Result<Picked> {
     let mut dim = Dib::new(shot.w, shot.h)?;
     for (d, s) in dim.pixels_mut().iter_mut().zip(shot.pixels()) {
         *d = (*s as u16 * 9 / 20) as u8;
@@ -208,12 +220,20 @@ pub fn pick_region(shot: &Dib, screen: Rect, monitors: &[Rect], owner: isize, cl
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
+        // Two minutes is long enough to frame a region; past that the overlay gives the
+        // screen back instead of sitting on it (and holding the capture hold) forever.
+        let _ = SetTimer(Some(hwnd), 1, 120_000, None);
 
         let mut msg = MSG::default();
         while (*state).result.is_none() && GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        if msg.message == WM_QUIT {
+            // The quit was for the app, not this overlay: pass it on.
+            PostQuitMessage(0);
+        }
+        let _ = KillTimer(Some(hwnd), 1);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         let _ = DestroyWindow(hwnd);
         Ok(Box::from_raw(state).result.unwrap_or(Picked::Cancelled))
@@ -269,6 +289,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             }
             WM_RBUTTONDOWN => s.result = Some(Picked::Cancelled),
             WM_KEYDOWN if wparam.0 == VK_ESCAPE.0 as usize => s.result = Some(Picked::Cancelled),
+            WM_TIMER => s.result = Some(Picked::Cancelled),
             // Alt+Tab or a click into another app cancels, as in the Snipping Tool.
             WM_ACTIVATE if (wparam.0 & 0xffff) as u32 == WA_INACTIVE => s.result = Some(Picked::Cancelled),
             WM_ERASEBKGND => return LRESULT(1),

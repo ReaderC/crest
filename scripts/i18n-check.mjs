@@ -50,6 +50,7 @@ console.log(`Missing in en.json (${missing.length}):\n  ${missing.join("\n  ")}`
 console.log(`\nGerman without t() (${suspicious.length}):\n  ${suspicious.join("\n  ")}`);
 // Usually used indirectly (label lists that only go through t() at render time).
 if (process.argv.includes("--unused")) console.log(`\nNot found via t() directly (${unused.length}):\n  ${unused.join("\n  ")}`);
+else console.log(`\nNot found via t() directly (${unused.length}, mostly indirect labels; --unused lists them)`);
 
 // The other languages: keys of en.json they lack (they fall back to English) and keys en.json no longer has.
 // Any gap fails the check; German is the ids, de.json only holds corrections.

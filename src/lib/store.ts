@@ -19,7 +19,7 @@ export function setAside(key: string, raw: string | null) {
  * Minimal global store. With `persist` the state is mirrored to localStorage (in Tauri the WebView profile persists), and a write
  * another Crest window makes to the same key reaches this one too (storeCore.ts).
  */
-export function createStore<T>(initial: T, options: { persist?: string } = {}): Store<T> {
+export function createStore<T>(initial: T, options: { persist?: string; persistWrite?: (state: T) => unknown; persistRead?: (saved: T, current: T) => T } = {}): Store<T> {
   const key = options.persist && `notch:${options.persist}`;
   if (!key) return makeStore(initial, null);
   let storage: Storage | null = null;
@@ -28,5 +28,11 @@ export function createStore<T>(initial: T, options: { persist?: string } = {}): 
   } catch {
     // No storage at all: the state lives in memory only.
   }
-  return makeStore(initial, storage && { key, storage, target: typeof window === "undefined" ? undefined : window });
+  return makeStore(initial, storage && {
+    key,
+    storage,
+    target: typeof window === "undefined" ? undefined : window,
+    write: options.persistWrite as never,
+    read: options.persistRead as never,
+  });
 }
