@@ -2546,6 +2546,11 @@ export const capture = {
   findHighlight: (rect: FoundLine["rect"]) => {
     if (isNative) void invoke("find_highlight", { rect });
   },
+  /** The OCR languages Windows can read now, as language tags ("en-US", "zh-Hans-CN", …). */
+  ocrLanguages: (): Promise<string[]> => (isNative ? invoke<string[]>("ocr_languages") : Promise.resolve(["en-US", "zh-Hans-CN"])),
+  /** Installs one Windows OCR language pack; asks for administrator rights. Rejects with "cancelled" or "failed". */
+  ocrInstall: (lang: string): Promise<void> =>
+    isNative ? invoke("ocr_install", { lang }) : new Promise((done) => setTimeout(done, 800)),
   /** Recording state from Rust: start, pause, resume, end. */
   onState: (handler: (s: CaptureRecState) => void): (() => void) => {
     if (!isNative) return () => {};

@@ -2552,5 +2552,10 @@
  "Auswahl direkt lesen": "قراءة التحديد مباشرة",
  "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "يقرأ النص المحدد عبر إمكانية الوصول في Windows دون استخدام الحافظة. إذا فشل ذلك، يلجأ إلى النسخ ويستعيد نص الحافظة السابق.",
  "Zweimal Strg+C übersetzt": "النقر المزدوج على Ctrl+C يترجم",
- "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "النسخ مرتين متتاليتين يُطلق ترجمة التحديد في النتوء"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "النسخ مرتين متتاليتين يُطلق ترجمة التحديد في النتوء",
+ "OCR-Sprachpakete": "حزم لغة OCR",
+ "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "اللغات التي يستطيع Windows قراءتها في منطقة من الشاشة. يقوم Windows بتنزيل الحزمة المفقودة، ويطلب حقوق المسؤول لذلك.",
+ "Installiert": "مثبّت",
+ "Installation abgebrochen": "أُلغي التثبيت",
+ "Das Sprachpaket wurde nicht installiert": "لم يتم تثبيت حزمة اللغة"
 }

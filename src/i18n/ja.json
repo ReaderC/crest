@@ -2552,5 +2552,10 @@
  "Auswahl direkt lesen": "選択範囲を直接読む",
  "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Windows のアクセシビリティで選択テキストを読み取ります。クリップボードは使いません。失敗した場合はコピーに切り替え、元のクリップボードのテキストを復元します。",
  "Zweimal Strg+C übersetzt": "Ctrl+Cを2回で翻訳",
- "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "続けて2回コピーするとノッチで選択範囲の翻訳が始まります"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "続けて2回コピーするとノッチで選択範囲の翻訳が始まります",
+ "OCR-Sprachpakete": "OCR 言語パック",
+ "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "画面の範囲で Windows が読み取れる言語。不足しているパックは Windows がダウンロードします。その際に管理者権限を求められます。",
+ "Installiert": "インストール済み",
+ "Installation abgebrochen": "インストールがキャンセルされました",
+ "Das Sprachpaket wurde nicht installiert": "言語パックをインストールできませんでした"
 }

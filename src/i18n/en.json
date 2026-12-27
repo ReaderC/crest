@@ -2552,5 +2552,10 @@
  "Auswahl direkt lesen": "Read the selection directly",
  "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Reads the selected text through Windows accessibility, without using the clipboard. If that fails, it falls back to copying and restores the previous clipboard text.",
  "Zweimal Strg+C übersetzt": "Double Ctrl+C translates",
- "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Copying twice in a row triggers selection translation in the notch"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Copying twice in a row triggers selection translation in the notch",
+ "OCR-Sprachpakete": "OCR language packs",
+ "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Languages Windows can read in a screen region. Windows downloads a missing pack; it asks for administrator rights to do so.",
+ "Installiert": "Installed",
+ "Installation abgebrochen": "Installation cancelled",
+ "Das Sprachpaket wurde nicht installiert": "The language pack was not installed"
 }

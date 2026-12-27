@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import { settings, updateSettings } from "../../settings/store";
-import { Group, Row, Select, Switch, TextField } from "../../ui/controls";
+import { Button, Group, Row, Select, Switch, TextField } from "../../ui/controls";
+import { capture } from "../../platform/services";
 import { SecretRow } from "../settings/SettingsView";
 import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
@@ -53,6 +55,7 @@ export function TranslateSettings() {
       )}
       {!noWinApis && <HotkeyRow kind="translateSelection" icon="translate" />}
       {!noWinApis && <HotkeyRow kind="translateOcr" icon="screen_search_desktop" />}
+      {!noWinApis && <OcrPacks nameOf={nameOf} />}
       {!noWinApis && (
         <Row icon="visibility" label={t("Auswahl direkt lesen")} hint={t("Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.")}>
           <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />
@@ -78,5 +81,65 @@ export function TranslateSettings() {
         />
       </Row>
     </Group>
+  );
+}
+
+/** The OCR packs on offer: capability tag, the tags Windows reports once installed, and the name to show. */
+const OCR_PACKS: { tag: string; installed: string[]; name: string }[] = [
+  { tag: "en-US", installed: ["en"], name: "en" },
+  { tag: "ja-JP", installed: ["ja"], name: "ja" },
+  { tag: "ko-KR", installed: ["ko"], name: "ko" },
+  { tag: "de-DE", installed: ["de"], name: "de" },
+  { tag: "fr-FR", installed: ["fr"], name: "fr" },
+  { tag: "es-ES", installed: ["es"], name: "es" },
+  { tag: "ru-RU", installed: ["ru"], name: "ru" },
+  { tag: "zh-CN", installed: ["zh-hans", "zh-cn", "zh-sg"], name: "zh-Hans" },
+  { tag: "zh-TW", installed: ["zh-hant", "zh-tw", "zh-hk", "zh-mo"], name: "zh-Hant" },
+];
+
+/** Windows' OCR language packs: which of the common ones are installed, and a download for the rest. */
+function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
+  const [installed, setInstalled] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = () => capture.ocrLanguages().then(setInstalled, () => setInstalled([]));
+  useEffect(() => {
+    void load();
+  }, []);
+  const has = (pack: (typeof OCR_PACKS)[number]) =>
+    installed?.some((tag) => pack.installed.some((prefix) => tag.toLowerCase() === prefix || tag.toLowerCase().startsWith(`${prefix}-`))) ?? false;
+  const install = (tag: string) => {
+    setBusy(tag);
+    setError(null);
+    capture
+      .ocrInstall(tag)
+      .then(load)
+      .catch((e: unknown) => setError(e === "cancelled" ? t("Installation abgebrochen") : t("Das Sprachpaket wurde nicht installiert")))
+      .finally(() => setBusy(null));
+  };
+  return (
+    <>
+      <Row
+        icon="screen_search_desktop"
+        label={t("OCR-Sprachpakete")}
+        hint={t("Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.")}
+      />
+      {OCR_PACKS.map((pack) => (
+        <Row key={pack.tag} label={nameOf(pack.name)}>
+          {installed === null ? null : has(pack) ? (
+            <span className="text-label-2">{t("Installiert")}</span>
+          ) : (
+            <Button disabled={busy !== null} onClick={() => install(pack.tag)}>
+              {busy === pack.tag ? t("Wird geladen …") : t("Laden")}
+            </Button>
+          )}
+        </Row>
+      ))}
+      {error && (
+        <Row label="">
+          <span className="text-orange">{error}</span>
+        </Row>
+      )}
+    </>
   );
 }

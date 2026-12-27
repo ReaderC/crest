@@ -2552,5 +2552,10 @@
  "Auswahl direkt lesen": "चयन सीधे पढ़ें",
  "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Windows एक्सेसिबिलिटी के ज़रिए चयनित टेक्स्ट पढ़ता है, क्लिपबोर्ड का उपयोग किए बिना। विफल होने पर कॉपी करने पर लौटता है और पुराना क्लिपबोर्ड टेक्स्ट बहाल कर देता है।",
  "Zweimal Strg+C übersetzt": "दो बार Ctrl+C से अनुवाद",
- "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "लगातार दो बार कॉपी करने से नॉच में चयन अनुवाद शुरू होता है"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "लगातार दो बार कॉपी करने से नॉच में चयन अनुवाद शुरू होता है",
+ "OCR-Sprachpakete": "OCR भाषा पैक",
+ "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "वे भाषाएँ जिन्हें Windows स्क्रीन के क्षेत्र में पढ़ सकता है। गायब पैक Windows स्वयं डाउनलोड करता है; इसके लिए वह व्यवस्थापक अधिकार माँगता है।",
+ "Installiert": "इंस्टॉल है",
+ "Installation abgebrochen": "इंस्टॉलेशन रद्द किया गया",
+ "Das Sprachpaket wurde nicht installiert": "भाषा पैक इंस्टॉल नहीं हुआ"
 }

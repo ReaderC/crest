@@ -2551,5 +2551,10 @@
  "Auswahl direkt lesen": "Читати виділення напряму",
  "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Читає виділений текст через спеціальні можливості Windows, не використовуючи буфер обміну. Якщо не вдасться, копіює й відновлює попередній текст буфера обміну.",
  "Zweimal Strg+C übersetzt": "Подвійне Ctrl+C перекладає",
- "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Копіювання двічі поспіль запускає переклад виділеного в чубці"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Копіювання двічі поспіль запускає переклад виділеного в чубці",
+ "OCR-Sprachpakete": "Мовні пакети OCR",
+ "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Мови, які Windows може читати в області екрана. Відсутній пакет Windows завантажить сам; для цього він запитає права адміністратора.",
+ "Installiert": "Встановлено",
+ "Installation abgebrochen": "Встановлення скасовано",
+ "Das Sprachpaket wurde nicht installiert": "Мовний пакет не було встановлено"
 }

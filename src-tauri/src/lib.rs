@@ -1013,6 +1013,10 @@ pub fn run() {
             #[cfg(windows)]
             capture::find::find_highlight,
             #[cfg(windows)]
+            capture::find::ocr_languages,
+            #[cfg(windows)]
+            capture::find::ocr_install,
+            #[cfg(windows)]
             capture::eyedropper::colour_pick,
             #[cfg(windows)]
             capture::backdrop::glass_backdrop,

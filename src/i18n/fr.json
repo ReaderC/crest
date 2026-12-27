@@ -2552,5 +2552,10 @@
  "Auswahl direkt lesen": "Lire la sélection directement",
  "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Lit le texte sélectionné via l'accessibilité de Windows, sans utiliser le presse-papiers. En cas d'échec, il recourt à la copie et restaure l'ancien texte du presse-papiers.",
  "Zweimal Strg+C übersetzt": "Double Ctrl+C traduit",
- "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Copier deux fois de suite déclenche la traduction de la sélection dans l'encoche"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Copier deux fois de suite déclenche la traduction de la sélection dans l'encoche",
+ "OCR-Sprachpakete": "Modules linguistiques OCR",
+ "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Langues que Windows peut lire dans une zone de l’écran. Windows télécharge un module manquant ; il demande les droits d’administrateur pour cela.",
+ "Installiert": "Installé",
+ "Installation abgebrochen": "Installation annulée",
+ "Das Sprachpaket wurde nicht installiert": "Le module linguistique n’a pas été installé"
 }

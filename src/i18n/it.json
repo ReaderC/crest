@@ -2552,5 +2552,10 @@
  "Auswahl direkt lesen": "Leggi la selezione direttamente",
  "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Legge il testo selezionato tramite l'accessibilità di Windows, senza usare gli appunti. Se non riesce, ricorre alla copia e ripristina il testo precedente degli appunti.",
  "Zweimal Strg+C übersetzt": "Doppio Ctrl+C traduce",
- "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Copiare due volte di seguito attiva la traduzione della selezione nella tacca"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Copiare due volte di seguito attiva la traduzione della selezione nella tacca",
+ "OCR-Sprachpakete": "Pacchetti lingua OCR",
+ "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Lingue che Windows può leggere in un’area dello schermo. Windows scarica il pacchetto mancante; per farlo chiede i diritti di amministratore.",
+ "Installiert": "Installato",
+ "Installation abgebrochen": "Installazione annullata",
+ "Das Sprachpaket wurde nicht installiert": "Il pacchetto lingua non è stato installato"
 }

@@ -224,6 +224,74 @@ fn clean_cjk(text: &str) -> String {
     out
 }
 
+/// The OCR languages the settings offer to install: capability tags, nothing else is ever
+/// handed to the elevated installer below.
+const OCR_PACKS: [&str; 9] = ["en-US", "ja-JP", "ko-KR", "de-DE", "fr-FR", "es-ES", "ru-RU", "zh-CN", "zh-TW"];
+
+/// The OCR languages Windows can read now, as language tags ("en-US", "zh-Hans-CN", …).
+#[tauri::command]
+pub fn ocr_languages() -> Vec<String> {
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    OcrEngine::AvailableRecognizerLanguages()
+        .map(|langs| langs.into_iter().filter_map(|l| l.LanguageTag().ok().map(|t| t.to_string())).collect())
+        .unwrap_or_default()
+}
+
+/// Installs one Windows OCR language pack (a system component, so this asks for administrator
+/// rights and Windows downloads the pack). "cancelled" when the elevation prompt is refused,
+/// "failed" otherwise; the pack can take minutes, so this waits off the main thread.
+#[tauri::command]
+pub async fn ocr_install(lang: String) -> std::result::Result<(), String> {
+    if !OCR_PACKS.contains(&lang.as_str()) {
+        return Err("failed".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || install_pack(&lang)).await.map_err(|_| "failed".to_string())?
+}
+
+fn install_pack(lang: &str) -> std::result::Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+    // `lang` is one of OCR_PACKS, so nothing in it can break out of the quoted capability name.
+    let params: Vec<u16> = format!(
+        "-NoProfile -NonInteractive -Command \"$ErrorActionPreference='Stop'; try {{ Add-WindowsCapability -Online -Name 'Language.OCR~~~{lang}~0.0.1.0' | Out-Null }} catch {{ exit 1 }}\""
+    )
+    .encode_utf16()
+    .chain(Some(0))
+    .collect();
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: w!("powershell.exe"),
+        lpParameters: PCWSTR(params.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    unsafe {
+        if let Err(e) = ShellExecuteExW(&mut info) {
+            return Err(if e.code() == ERROR_CANCELLED.to_hresult() { "cancelled" } else { "failed" }.into());
+        }
+        if info.hProcess.is_invalid() {
+            return Err("failed".into());
+        }
+        // Ten minutes: the download rides Windows Update and can be slow; past that the
+        // settings say it failed rather than waiting forever (the install may still finish).
+        let waited = WaitForSingleObject(info.hProcess, 600_000);
+        let mut code = 1;
+        let _ = GetExitCodeProcess(info.hProcess, &mut code);
+        let _ = CloseHandle(info.hProcess);
+        if waited == WAIT_OBJECT_0 && code == 0 {
+            Ok(())
+        } else {
+            Err("failed".into())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::clean_cjk;

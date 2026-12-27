@@ -2552,5 +2552,10 @@
  "Auswahl direkt lesen": "Читать выделение напрямую",
  "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "Читает выделенный текст через специальные возможности Windows, не используя буфер обмена. Если не получится, копирует и восстанавливает прежний текст буфера обмена.",
  "Zweimal Strg+C übersetzt": "Двойное Ctrl+C переводит",
- "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Копирование дважды подряд запускает перевод выделенного в чёлке"
+ "Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "Копирование дважды подряд запускает перевод выделенного в чёлке",
+ "OCR-Sprachpakete": "Языковые пакеты OCR",
+ "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Языки, которые Windows может читать в области экрана. Отсутствующий пакет Windows скачает сам; для этого он запросит права администратора.",
+ "Installiert": "Установлено",
+ "Installation abgebrochen": "Установка отменена",
+ "Das Sprachpaket wurde nicht installiert": "Языковой пакет не был установлен"
 }

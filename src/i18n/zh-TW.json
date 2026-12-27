@@ -2551,5 +2551,10 @@
 "Auswahl direkt lesen": "直接讀取選取文字",
 "Liest die markierte Stelle über die Barrierefreiheit von Windows, ohne die Zwischenablage zu verwenden. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt.": "透過 Windows 輔助功能讀取選取文字，不使用剪貼簿；讀取失敗時將退回使用複製，並恢復原剪貼簿文字。",
 "Zweimal Strg+C übersetzt": "連按兩次 Ctrl+C 翻譯",
-"Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "連續複製兩次，在瀏海上觸發取詞翻譯。"
+"Zweimal hintereinander kopieren löst die Auswahlübersetzung in der Notch aus": "連續複製兩次，在瀏海上觸發取詞翻譯。",
+ "OCR-Sprachpakete": "OCR 語言包",
+ "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Windows 能在螢幕區域中辨識的語言。缺少的語言包由 Windows 下載，安裝時會要求系統管理員權限。",
+ "Installiert": "已安裝",
+ "Installation abgebrochen": "安裝已取消",
+ "Das Sprachpaket wurde nicht installiert": "語言包未能安裝"
 }
