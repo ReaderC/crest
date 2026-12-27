@@ -2555,6 +2555,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "Un pacchetto lingua è già in installazione o rimozione",
  "Das Sprachpaket wurde nicht entfernt": "Il pacchetto lingua non è stato rimosso",
  "Erweiterte Texterkennung": "Riconoscimento del testo avanzato",
+ "Windows OCR hat statt der erweiterten Texterkennung gelesen": "Riconoscimento testo avanzato non disponibile; ha letto Windows OCR",
  "Unterschied": "Differenza",
  "Heruntergeladen ({mb} MB)": "Scaricato ({mb} MB)",
  "Die Komponente wurde nicht heruntergeladen": "Il componente non è stato scaricato",

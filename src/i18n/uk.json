@@ -2554,6 +2554,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "Мовний пакет уже встановлюється або видаляється",
  "Das Sprachpaket wurde nicht entfernt": "Мовний пакет не було видалено",
  "Erweiterte Texterkennung": "Розширене розпізнавання тексту",
+ "Windows OCR hat statt der erweiterten Texterkennung gelesen": "Покращене розпізнавання тексту недоступне; прочитав Windows OCR",
  "Unterschied": "Різниця",
  "Heruntergeladen ({mb} MB)": "Завантажено ({mb} МБ)",
  "Die Komponente wurde nicht heruntergeladen": "Компонент не було завантажено",

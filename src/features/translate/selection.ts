@@ -29,6 +29,8 @@ export interface SelectionCard {
   /** The whole translation (done), for copying; the card itself only scrolls its capped share. */
   full?: string;
   truncated: boolean;
+  /** A small note riding on the card (the OCR fallback), shown with the answer, never copied. */
+  note?: string;
   /** How long the card stays, when it goes by itself: its bottom line warns over the last stretch. */
   ms?: number;
 }
@@ -108,7 +110,7 @@ function show(card: SelectionCard, ms?: number) {
  * once (the notch only draws it while closed, so the tool starting one by hand sees no card until it closes);
  * without, a busy card the aborted run left behind goes, but a done or error card stays for its own time.
  */
-export function beginTranslateRun(source: string, origin: SelectionCard["origin"], card: boolean): { id: number; stop: AbortController } {
+export function beginTranslateRun(source: string, origin: SelectionCard["origin"], card: boolean, note?: string): { id: number; stop: AbortController } {
   if (running) superseded?.(running.id);
   running?.stop.abort();
   const id = nextId++;
@@ -122,7 +124,7 @@ export function beginTranslateRun(source: string, origin: SelectionCard["origin"
     // the tool if this run is cancelled.
     pendingSelection.set(null);
   } else liveSelection.set(null);
-  if (card) show({ id, state: "busy", origin, source, text: t("Wird übersetzt …"), truncated: false });
+  if (card) show({ id, state: "busy", origin, source, text: t("Wird übersetzt …"), truncated: false, note });
   else {
     const shown = selectionCard.get();
     if (shown?.state === "busy") clearTranslateCard(shown.id);
@@ -152,16 +154,16 @@ export function cancelTranslateRun(id: number) {
 }
 
 /** An outcome card: the answer capped and timed as the selection's is, the failure whole, so it can be read and copied. */
-function outcomeCard(id: number, origin: SelectionCard["origin"], source: string, state: "done" | "error", text: string) {
+function outcomeCard(id: number, origin: SelectionCard["origin"], source: string, state: "done" | "error", text: string, note?: string) {
   const s = settings.get().translate;
   if (state === "done") {
     const capped = cardText(text, s.cardMax);
-    show({ id, state, origin, source, text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
+    show({ id, state, origin, source, text: capped.text, full: text, truncated: capped.truncated, note }, cardMs(capped.text, s.cardSpeed));
   } else {
     // A provider's error can echo the input or carry a whole endpoint answer: the card shows
     // a capped share; the whole error waits in the tool (pendingSelection / the panel).
     const capped = cardText(text, 320);
-    show({ id, state, origin, source, text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
+    show({ id, state, origin, source, text: capped.text, full: text, truncated: capped.truncated, note }, cardMs(capped.text, s.cardSpeed));
   }
 }
 
@@ -171,7 +173,7 @@ export function finishTranslateCard(id: number, text: string, via?: "local" | "p
   if (card?.id !== id || card.state !== "busy") return;
   if (card.origin === "selection") pendingSelection.set({ id, source: card.source, text, via });
   clearLive(id);
-  outcomeCard(id, card.origin, card.source, "done", text);
+  outcomeCard(id, card.origin, card.source, "done", text, card.note);
 }
 
 /** The busy card becomes the failure; a card no longer this run's stays. */
@@ -180,7 +182,7 @@ export function failTranslateCard(id: number, text: string) {
   if (card?.id !== id || card.state !== "busy") return;
   if (card.origin === "selection") pendingSelection.set({ id, source: card.source, text: "", error: text });
   clearLive(id);
-  outcomeCard(id, card.origin, card.source, "error", text);
+  outcomeCard(id, card.origin, card.source, "error", text, card.note);
 }
 
 /**
@@ -268,6 +270,7 @@ async function translate(id: number, source: string, stop: AbortController) {
 
 /** The shortcut's text: "" when nothing was selected. Started once in the notch window (main.tsx). */
 let started = false;
+let fallbackTold = false;
 export function startTranslateSelection() {
   if (started) return;
   started = true;
@@ -284,7 +287,7 @@ export function startTranslateSelection() {
   };
   syncEnhanced();
   settings.subscribe(syncEnhanced);
-  windowShell.onTranslateSelection((text, password, error) => {
+  windowShell.onTranslateSelection((text, password, error, ocrFallback) => {
     // Defence in depth: a password refusal never carries text onward, whatever arrived with it.
     const source = password ? "" : text.trim();
     if (!source) {
@@ -310,7 +313,11 @@ export function startTranslateSelection() {
       pendingSelection.set({ id, source: "", text: "", error: note });
       return show({ id, state: "error", origin: "selection", source: "", text: note, truncated: false }, 4000);
     }
-    const { id, stop } = beginTranslateRun(source, "selection", true);
+    // Enhanced OCR switched on but Windows' OCR read (component missing or failed): say so
+    // on the result card, once per run — every pick after that would only nag.
+    const note = ocrFallback && !fallbackTold ? t("Windows OCR hat statt der erweiterten Texterkennung gelesen") : undefined;
+    if (note) fallbackTold = true;
+    const { id, stop } = beginTranslateRun(source, "selection", true, note);
     void translate(id, source, stop);
   });
 }

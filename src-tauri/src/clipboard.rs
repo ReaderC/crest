@@ -1020,7 +1020,7 @@ fn qr_in(img: &image::RgbaImage) -> Option<String> {
 #[cfg(windows)]
 async fn ocr_text(picture: Picture) -> Result<Option<String>, String> {
     let read = move || picture.rgba().ok_or_else(|| "failed".to_string()).and_then(|img| crate::capture::find::read_picture(&img));
-    let text = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())??;
+    let (text, _) = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())??;
     Ok((!text.trim().is_empty()).then_some(text))
 }
 
@@ -1409,7 +1409,7 @@ mod tests {
     #[ignore]
     fn ocr_reads_a_screenshot_line_by_line() {
         let img = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/media/features/clipboard.png")).unwrap().to_rgba8();
-        let text = crate::capture::find::read_picture(&img).unwrap();
+        let (text, _) = crate::capture::find::read_picture(&img).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines.contains(&"Clipboard") && lines.contains(&"Nothing copied yet"), "{text}");
     }

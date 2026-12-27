@@ -490,7 +490,7 @@ fn take_shot(mode: &str, monitor: Option<&str>, dir: &Path, owner: isize) -> Res
 /// The text in a screen region the user picks, read by OCR (find.rs, enhanced when on): the OCR translate
 /// shortcut (shell.rs). The copy stays in memory — nothing is saved and the clipboard is untouched.
 /// None when the pick was cancelled; "no-ocr" without an OCR language, "failed" when the read fails.
-pub(crate) fn ocr_region(app: &AppHandle) -> Result<Option<String>, String> {
+pub(crate) fn ocr_region(app: &AppHandle) -> Result<Option<(String, bool)>, String> {
     // One pick at a time: a second press while the overlay is up does nothing.
     static PICKING: AtomicBool = AtomicBool::new(false);
     if PICKING.swap(true, Ordering::SeqCst) {
@@ -505,7 +505,7 @@ pub(crate) fn ocr_region(app: &AppHandle) -> Result<Option<String>, String> {
     done
 }
 
-fn ocr_pick(app: &AppHandle) -> Result<Option<String>, String> {
+fn ocr_pick(app: &AppHandle) -> Result<Option<(String, bool)>, String> {
     let owner = app.get_webview_window("notch").map(|w| own_hwnd(&w)).unwrap_or(0);
     let _hold = Hold::new(app);
     unsafe {

@@ -62,7 +62,16 @@ fn dir(app: &AppHandle) -> Result<PathBuf, String> {
             let old = old.join("ppocr");
             if old != dir && ready_in(&old) && std::fs::create_dir_all(&dir).is_ok() {
                 for name in FILES {
-                    let _ = std::fs::rename(old.join(name), dir.join(name));
+                    // Rename can fail across volumes or onto a partial copy already in the new
+                    // folder; fall back to copying, and only drop the old file once the copy
+                    // landed, so a failed move never splits the component across folders.
+                    let (from, to) = (old.join(name), dir.join(name));
+                    if std::fs::rename(&from, &to).is_err() && std::fs::copy(&from, &to).is_ok() {
+                        let _ = std::fs::remove_file(&from);
+                    }
+                }
+                if !ready_in(&dir) {
+                    crate::shell::log_line("enhanced OCR component migration from the roaming folder did not complete");
                 }
             }
         }
@@ -110,13 +119,15 @@ pub struct PpocrStatus {
 
 /// Off the main thread: `dir` touches the filesystem (and moves a component an older build
 /// left in the roaming folder), and a sync command would freeze every window while it does.
-/// Status only reports; the hashes are checked when the component is trusted or loaded.
+/// "ready" means the files are really there and match their pinned hashes — never the
+/// settings switch alone, so a component deleted or damaged behind Crest's back cannot
+/// keep showing as downloaded.
 #[tauri::command]
 pub async fn ppocr_status(app: AppHandle) -> PpocrStatus {
     tauri::async_runtime::spawn_blocking(move || {
         let Ok(dir) = dir(&app) else { return PpocrStatus { state: "absent", bytes: 0 } };
         let bytes = FILES.iter().filter_map(|name| std::fs::metadata(dir.join(name)).ok()).map(|m| m.len()).sum();
-        PpocrStatus { state: if ready_in(&dir) { "ready" } else { "absent" }, bytes }
+        PpocrStatus { state: if verified_in(&dir) { "ready" } else { "absent" }, bytes }
     })
     .await
     .unwrap_or(PpocrStatus { state: "absent", bytes: 0 })
@@ -159,22 +170,24 @@ pub async fn ppocr_remove(app: AppHandle) -> Result<(), String> {
     let _busy = busy()?;
     tauri::async_runtime::spawn_blocking(move || {
         let dir = dir(&app)?;
-        ENABLED.store(false, Ordering::SeqCst);
         // Drop the sessions first; the runtime library itself stays mapped once loaded, so its
         // file may refuse deletion until Crest restarts — say so instead of faking success.
         *SESSIONS.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        let mut failed = false;
+        // The library goes first: it is the one file that can refuse (still mapped), and if
+        // it does, nothing else has been touched — the component stays whole for the removal
+        // after a restart instead of losing its models now and reporting "absent" then.
+        let dll = dir.join("onnxruntime.dll");
+        if dll.is_file() && std::fs::remove_file(&dll).is_err() {
+            return Err("in-use".into());
+        }
         for name in FILES {
             let file = dir.join(name);
             if file.is_file() && std::fs::remove_file(&file).is_err() {
-                failed = true;
+                return Err("in-use".into());
             }
         }
-        if failed {
-            Err("in-use".into())
-        } else {
-            Ok(())
-        }
+        ENABLED.store(false, Ordering::SeqCst);
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -572,45 +585,187 @@ pub(crate) fn read_lines(rgba: &image::RgbaImage) -> Result<Vec<(String, Rect)>,
     read_lines_with(sessions, rgba).ok_or_else(|| "detection failed".to_string())
 }
 
-fn read_lines_with(sessions: &mut Sessions, rgba: &image::RgbaImage) -> Option<Vec<(String, Rect)>> {
-    let (width, height) = (rgba.width() as i32, rgba.height() as i32);
-    // Detection runs on a copy whose sides are multiples of 32, longest side at most 1600:
-    // screen text is small, and shrinking a wide pick to 960 breaks one line into fragments.
-    let scale = (1600.0 / width.max(height) as f32).min(1.0);
-    let side = |v: i32| (((v as f32 * scale) as i32 + 31) / 32 * 32).max(32) as usize;
-    let (dw, dh) = (side(width), side(height));
-    let input = tensor(rgba, dw, dh, [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
-    let (_, prob) = run(&mut sessions.det, [1, 3, dh, dw], input).ok()?;
-    if prob.len() < dw * dh {
-        return None;
-    }
-    let mut boxes: Vec<Box2> = boxes_from(&prob, dw, dh)
-        .into_iter()
-        .map(|b| {
-            let back = |v: i32, from: usize, to: i32| (v as f32 * to as f32 / from as f32).round() as i32;
-            unclip(
-                Box2 { x: back(b.x, dw, width), y: back(b.y, dh, height), w: back(b.w, dw, width).max(1), h: back(b.h, dh, height).max(1) },
-                1.5,
-                width,
-                height,
-            )
-        })
-        .filter(|b| b.w >= 4 && b.h >= 4)
-        .collect();
-    sort_boxes(&mut boxes);
+/// Detection tiles for a picture: one tile up to 1600 a side; wider or taller picks (an
+/// ultrawide screen framed whole, a tall page) are cut into overlapping 1600 tiles instead
+/// of shrinking the whole picture to 1600, which erases small text. The tile grows past
+/// 1600 only when the picture is so large that 1600 tiles would pass 36 of them.
+fn tiles(width: i32, height: i32) -> Vec<(i32, i32, i32, i32)> {
+    let tile = 1600.max((width.max(height) + 5) / 6);
+    let starts = |len: i32| -> Vec<i32> {
+        if len <= tile {
+            return vec![0];
+        }
+        // A fifth of overlap, so a line crossing a cut is whole in one of the two tiles.
+        let step = tile * 4 / 5;
+        let mut out = vec![0];
+        while out.last().unwrap() + tile < len {
+            out.push((out.last().unwrap() + step).min(len - tile));
+        }
+        out
+    };
     let mut out = Vec::new();
+    for y in starts(height) {
+        for x in starts(width) {
+            out.push((x, y, tile.min(width - x), tile.min(height - y)));
+        }
+    }
+    out
+}
+
+/// Boxes from overlapping tiles: the same line found twice keeps one copy, and fragments of
+/// one long line cut by a tile edge join back into a single box (recognition segments it).
+/// Separate columns on one row stay apart: their gap is wider than a line height.
+fn merge_boxes(boxes: Vec<Box2>) -> Vec<Box2> {
+    let iou = |a: &Box2, b: &Box2| {
+        let (x, y) = (a.x.max(b.x), a.y.max(b.y));
+        let (w, h) = ((a.x + a.w).min(b.x + b.w) - x, (a.y + a.h).min(b.y + b.h) - y);
+        if w <= 0 || h <= 0 {
+            return 0.0;
+        }
+        (w * h) as f32 / (a.w * a.h + b.w * b.h - w * h) as f32
+    };
+    let mut kept: Vec<Box2> = Vec::new();
     for b in boxes {
-        let crop = image::imageops::crop_imm(rgba, b.x as u32, b.y as u32, b.w as u32, b.h as u32).to_image();
-        // Recognition: height 48, width by aspect. The cap is the model's dynamic-shape
-        // maximum (3200 in its inference.yml), not the 320 of its training batch: squeezing
-        // a long line into 320 leaves the CTC decoder too few steps and reads as nothing.
-        let rw = ((48.0 * b.w as f32 / b.h as f32).ceil() as usize).clamp(16, 3200);
+        // A line cut by one tile's edge and whole in the next overlaps its whole copy: keep
+        // the larger box, or the cut copy wins by arriving first and the line loses its tail.
+        match kept.iter_mut().find(|k| iou(k, &b) > 0.6) {
+            Some(k) if b.w * b.h > k.w * k.h => *k = b,
+            Some(_) => {}
+            None => kept.push(b),
+        }
+    }
+    sort_boxes(&mut kept);
+    let mut merged: Vec<Box2> = Vec::new();
+    for b in kept {
+        match merged.last_mut() {
+            Some(last) if {
+                let overlap = (last.y + last.h).min(b.y + b.h) - last.y.max(b.y);
+                overlap > last.h.min(b.h) / 2 && b.x >= last.x && b.x - (last.x + last.w) < last.h.max(b.h) * 3 / 2
+            } =>
+            {
+                let (x, y) = (last.x.min(b.x), last.y.min(b.y));
+                last.w = (last.x + last.w).max(b.x + b.w) - x;
+                last.h = (last.y + last.h).max(b.y + b.h) - y;
+                last.x = x;
+                last.y = y;
+            }
+            _ => merged.push(b),
+        }
+    }
+    merged
+}
+
+/// Two recognition segments joined at their overlap: the longest suffix of the first that
+/// repeats as the second's prefix is said once.
+fn join_segments(first: &str, second: &str) -> String {
+    let a: Vec<char> = first.chars().collect();
+    let b: Vec<char> = second.chars().collect();
+    for n in (1..=a.len().min(b.len())).rev() {
+        if a[a.len() - n..] == b[..n] {
+            return format!("{first}{}", b[n..].iter().collect::<String>());
+        }
+    }
+    // No shared text at the seam: a word split there still reads as one word only when both
+    // sides are letters; anything else gets the space the line would have had.
+    let word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric());
+    if word(a.last()) && word(b.first()) {
+        format!("{first}{second}")
+    } else {
+        format!("{first} {second}")
+    }
+}
+
+/// One line box read: height 48, width by aspect, capped at the model's dynamic-shape
+/// maximum (3200 in its inference.yml, not the 320 of its training batch — squeezing a long
+/// line into 320 leaves the CTC decoder too few steps and reads as nothing). A line wider
+/// than the cap allows is read in overlapping segments instead of being squeezed.
+fn recognize(sessions: &mut Sessions, rgba: &image::RgbaImage, b: &Box2) -> String {
+    // Up to twice the cap's aspect one squeezed read beats segment seams (verified offline
+    // on a 5120-wide pick); past that the squeeze empties the read, so segment. Segments
+    // overlap by four line heights: a seam through a word is read whole in one of the two
+    // segments, and join_segments says the shared text once.
+    let seg_w = if b.w <= b.h * 120 { b.w } else { (b.h * 48).max(1) };
+    let mut starts = vec![0];
+    while starts.last().unwrap() + seg_w < b.w {
+        starts.push((starts.last().unwrap() + seg_w - b.h * 4).min(b.w - seg_w));
+    }
+    let mut text = String::new();
+    for x in starts {
+        let crop = image::imageops::crop_imm(rgba, (b.x + x) as u32, b.y as u32, seg_w.min(b.w - x) as u32, b.h as u32).to_image();
+        let rw = ((48.0 * crop.width() as f32 / b.h as f32).ceil() as usize).clamp(16, 3200);
         let input = tensor(&crop, rw, 48, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5]);
         let Ok((shape, logits)) = run(&mut sessions.rec, [1, 3, 48, rw], input) else { continue };
         if shape.len() != 3 || shape.iter().any(|n| *n <= 0) {
             continue;
         }
-        let text = ctc_decode(&logits, shape[1] as usize, shape[2] as usize, &sessions.dict);
+        let part = ctc_decode(&logits, shape[1] as usize, shape[2] as usize, &sessions.dict);
+        if part.is_empty() {
+            continue;
+        }
+        text = if text.is_empty() { part } else { join_segments(&text, &part) };
+    }
+    text
+}
+
+/// Ruby annotations (furigana) over Japanese text read as stray kana lines between the body
+/// lines and poison the translation. A line far shorter than the body lines and sitting
+/// directly on top of one is annotation, not text, and goes. Conservative on purpose: the
+/// line below must be body-sized, the gap a fraction of its height, and the small line
+/// narrower than it — footnotes (below the body, stacked at their own size) stay.
+fn drop_ruby(boxes: Vec<Box2>) -> Vec<Box2> {
+    if boxes.len() < 2 {
+        return boxes;
+    }
+    let mut heights: Vec<i32> = boxes.iter().map(|b| b.h).collect();
+    heights.sort_unstable();
+    // The body size: the upper quartile, so a page half ruby does not drag the reference down.
+    let body = heights[heights.len() * 3 / 4].max(1);
+    boxes
+        .iter()
+        .filter(|b| {
+            let ruby = b.h * 20 < body * 13
+                && boxes.iter().any(|below| {
+                    below.h * 5 >= body * 4
+                        && b.w * 5 < below.w * 3
+                        && b.x < below.x + below.w
+                        && below.x < b.x + b.w
+                        && (0..=below.h * 3 / 5).contains(&(below.y - (b.y + b.h)))
+                });
+            !ruby
+        })
+        .copied()
+        .collect()
+}
+
+fn read_lines_with(sessions: &mut Sessions, rgba: &image::RgbaImage) -> Option<Vec<(String, Rect)>> {
+    let (width, height) = (rgba.width() as i32, rgba.height() as i32);
+    // Detection at native size per tile (sides multiples of 32): shrinking a wide pick to
+    // one 1600 picture breaks lines into fragments and loses small text outright.
+    let mut boxes: Vec<Box2> = Vec::new();
+    for (tx, ty, tw, th) in tiles(width, height) {
+        let tile = image::imageops::crop_imm(rgba, tx as u32, ty as u32, tw as u32, th as u32).to_image();
+        let side = |v: i32| (((v + 31) / 32 * 32).max(32)) as usize;
+        let (dw, dh) = (side(tw), side(th));
+        let input = tensor(&tile, dw, dh, [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
+        let (_, prob) = run(&mut sessions.det, [1, 3, dh, dw], input).ok()?;
+        if prob.len() < dw * dh {
+            return None;
+        }
+        boxes.extend(boxes_from(&prob, dw, dh).into_iter().map(|b| {
+            let back = |v: i32, from: usize, to: i32| (v as f32 * to as f32 / from as f32).round() as i32;
+            unclip(
+                Box2 { x: tx + back(b.x, dw, tw), y: ty + back(b.y, dh, th), w: back(b.w, dw, tw).max(1), h: back(b.h, dh, th).max(1) },
+                1.5,
+                width,
+                height,
+            )
+        }));
+    }
+    let mut boxes: Vec<Box2> = drop_ruby(merge_boxes(boxes).into_iter().filter(|b| b.w >= 4 && b.h >= 4).collect());
+    sort_boxes(&mut boxes);
+    let mut out = Vec::new();
+    for b in boxes {
+        let text = recognize(sessions, rgba, &b);
         if !text.is_empty() {
             out.push((text, Rect { x: b.x, y: b.y, w: b.w, h: b.h }));
         }
@@ -620,7 +775,7 @@ fn read_lines_with(sessions: &mut Sessions, rgba: &image::RgbaImage) -> Option<V
 
 #[cfg(test)]
 mod tests {
-    use super::{boxes_from, ctc_decode, parse_dict, sort_boxes, unclip, Box2};
+    use super::{boxes_from, ctc_decode, drop_ruby, join_segments, merge_boxes, parse_dict, sort_boxes, tiles, unclip, Box2};
 
     #[test]
     fn ctc_drops_blanks_and_repeats() {
@@ -661,6 +816,52 @@ mod tests {
             }
         }
         assert_eq!(boxes_from(&prob, w, h), [Box2 { x: 5, y: 5, w: 20, h: 5 }]);
+    }
+
+    #[test]
+    fn ultrawide_picks_tile_instead_of_shrinking() {
+        assert_eq!(tiles(800, 600).len(), 1);
+        let wide = tiles(5120, 1440);
+        assert_eq!(wide.len(), 4);
+        assert!(wide.iter().all(|&(_, _, w, h)| w <= 1600 && h <= 1600));
+        // The tiles cover the whole width with overlap.
+        assert_eq!(wide.last().unwrap().0 + wide.last().unwrap().2, 5120);
+        assert!(tiles(7680, 4320).len() <= 36);
+    }
+
+    #[test]
+    fn tile_boxes_dedupe_and_join_one_line() {
+        let merged = merge_boxes(vec![
+            Box2 { x: 0, y: 10, w: 1500, h: 30 },
+            Box2 { x: 4, y: 11, w: 1490, h: 29 },
+            Box2 { x: 1480, y: 10, w: 1500, h: 30 },
+            Box2 { x: 0, y: 100, w: 400, h: 30 },
+            Box2 { x: 900, y: 100, w: 400, h: 30 },
+        ]);
+        assert_eq!(merged.len(), 3);
+        assert_eq!((merged[0].x, merged[0].w), (0, 2980));
+    }
+
+    #[test]
+    fn segments_join_at_the_overlap() {
+        assert_eq!(join_segments("the quick brown", "brown fox"), "the quick brown fox");
+        assert_eq!(join_segments("hello wor", "world"), "hello world");
+    }
+
+    #[test]
+    fn ruby_lines_drop_but_footnotes_stay() {
+        let body = |y| Box2 { x: 0, y, w: 600, h: 36 };
+        let kept = drop_ruby(vec![
+            Box2 { x: 100, y: 82, w: 60, h: 14 },
+            body(100),
+            Box2 { x: 200, y: 182, w: 60, h: 14 },
+            body(200),
+            // A footnote under the body, at ruby size but below and stacked: kept.
+            Box2 { x: 0, y: 300, w: 500, h: 16 },
+            Box2 { x: 0, y: 322, w: 500, h: 16 },
+        ]);
+        assert_eq!(kept.len(), 4);
+        assert!(kept.iter().all(|b| b.h >= 16));
     }
 
     #[test]

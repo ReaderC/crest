@@ -32,7 +32,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
       title: card.source.replace(/\s+/g, " ").trim() || t("Übersetzen"),
       // The busy text's own ellipsis gives way to the card's animated dots (NoticeCard.tsx), so a long wait
       // still reads as working rather than stuck.
-      text: card.state === "busy" ? card.text.replace(/\s*…$/, "") : card.text,
+      text: (card.state === "busy" ? card.text.replace(/\s*…$/, "") : card.text) + (card.note && card.state !== "busy" ? ` (${card.note})` : ""),
       busy: card.state === "busy",
       speed: settings.get().translate.cardSpeed,
       lifetimeMs: card.ms,

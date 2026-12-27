@@ -2555,6 +2555,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "Un pack de langue est déjà en cours d'installation ou de suppression",
  "Das Sprachpaket wurde nicht entfernt": "Le module linguistique n'a pas été supprimé",
  "Erweiterte Texterkennung": "Reconnaissance de texte améliorée",
+ "Windows OCR hat statt der erweiterten Texterkennung gelesen": "Reconnaissance de texte améliorée indisponible ; Windows OCR a lu ceci",
  "Unterschied": "Différence",
  "Heruntergeladen ({mb} MB)": "Téléchargé ({mb} Mo)",
  "Die Komponente wurde nicht heruntergeladen": "Le composant n'a pas été téléchargé",
