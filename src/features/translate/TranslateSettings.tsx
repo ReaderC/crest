@@ -35,14 +35,17 @@ export function TranslateSettings() {
         />
       </Row>
       <Row icon="translate" label={t("Anbieter")} hint={t("Übersetzt mit deinem eigenen DeepL-API-Schlüssel (Free oder Pro) oder dem in Ask eingestellten Anbieter. Der Text geht dann an ihn.")}>
-        <div className="flex items-center gap-4">
-          <Captioned caption="DeepL">
-            <Switch label={t("DeepL nutzen")} checked={s.translate.deepl} onChange={(deepl) => set(deepl ? { deepl, provider: false } : { deepl })} />
-          </Captioned>
-          <Captioned caption="Ask">
-            <Switch label={t("Anbieter von Ask nutzen")} checked={s.translate.provider} onChange={(provider) => set(provider ? { provider, deepl: false } : { provider })} />
-          </Captioned>
-        </div>
+        <Segmented
+          id="translate-provider"
+          label={t("Anbieter")}
+          value={s.translate.deepl ? "deepl" : s.translate.provider ? "ask" : "local"}
+          options={[
+            { value: "local", label: t("Lokal") },
+            { value: "deepl", label: "DeepL" },
+            { value: "ask", label: "Ask" },
+          ]}
+          onChange={(v) => set({ deepl: v === "deepl", provider: v === "ask" })}
+        />
       </Row>
       {s.translate.deepl && (
         <SecretRow
