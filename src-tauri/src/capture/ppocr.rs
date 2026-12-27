@@ -260,7 +260,7 @@ fn sessions(dir: &Path) -> Result<(), String> {
         .map_err(|e| e.clone())?;
     let build = |name: &str| -> Result<ort::session::Session, String> {
         let builder = ort::session::Session::builder(env).map_err(|e| e.to_string())?;
-        let builder = builder.with_intra_threads(4).map_err(|e| e.to_string())?;
+        let mut builder = builder.with_intra_threads(4).map_err(|e| e.to_string())?;
         builder.commit_from_file(dir.join(name)).map_err(|e| e.to_string())
     };
     let yml = std::fs::read_to_string(dir.join("dict.yml")).map_err(|e| e.to_string())?;
