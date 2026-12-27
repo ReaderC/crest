@@ -489,6 +489,10 @@ pub(crate) fn ocr_region(app: &AppHandle) -> Result<Option<String>, String> {
     if PICKING.swap(true, Ordering::SeqCst) {
         return Ok(None);
     }
+    // The shortcut may be Alt plus a key: mask Alt so its release does not activate the menu bar
+    // of the app behind the pick overlay (clipboard::mask_alt).
+    #[cfg(windows)]
+    crate::clipboard::mask_alt();
     let done = ocr_pick(app);
     PICKING.store(false, Ordering::SeqCst);
     done

@@ -521,7 +521,7 @@ fn copy_selection() -> String {
             thread::sleep(Duration::from_millis(150));
         }
         let sent = unsafe { SendInput(&ctrl_c(), std::mem::size_of::<INPUT>() as i32) };
-        if sent < 9 {
+        if sent < 11 {
             // Blocked (UIPI, a higher-integrity window in front): nothing was pressed, nothing to wait for.
             CAPTURING.store(false, Ordering::Relaxed);
             return String::new();
@@ -572,16 +572,33 @@ fn copy_selection() -> String {
     text
 }
 
+/// A harmless key (VK 0xE8, unassigned; AutoHotkey's menu mask) pressed and let go while Alt may
+/// still be held. Windows activates the menu bar when Alt is released with nothing else pressed in
+/// between, which in a browser steals focus from the page and drops the selection before the copy
+/// lands; the mask key counts as that something else, so neither the synthetic Alt release below
+/// nor the user's physical one afterwards opens a menu.
+#[cfg(windows)]
+pub fn mask_alt() {
+    let key = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: flags, ..Default::default() } },
+    };
+    unsafe { SendInput(&[key(Default::default()), key(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32) };
+}
+
 /// Ctrl+C, with every modifier let go first — Ctrl included — so the chord is clean even while the
 /// shortcut's keys are still physically held: held Alt or Shift would turn it into another
-/// combination in the app in front. Their physical release afterwards is harmless.
+/// combination in the app in front. The mask key goes first so letting Alt go does not activate
+/// the menu bar of the app in front (see mask_alt); their physical release afterwards is harmless.
 #[cfg(windows)]
-fn ctrl_c() -> [INPUT; 9] {
+fn ctrl_c() -> [INPUT; 11] {
     let key = |vk: VIRTUAL_KEY, flags| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
     };
     [
+        key(VIRTUAL_KEY(0xE8), Default::default()),
+        key(VIRTUAL_KEY(0xE8), KEYEVENTF_KEYUP),
         key(VK_MENU, KEYEVENTF_KEYUP),
         key(VK_SHIFT, KEYEVENTF_KEYUP),
         key(VK_LWIN, KEYEVENTF_KEYUP),
