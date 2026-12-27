@@ -508,7 +508,8 @@ fn uia_read(read: bool) -> Uia {
 fn copy_selection() -> String {
     let before = arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
     let seq = unsafe { GetClipboardSequenceNumber() };
-    let front = unsafe { GetForegroundWindow() };
+    // As an integer: the late-copy watcher below takes it to another thread, and HWND is not Send.
+    let front = unsafe { GetForegroundWindow() }.0 as isize;
     CAPTURING.store(true, Ordering::Relaxed);
     // The shortcut's own keys are often still physically held when this runs, and a synthetic chord
     // sent into that state can be swallowed by the app in front (a browser selection then reads as
@@ -536,7 +537,7 @@ fn copy_selection() -> String {
         // goes back, so the selection is not left on the clipboard to be pasted or recorded later.
         thread::spawn(move || {
             let landed = wait_for(Duration::from_millis(2400), || unsafe { GetClipboardSequenceNumber() } != seq);
-            if landed && unsafe { GetForegroundWindow() } == front {
+            if landed && unsafe { GetForegroundWindow() }.0 as isize == front {
                 let copied = unsafe { GetClipboardSequenceNumber() };
                 if unsafe { GetClipboardSequenceNumber() } == copied {
                     let _ = crate::vault::copy_private(before.as_deref().unwrap_or(""), false);
