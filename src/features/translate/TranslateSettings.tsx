@@ -149,7 +149,7 @@ function OcrSection({ nameOf, enabled, onEnabled }: { nameOf: (code: string) => 
           }}
         />
       </Row>
-      {view === "windows" ? <OcrPacks nameOf={nameOf} /> : <EnhancedOcr enabled={enabled} onEnabled={onEnabled} />}
+      {view === "windows" ? <OcrPacks nameOf={nameOf} /> : <EnhancedOcr />}
     </>
   );
 }
@@ -236,7 +236,7 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
  * mixed-script text in one pass. The switch only takes effect once it is downloaded;
  * removing it falls back to Windows' OCR.
  */
-function EnhancedOcr({ enabled, onEnabled }: { enabled: boolean; onEnabled: (v: boolean) => void }) {
+function EnhancedOcr() {
   const [status, setStatus] = useState<{ state: "absent" | "ready"; bytes: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -282,7 +282,6 @@ function EnhancedOcr({ enabled, onEnabled }: { enabled: boolean; onEnabled: (v: 
               {busy ? t("Wird geladen …") : t("Entfernen")}
             </Button>
           )}
-          <Switch label={t("Erweiterte Texterkennung")} checked={enabled && ready} onChange={(v) => ready && onEnabled(v)} />
         </div>
       </Row>
       {error && (
