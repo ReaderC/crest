@@ -2555,7 +2555,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "言語パックのインストールまたは削除が進行中です",
  "Das Sprachpaket wurde nicht entfernt": "言語パックは削除されませんでした",
  "Erweiterte Texterkennung": "拡張テキスト認識",
- "Windows OCR hat statt der erweiterten Texterkennung gelesen": "拡張テキスト認識が利用できないため、Windows OCRで読み取りました",
+ "Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten": "拡張テキスト認識が使えません。Windows OCR で読み取りました。この表示を消すには設定で Windows OCR に切り替えてください",
  "Unterschied": "違い",
  "Heruntergeladen ({mb} MB)": "ダウンロード済み（{mb} MB）",
  "Die Komponente wurde nicht heruntergeladen": "コンポーネントをダウンロードできませんでした",

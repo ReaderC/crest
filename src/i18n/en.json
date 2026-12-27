@@ -2555,7 +2555,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "A language pack is already being installed or removed",
  "Das Sprachpaket wurde nicht entfernt": "The language pack was not removed",
  "Erweiterte Texterkennung": "Enhanced text recognition",
- "Windows OCR hat statt der erweiterten Texterkennung gelesen": "Windows OCR read this instead of the enhanced text recognition",
+ "Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten": "Enhanced text recognition unavailable; Windows OCR read this. Switch to Windows OCR in Settings to turn this note off",
  "Unterschied": "Difference",
  "Heruntergeladen ({mb} MB)": "Downloaded ({mb} MB)",
  "Die Komponente wurde nicht heruntergeladen": "The component was not downloaded",

@@ -2286,7 +2286,7 @@ export const windowShell = {
     const off = listen<unknown>("notch://translate-selection", (e) => {
       const p = e.payload as { text?: unknown; password?: unknown; error?: unknown; ocrFallback?: unknown } | null;
       if (!p || typeof p.text !== "string") return;
-      handler(p.text, p.password === true, typeof p.error === "string" ? p.error : undefined, p.ocrFallback === true);
+      handler(p.text, p.password === true, typeof p.error === "string" ? p.error : undefined, typeof p.ocrFallback === "boolean" ? p.ocrFallback : undefined);
     });
     return () => void off.then((f) => f());
   },

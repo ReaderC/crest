@@ -2555,7 +2555,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "Языковой пакет уже устанавливается или удаляется",
  "Das Sprachpaket wurde nicht entfernt": "Языковой пакет не был удалён",
  "Erweiterte Texterkennung": "Расширенное распознавание текста",
- "Windows OCR hat statt der erweiterten Texterkennung gelesen": "Улучшенное распознавание текста недоступно; прочитал Windows OCR",
+ "Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten": "Улучшенное распознавание недоступно; прочитал Windows OCR. Переключитесь на Windows OCR в настройках, чтобы убрать это уведомление",
  "Unterschied": "Различие",
  "Heruntergeladen ({mb} MB)": "Загружено ({mb} МБ)",
  "Die Komponente wurde nicht heruntergeladen": "Компонент не был загружен",

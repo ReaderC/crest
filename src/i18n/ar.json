@@ -2555,7 +2555,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "يتم بالفعل تثبيت حزمة لغة أو إزالتها",
  "Das Sprachpaket wurde nicht entfernt": "لم تتم إزالة حزمة اللغة",
  "Erweiterte Texterkennung": "التعرف المحسّن على النص",
- "Windows OCR hat statt der erweiterten Texterkennung gelesen": "التعرف المحسّن على النص غير متاح؛ قرأ Windows OCR هذا",
+ "Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten": "التعرف المحسّن غير متاح؛ قرأ Windows OCR. بدّل إلى Windows OCR في الإعدادات لإيقاف هذا التنبيه",
  "Unterschied": "الفرق",
  "Heruntergeladen ({mb} MB)": "تم التنزيل ({mb} ميغابايت)",
  "Die Komponente wurde nicht heruntergeladen": "لم يتم تنزيل المكوّن",

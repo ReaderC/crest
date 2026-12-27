@@ -2555,7 +2555,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "भाषा पैक पहले से स्थापित या हटाया जा रहा है",
  "Das Sprachpaket wurde nicht entfernt": "भाषा पैक नहीं हटाया गया",
  "Erweiterte Texterkennung": "उन्नत पाठ पहचान",
- "Windows OCR hat statt der erweiterten Texterkennung gelesen": "उन्नत टेक्स्ट पहचान उपलब्ध नहीं है; Windows OCR ने यह पढ़ा",
+ "Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten": "उन्नत टेक्स्ट पहचान उपलब्ध नहीं है; Windows OCR ने यह पढ़ा। इस सूचना को बंद करने के लिए सेटिंग में Windows OCR चुनें",
  "Unterschied": "अंतर",
  "Heruntergeladen ({mb} MB)": "डाउनलोड किया गया ({mb} MB)",
  "Die Komponente wurde nicht heruntergeladen": "घटक डाउनलोड नहीं हुआ",

@@ -2555,7 +2555,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "Ya se está instalando o eliminando un paquete de idioma",
  "Das Sprachpaket wurde nicht entfernt": "El paquete de idioma no se eliminó",
  "Erweiterte Texterkennung": "Reconocimiento de texto mejorado",
- "Windows OCR hat statt der erweiterten Texterkennung gelesen": "Reconocimiento de texto mejorado no disponible; lo leyó Windows OCR",
+ "Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten": "Reconocimiento mejorado no disponible; lo leyó Windows OCR. Cambia a Windows OCR en Ajustes para desactivar este aviso",
  "Unterschied": "Diferencia",
  "Heruntergeladen ({mb} MB)": "Descargado ({mb} MB)",
  "Die Komponente wurde nicht heruntergeladen": "El componente no se descargó",

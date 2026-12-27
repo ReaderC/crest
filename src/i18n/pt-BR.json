@@ -2555,7 +2555,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "Um pacote de idioma já está sendo instalado ou removido",
  "Das Sprachpaket wurde nicht entfernt": "O pacote de idioma não foi removido",
  "Erweiterte Texterkennung": "Reconhecimento de texto aprimorado",
- "Windows OCR hat statt der erweiterten Texterkennung gelesen": "Reconhecimento de texto aprimorado indisponível; o Windows OCR leu isto",
+ "Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten": "Reconhecimento aprimorado indisponível; o Windows OCR leu isto. Mude para Windows OCR nas configurações para desligar este aviso",
  "Unterschied": "Diferença",
  "Heruntergeladen ({mb} MB)": "Baixado ({mb} MB)",
  "Die Komponente wurde nicht heruntergeladen": "O componente não foi baixado",

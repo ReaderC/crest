@@ -52,6 +52,8 @@ export const pendingSelection = createStore<{ id: number; source: string; text: 
  * is still not kept past its card.
  */
 export const liveSelection = createStore<{ id: number; source: string } | null>(null);
+/** Which OCR engine read the current source (null for a plain selection): the tool's bottom line names it, like it names the translation engine. */
+export const ocrEngine = createStore<"enhanced" | "windows" | "fallback" | null>(null);
 
 function clearLive(id: number) {
   if (liveSelection.get()?.id === id) liveSelection.set(null);
@@ -270,7 +272,6 @@ async function translate(id: number, source: string, stop: AbortController) {
 
 /** The shortcut's text: "" when nothing was selected. Started once in the notch window (main.tsx). */
 let started = false;
-let fallbackTold = false;
 export function startTranslateSelection() {
   if (started) return;
   started = true;
@@ -313,11 +314,10 @@ export function startTranslateSelection() {
       pendingSelection.set({ id, source: "", text: "", error: note });
       return show({ id, state: "error", origin: "selection", source: "", text: note, truncated: false }, 4000);
     }
-    // Enhanced OCR switched on but Windows' OCR read (component missing or failed): say so
-    // on the result card, once per run — every pick after that would only nag.
-    const note = ocrFallback && !fallbackTold ? t("Windows OCR hat statt der erweiterten Texterkennung gelesen") : undefined;
-    if (note) fallbackTold = true;
-    const { id, stop } = beginTranslateRun(source, "selection", true, note);
+    // Name the engine that read this in the tool's bottom line; a fallback says so there
+    // instead of passing as the enhanced read.
+    ocrEngine.set(ocrFallback === undefined ? null : ocrFallback ? "fallback" : settings.get().translate.ocrEnhanced ? "enhanced" : "windows");
+    const { id, stop } = beginTranslateRun(source, "selection", true);
     void translate(id, source, stop);
   });
 }

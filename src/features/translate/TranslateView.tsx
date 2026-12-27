@@ -14,7 +14,7 @@ import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
 import { notchOpen } from "../../notch/useNotchState";
 import { LANGS, MAX_CHARS, joinLines, linesOf, panelCardAction, panelCardOnHide, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
-import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, liveSelection, onTranslateRunSuperseded, pendingSelection, selectionCard, showTranslateCard } from "./selection";
+import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, liveSelection, ocrEngine, onTranslateRunSuperseded, pendingSelection, selectionCard, showTranslateCard } from "./selection";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -112,6 +112,7 @@ export function TranslateView() {
   // result lands. pendingSelection bridges the frame between the run ending and the effect below
   // adopting it into the draft, so the fields never flash back to the old text.
   const live = liveSelection.use();
+  const ocr = ocrEngine.use();
   const pending = pendingSelection.use();
   const text = live?.source ?? pending?.source ?? draftText;
   const busy = panelBusy || !!live;
@@ -438,7 +439,14 @@ export function TranslateView() {
       )}
 
       <div className="flex h-7 items-center gap-2 text-caption text-label-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2">{note}</div>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {note}
+          {ocr && (
+            <span className={`truncate ${ocr === "fallback" ? "text-orange" : ""}`} title={ocr === "fallback" ? t("Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten") : undefined}>
+              {ocr === "enhanced" ? t("Erweiterte Texterkennung") : ocr === "windows" ? "Windows OCR" : t("Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten")}
+            </span>
+          )}
+        </div>
         <span className={`tabular-nums ${text.length > MAX_CHARS ? "text-orange" : ""}`}>
           {text.length.toLocaleString(locale())} / {MAX_CHARS.toLocaleString(locale())}
         </span>

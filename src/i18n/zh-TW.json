@@ -2554,7 +2554,7 @@
  "Ein Sprachpaket wird bereits installiert oder entfernt": "已有語言包正在安裝或解除安裝",
  "Das Sprachpaket wurde nicht entfernt": "語言套件未能解除安裝",
  "Erweiterte Texterkennung": "增強 OCR",
- "Windows OCR hat statt der erweiterten Texterkennung gelesen": "增強 OCR 無法使用，已改用 Windows OCR",
+ "Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten": "增強 OCR 不可用，已回退到 Windows OCR。到設定切換到 Windows OCR 可關閉此提示",
  "Unterschied": "區別",
  "Heruntergeladen ({mb} MB)": "已下載（{mb} MB）",
  "Die Komponente wurde nicht heruntergeladen": "元件未能下載",
