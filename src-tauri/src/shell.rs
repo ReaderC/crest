@@ -450,6 +450,11 @@ fn install_crash_log(dir: PathBuf) {
     }));
 }
 
+/// A line worth keeping beside the crashes (a fallback that must not be silent, say).
+pub(crate) fn log_line(text: &str) {
+    append(text);
+}
+
 /// Uncaught frontend errors (the page can't write files itself). Capped so a runaway message can't fill the disk.
 #[tauri::command]
 pub fn crash_log(text: String) {

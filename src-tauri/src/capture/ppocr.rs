@@ -96,23 +96,39 @@ pub(crate) fn active() -> bool {
     ENABLED.load(Ordering::SeqCst) && known_dir().is_some_and(|d| ready_in(&d))
 }
 
+/// Switched on in the settings, whether or not the component is usable: a fallback to
+/// Windows' OCR while this is on is worth a log line, never silent.
+pub(crate) fn enabled() -> bool {
+    ENABLED.load(Ordering::SeqCst)
+}
+
 #[derive(Serialize)]
 pub struct PpocrStatus {
     state: &'static str,
     bytes: u64,
 }
 
+/// Off the main thread: `dir` touches the filesystem (and moves a component an older build
+/// left in the roaming folder), and a sync command would freeze every window while it does.
+/// Status only reports; the hashes are checked when the component is trusted or loaded.
 #[tauri::command]
-pub fn ppocr_status(app: AppHandle) -> PpocrStatus {
-    let Ok(dir) = dir(&app) else { return PpocrStatus { state: "absent", bytes: 0 } };
-    let bytes = FILES.iter().filter_map(|name| std::fs::metadata(dir.join(name)).ok()).map(|m| m.len()).sum();
-    PpocrStatus { state: if ready_in(&dir) { "ready" } else { "absent" }, bytes }
+pub async fn ppocr_status(app: AppHandle) -> PpocrStatus {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(dir) = dir(&app) else { return PpocrStatus { state: "absent", bytes: 0 } };
+        let bytes = FILES.iter().filter_map(|name| std::fs::metadata(dir.join(name)).ok()).map(|m| m.len()).sum();
+        PpocrStatus { state: if ready_in(&dir) { "ready" } else { "absent" }, bytes }
+    })
+    .await
+    .unwrap_or(PpocrStatus { state: "absent", bytes: 0 })
 }
 
 #[tauri::command]
-pub fn ppocr_set_enabled(app: AppHandle, enabled: bool) {
-    let _ = dir(&app);
-    ENABLED.store(enabled, Ordering::SeqCst);
+pub async fn ppocr_set_enabled(app: AppHandle, enabled: bool) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        let _ = dir(&app);
+        ENABLED.store(enabled, Ordering::SeqCst);
+    })
+    .await;
 }
 
 /// One component change at a time, download or removal; released on drop, so a cancelled
@@ -543,22 +559,24 @@ fn run(session: &mut ort::session::Session, shape: [usize; 4], data: Vec<f32>) -
     Ok((shape.to_vec(), data.to_vec()))
 }
 
-/// The picture's text lines with their boxes, in reading order. None when the component is
-/// not ready or anything fails, so the caller falls back to Windows' OCR.
-pub(crate) fn read_lines(rgba: &image::RgbaImage) -> Option<Vec<(String, Rect)>> {
-    let dir = known_dir()?;
-    if !ready_in(&dir) || sessions(&dir).is_err() {
-        return None;
+/// The picture's text lines with their boxes, in reading order. Err says why the enhanced
+/// engine could not read, so the caller's fallback to Windows' OCR can log it.
+pub(crate) fn read_lines(rgba: &image::RgbaImage) -> Result<Vec<(String, Rect)>, String> {
+    let dir = known_dir().ok_or("component folder unknown")?;
+    if !ready_in(&dir) {
+        return Err("component files missing".into());
     }
+    sessions(&dir)?;
     let mut slot = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
-    let sessions = slot.as_mut()?;
-    read_lines_with(sessions, rgba)
+    let sessions = slot.as_mut().ok_or("sessions not built")?;
+    read_lines_with(sessions, rgba).ok_or_else(|| "detection failed".to_string())
 }
 
 fn read_lines_with(sessions: &mut Sessions, rgba: &image::RgbaImage) -> Option<Vec<(String, Rect)>> {
     let (width, height) = (rgba.width() as i32, rgba.height() as i32);
-    // Detection runs on a copy whose sides are multiples of 32, longest side at most 960.
-    let scale = (960.0 / width.max(height) as f32).min(1.0);
+    // Detection runs on a copy whose sides are multiples of 32, longest side at most 1600:
+    // screen text is small, and shrinking a wide pick to 960 breaks one line into fragments.
+    let scale = (1600.0 / width.max(height) as f32).min(1.0);
     let side = |v: i32| (((v as f32 * scale) as i32 + 31) / 32 * 32).max(32) as usize;
     let (dw, dh) = (side(width), side(height));
     let input = tensor(rgba, dw, dh, [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]);
@@ -583,8 +601,10 @@ fn read_lines_with(sessions: &mut Sessions, rgba: &image::RgbaImage) -> Option<V
     let mut out = Vec::new();
     for b in boxes {
         let crop = image::imageops::crop_imm(rgba, b.x as u32, b.y as u32, b.w as u32, b.h as u32).to_image();
-        // Recognition: height 48, width by aspect, at most 320 (the model's training shape).
-        let rw = ((48.0 * b.w as f32 / b.h as f32).ceil() as usize).clamp(16, 320);
+        // Recognition: height 48, width by aspect. The cap is the model's dynamic-shape
+        // maximum (3200 in its inference.yml), not the 320 of its training batch: squeezing
+        // a long line into 320 leaves the CTC decoder too few steps and reads as nothing.
+        let rw = ((48.0 * b.w as f32 / b.h as f32).ceil() as usize).clamp(16, 3200);
         let input = tensor(&crop, rw, 48, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5]);
         let Ok((shape, logits)) = run(&mut sessions.rec, [1, 3, 48, rw], input) else { continue };
         if shape.len() != 3 || shape.iter().any(|n| *n <= 0) {

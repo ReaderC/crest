@@ -225,22 +225,29 @@ fn on_open(held: bool, hidden: bool, bar_live: bool) -> Option<bool> {
 /// Every Crest window (the notch, the floating timer, ...) in or out of captures. "Out" ends at the user's choice
 /// (sharing.rs): with Hide Crest from screen sharing on, putting the windows back leaves them excluded.
 fn exclude(app: &AppHandle, on: bool) {
+    // The handles are read before the lock: `hwnd()` waits for the main thread, and the main
+    // thread itself runs a pass when a window gains focus (lib.rs) — holding the lock while
+    // waiting for it deadlocks the whole app (the settings opening after an OCR pick did).
+    // Inside the lock only raw Win32 runs, which never waits on the main thread.
+    let handles: Vec<(String, HWND)> = app
+        .webview_windows()
+        .into_iter()
+        .filter_map(|(label, w)| w.hwnd().ok().map(|hwnd| (label, hwnd)))
+        .collect();
     // The flags are read inside the pass: the end of a screenshot cannot put back an outdated one over the Hide Crest switch,
     // nor the notch over the live glass.
     let _one = one_at_a_time();
     let hidden = crate::sharing::hidden();
     let state = app.state::<CaptureState>();
     let (live, bar_live) = (state.live.load(Ordering::SeqCst), state.bar_live.load(Ordering::SeqCst));
-    for (label, w) in app.webview_windows() {
+    for (label, hwnd) in handles {
         // A hidden window (the settings kept after a close) stays untouched: switching its display
         // affinity brings it back on screen blank, its page already unmounted (#284). It takes the
         // flag when it opens again (refresh_exclusion).
-        if !matches!(w.is_visible(), Ok(true)) || matches!(w.is_minimized(), Ok(true)) {
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
             continue;
         }
-        if let Ok(hwnd) = w.hwnd() {
-            let _ = unsafe { SetWindowDisplayAffinity(hwnd, window_affinity(on, hidden, live, bar_live, &label)) };
-        }
+        let _ = unsafe { SetWindowDisplayAffinity(hwnd, window_affinity(on, hidden, live, bar_live, &label)) };
     }
 }
 

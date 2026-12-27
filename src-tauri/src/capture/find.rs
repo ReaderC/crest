@@ -110,11 +110,18 @@ pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<Strin
 
 fn read_picture_now(rgba: &image::RgbaImage) -> std::result::Result<String, String> {
     // Enhanced OCR first when switched on and downloaded; any failure — including finding
-    // no text at all — falls through to Windows' OCR below.
+    // no text at all — falls through to Windows' OCR below, with the reason in the log:
+    // a silent fallback once hid a recognition bug behind Windows' single-language read.
     if ppocr::active() {
-        if let Some(lines) = ppocr::read_lines(rgba).filter(|lines| !lines.is_empty()) {
-            return Ok(lines.into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n"));
+        match ppocr::read_lines(rgba) {
+            Ok(lines) if !lines.is_empty() => {
+                return Ok(lines.into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n"));
+            }
+            Ok(_) => crate::shell::log_line("enhanced OCR found no text; Windows OCR reads instead"),
+            Err(why) => crate::shell::log_line(&format!("enhanced OCR failed ({why}); Windows OCR reads instead")),
         }
+    } else if ppocr::enabled() {
+        crate::shell::log_line("enhanced OCR is on but its component is not usable; Windows OCR reads instead");
     }
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let engines = engines().map_err(|_| "no-ocr")?;
@@ -155,12 +162,19 @@ fn read_ppocr(dib: &shot::Dib, monitor: Rect) -> Option<Vec<(String, Rect)>> {
         rgba.extend_from_slice(&[p[2], p[1], p[0], 255]);
     }
     let img = image::RgbaImage::from_raw(w, h, rgba)?;
-    ppocr::read_lines(&img).filter(|lines| !lines.is_empty()).map(|lines| {
-        lines
-            .into_iter()
-            .map(|(text, r)| (text, Rect { x: monitor.x + r.x, y: monitor.y + r.y, w: r.w, h: r.h }))
-            .collect()
-    })
+    match ppocr::read_lines(&img) {
+        Ok(lines) if !lines.is_empty() => Some(
+            lines
+                .into_iter()
+                .map(|(text, r)| (text, Rect { x: monitor.x + r.x, y: monitor.y + r.y, w: r.w, h: r.h }))
+                .collect(),
+        ),
+        Ok(_) => None,
+        Err(why) => {
+            crate::shell::log_line(&format!("enhanced OCR failed ({why}); Windows OCR reads instead"));
+            None
+        }
+    }
 }
 
 /// One engine per script among the installed OCR languages. A single engine reads only its own
