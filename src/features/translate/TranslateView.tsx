@@ -279,15 +279,15 @@ export function TranslateView() {
   };
 
   // Clearing goes through the field's own editing, so Ctrl+Z brings the text back; setting the state alone would
-  // bypass the undo stack. The corner button also clears the translation, the header one only the text.
-  const clear = (withResult: boolean) => {
+  // bypass the undo stack. It clears the translation with the text: one reset, in the header like the copy button.
+  const clear = () => {
     // Cancels the tool's run and takes its card down; a run the shortcut already superseded is not this one's
     // to cancel, and its card is not this one's to clear (selection.ts cancelTranslateRun).
     if (currentRun) cancelTranslateRun(currentRun.id);
     const card = selectionCard.get();
     if (card?.origin === "panel") clearTranslateCard(card.id);
     lastOutcome = null;
-    if (withResult) result.set({ key: "", text: "", via: null });
+    result.set({ key: "", text: "", via: null });
     errorState.set(null);
     const el = area.current;
     let deleted = false;
@@ -349,8 +349,7 @@ export function TranslateView() {
     }
   })();
 
-  // The right padding is a gutter the corner button sits in: text wraps before it, so the button never covers a line.
-  const field = "h-full w-full resize-none rounded-[12px] bg-fill-1 pt-2 pr-9 pb-2 pl-3 text-body text-label outline-none [scrollbar-width:thin] placeholder:text-label-4";
+  const field = "h-full w-full resize-none rounded-[12px] bg-fill-1 px-3 py-2 text-body text-label outline-none [scrollbar-width:thin] placeholder:text-label-4";
 
   return (
     <div className="flex h-full flex-col gap-2 px-4 pt-1 pb-2">
@@ -358,7 +357,7 @@ export function TranslateView() {
         <HeaderButton label={copied === "ok" ? t("Kopiert") : copied === "failed" ? t("Kopieren fehlgeschlagen") : t("Kopieren")} disabled={!shown} onClick={() => void copy()}>
           {copied === "ok" ? <Check size={14} weight="bold" /> : copied === "failed" ? <X size={14} weight="bold" className="text-red" /> : <Copy size={14} weight="bold" />}
         </HeaderButton>
-        <HeaderButton label={t("Leeren")} disabled={!text} onClick={() => clear(false)}>
+        <HeaderButton label={t("Leeren")} disabled={!text && !shown} onClick={clear}>
           <Trash size={14} weight="bold" />
         </HeaderButton>
       </HeaderActions>
@@ -396,19 +395,9 @@ export function TranslateView() {
             placeholder={t("Text eingeben oder einfügen")}
             className={field}
           />
-          <div className="absolute right-1 bottom-2">
-            <HeaderButton label={t("Leeren")} disabled={!text && !shown} onClick={() => clear(true)}>
-              <Trash size={14} weight="bold" />
-            </HeaderButton>
-          </div>
         </div>
         <div className="relative min-w-0 flex-1">
           <textarea readOnly dir="auto" value={shown} aria-label={t("Übersetzung")} placeholder={t("Übersetzung")} className={`${field} text-label-2`} />
-          <div className="absolute right-1 bottom-2">
-            <HeaderButton label={copied === "ok" ? t("Kopiert") : copied === "failed" ? t("Kopieren fehlgeschlagen") : t("Kopieren")} disabled={!shown} onClick={() => void copy()}>
-              {copied === "ok" ? <Check size={14} weight="bold" /> : copied === "failed" ? <X size={14} weight="bold" className="text-red" /> : <Copy size={14} weight="bold" />}
-            </HeaderButton>
-          </div>
         </div>
       </div>
 
