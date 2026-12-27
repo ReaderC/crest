@@ -2587,5 +2587,6 @@
  "Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten. Jedes Paket bleibt unter wenigen zehn MB.": "缺少的語言包由 Windows 下載，安裝時需要管理員權限。每個語言包在幾十 MB 以內。",
  "Optionale Komponente (ca. 40 MB Download): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.": "可選組件（下載約 40 MB）：PaddlePaddle 的 PP-OCRv5 mobile 模型（Apache-2.0）一次辨識混合文字，無需語言包或管理員權限。辨識全程在本機完成。",
  "DeepL mit deinem eigenen Schlüssel (Free oder Pro) geht vor; sonst übersetzt das lokale Modell, und fehlt es, der in Ask eingestellte Anbieter. Der Text geht dann an ihn.": "優先使用你自己的 DeepL API 金鑰（Free 或 Pro）；否則由本地模型翻譯，模型缺失時改用 Ask 中設定的服務商。文字隨後會傳送給它。",
- "ca. {mb} MB": "約 {mb} MB"
+ "ca. {mb} MB": "約 {mb} MB",
+ "Nicht heruntergeladen; bis dahin liest Windows OCR": "未下載，在此之前將預設使用 Windows OCR"
 }

@@ -270,7 +270,7 @@ function EnhancedOcr() {
         label={t("Erweiterte Texterkennung")}
         hint={
           t("Optionale Komponente (ca. 40 MB Download): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.") +
-          (status === null ? "" : ` ${ready ? t("Heruntergeladen ({mb} MB)", { mb: Math.round(status.bytes / 1e6) }) : t("Nicht heruntergeladen")}.`)
+          (status === null ? "" : ` ${ready ? t("Heruntergeladen ({mb} MB)", { mb: Math.round(status.bytes / 1e6) }) : t("Nicht heruntergeladen; bis dahin liest Windows OCR")}.`)
         }
       >
         <div className="flex items-center gap-2">
