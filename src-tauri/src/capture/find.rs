@@ -57,7 +57,7 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
     }
     // The enhanced engine needs no Windows language pack; Windows' engines are only built
     // when it is off or fails (see ppocr.rs).
-    let mut engines = if ppocr::active() { None } else { Some(engines().map_err(|_| "no-ocr")?) };
+    let mut win_engines = if ppocr::active() { None } else { Some(engines().map_err(|_| "no-ocr")?) };
     let list = monitors();
     let shots: Vec<_> = {
         let _hold = Hold::new(app);
@@ -68,16 +68,16 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
         let Ok(dib) = dib else { continue };
         let mut dpi = (96u32, 96u32);
         let _ = unsafe { GetDpiForMonitor(m.handle, MDT_EFFECTIVE_DPI, &mut dpi.0, &mut dpi.1) };
-        if engines.is_none() {
+        if win_engines.is_none() {
             if let Some(lines) = read_ppocr(&dib, m.rect) {
                 out.extend(lines.into_iter().map(|(text, rect)| FoundLine { text, monitor: i, rect }));
                 continue;
             }
         }
-        if engines.is_none() {
-            engines = engines().ok();
+        if win_engines.is_none() {
+            win_engines = engines().ok();
         }
-        let Some(engines) = &engines else { continue };
+        let Some(engines) = &win_engines else { continue };
         // shortcut: a monitor past OcrEngine::MaxImageDimension (10000 px) is skipped, downscale it if such screens show up.
         let Ok(lines) = read(engines, dib, m.rect, dpi.0 as f32 / 96.0) else { continue };
         out.extend(lines.into_iter().map(|(text, rect)| FoundLine { text, monitor: i, rect }));

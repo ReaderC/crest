@@ -237,7 +237,9 @@ struct Sessions {
 }
 
 static SESSIONS: Mutex<Option<Sessions>> = Mutex::new(None);
-static INIT: OnceLock<Result<(), String>> = OnceLock::new();
+// One environment per process (ort rc.15); it lives here for the process's life, as a
+// dropped one cannot be rebuilt after the component is removed and downloaded again.
+static ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
 
 fn sessions(dir: &Path) -> Result<(), String> {
     let mut slot = SESSIONS.lock().unwrap();
@@ -246,15 +248,20 @@ fn sessions(dir: &Path) -> Result<(), String> {
     }
     // The runtime loads once per process, from the downloaded library; telemetry stays off.
     std::env::set_var("ORT_DISABLE_TELEMETRY", "1");
-    INIT.get_or_init(|| {
-        ort::init_from(dir.join("onnxruntime.dll")).map(|init| init.commit()).map(|_| ()).map_err(|e| e.to_string())
-    })
-    .clone()?;
-    let build = |name: &str| {
-        ort::session::Session::builder()
-            .and_then(|b| b.with_intra_threads(4))
-            .and_then(|b| b.commit_from_file(dir.join(name)))
-            .map_err(|e| e.to_string())
+    let env = ENV
+        .get_or_init(|| {
+            ort::init_from(dir.join("onnxruntime.dll"))
+                .map_err(|e| e.to_string())?
+                .with_telemetry(false)
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(|e| e.clone())?;
+    let build = |name: &str| -> Result<ort::session::Session, String> {
+        let builder = ort::session::Session::builder(env).map_err(|e| e.to_string())?;
+        let builder = builder.with_intra_threads(4).map_err(|e| e.to_string())?;
+        builder.commit_from_file(dir.join(name)).map_err(|e| e.to_string())
     };
     let yml = std::fs::read_to_string(dir.join("dict.yml")).map_err(|e| e.to_string())?;
     *slot = Some(Sessions { det: build("det.onnx")?, rec: build("rec.onnx")?, dict: parse_dict(&yml) });
