@@ -2557,7 +2557,6 @@
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Lingue che Windows può leggere in un’area dello schermo. Windows scarica il pacchetto mancante; per farlo chiede i diritti di amministratore.",
  "Installiert": "Installato",
  "Installiert: {count}": "{count} installati",
- "Installiertes Sprachpaket entfernen": "Rimuovi un pacchetto lingua installato",
  "Installation abgebrochen": "Installazione annullata",
  "Das Sprachpaket wurde nicht installiert": "Il pacchetto lingua non è stato installato",
  "Deinstallation abgebrochen": "Disinstallazione annullata",

@@ -2557,7 +2557,6 @@
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Idiomas que o Windows consegue ler em uma área da tela. O Windows baixa o pacote que falta; para isso, pede direitos de administrador.",
  "Installiert": "Instalado",
  "Installiert: {count}": "{count} instalados",
- "Installiertes Sprachpaket entfernen": "Remover um pacote de idioma instalado",
  "Installation abgebrochen": "Instalação cancelada",
  "Das Sprachpaket wurde nicht installiert": "O pacote de idioma não foi instalado",
  "Deinstallation abgebrochen": "Desinstalação cancelada",

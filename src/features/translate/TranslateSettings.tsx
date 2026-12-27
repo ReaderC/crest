@@ -103,7 +103,6 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState("");
-  const [pickedRemove, setPickedRemove] = useState("");
   const load = () => capture.ocrLanguages().then(setInstalled, () => setInstalled([]));
   useEffect(() => {
     void load();
@@ -111,7 +110,7 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   const has = (pack: (typeof OCR_PACKS)[number]) =>
     installed?.some((tag) => pack.installed.some((prefix) => tag.toLowerCase() === prefix || tag.toLowerCase().startsWith(`${prefix}-`))) ?? false;
   const change = (tag: string, remove: boolean) => {
-    setBusy(tag);
+    setBusy(`${remove ? "remove" : "install"}:${tag}`);
     setError(null);
     (remove ? capture.ocrRemove(tag) : capture.ocrInstall(tag))
       .then(load)
@@ -128,8 +127,8 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   };
   const have = installed === null ? [] : OCR_PACKS.filter(has);
   const missing = installed === null ? [] : OCR_PACKS.filter((pack) => !has(pack));
-  const choice = missing.some((pack) => pack.tag === picked) ? picked : (missing[0]?.tag ?? "");
-  const removeChoice = have.some((pack) => pack.tag === pickedRemove) ? pickedRemove : (have[0]?.tag ?? "");
+  const choice = OCR_PACKS.some((pack) => pack.tag === picked) ? picked : (missing[0]?.tag ?? OCR_PACKS[0].tag);
+  const choiceInstalled = have.some((pack) => pack.tag === choice);
   return (
     <>
       <Row
@@ -145,32 +144,18 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
             </span>
           }
         >
-          {missing.length > 0 && (
-            <div className="flex items-center gap-2">
-              <Select
-                value={choice}
-                options={missing.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
-                onChange={setPicked}
-                disabled={busy !== null}
-              />
-              <Button disabled={busy !== null || !choice} onClick={() => change(choice, false)}>
-                {busy !== null ? t("Wird geladen …") : t("Laden")}
-              </Button>
-            </div>
-          )}
-        </Row>
-      )}
-      {installed !== null && have.length > 0 && (
-        <Row label={<span className="text-label-2">{t("Installiertes Sprachpaket entfernen")}</span>}>
           <div className="flex items-center gap-2">
             <Select
-              value={removeChoice}
-              options={have.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
-              onChange={setPickedRemove}
+              value={choice}
+              options={OCR_PACKS.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
+              onChange={setPicked}
               disabled={busy !== null}
             />
-            <Button disabled={busy !== null || !removeChoice} onClick={() => change(removeChoice, true)}>
-              {busy !== null ? t("Wird geladen …") : t("Entfernen")}
+            <Button disabled={busy !== null || choiceInstalled} onClick={() => change(choice, false)}>
+              {busy?.startsWith("install:") ? t("Wird geladen …") : t("Laden")}
+            </Button>
+            <Button disabled={busy !== null || !choiceInstalled} onClick={() => change(choice, true)}>
+              {busy?.startsWith("remove:") ? t("Wird geladen …") : t("Entfernen")}
             </Button>
           </div>
         </Row>

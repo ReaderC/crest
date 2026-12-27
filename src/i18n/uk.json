@@ -2556,7 +2556,6 @@
  "Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.": "Мови, які Windows може читати в області екрана. Відсутній пакет Windows завантажить сам; для цього він запитає права адміністратора.",
  "Installiert": "Встановлено",
  "Installiert: {count}": "Встановлено: {count}",
- "Installiertes Sprachpaket entfernen": "Видалити встановлений мовний пакет",
  "Installation abgebrochen": "Встановлення скасовано",
  "Das Sprachpaket wurde nicht installiert": "Мовний пакет не було встановлено",
  "Deinstallation abgebrochen": "Видалення скасовано",
