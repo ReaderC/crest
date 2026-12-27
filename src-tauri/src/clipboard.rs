@@ -429,8 +429,8 @@ fn password_state() -> Uia {
 fn uia_read(read: bool) -> Uia {
     use windows::core::Interface;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
-    use windows::Win32::System::Variant::{VariantClear, VariantToBoolean};
-    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, UIA_IsPasswordPropertyId, UIA_TextPatternId};
+    use windows::Win32::System::Variant::{VariantClear, VariantToBoolean, VariantToString};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTreeWalker, UIA_AriaPropertiesPropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_EditControlTypeId, UIA_FullDescriptionPropertyId, UIA_HelpTextPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessibleNamePropertyId, UIA_NamePropertyId, UIA_TextControlTypeId, UIA_TextPatternId, UIA_PROPERTY_ID};
     #[derive(PartialEq)]
     enum Pw {
         Yes,
@@ -463,6 +463,147 @@ fn uia_read(read: bool) -> Uia {
             if answered { Pw::No } else { Pw::Unknown }
         }
     }
+
+    // A revealed password field loses its mark: the eye toggle on a login form swaps type=password for
+    // type=text, IsPassword goes false, and the plain text sits there selectable. What still names it a
+    // password is the field itself (name, help text, automation id, class — "password", "pwd", 密码 …)
+    // or the label beside it. autocomplete is not exposed through UI Automation, so it cannot help.
+    // Only an edit field is judged this way, and a label or a named wrapper only counts when the field
+    // is the sole edit in that wrapper, so the account field of the same form, or a search box on a
+    // page that merely mentions passwords, stays usable. A fully custom field with no mark at all
+    // cannot be told from a normal one; that residue is documented rather than papered over.
+    fn says_password(text: &str, loose: bool) -> bool {
+        let lower = text.to_lowercase();
+        const WORDS: &[&str] = &["密码", "密碼", "パスワード", "비밀번호", "пароль", "mot de passe", "contraseña", "senha", "wachtwoord", "hasło", "heslo", "jelszó", "şifre", "รหัสผ่าน"];
+        if WORDS.iter().any(|w| lower.contains(w)) {
+            return true;
+        }
+        // Tokens split on punctuation and camel humps, so "loginPasswordInput" and "pwd-box" both tell.
+        let mut token = String::new();
+        let mut prev_lower = false;
+        let mut check = |token: &str| matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode") || (loose && token == "pass");
+        for c in text.chars() {
+            if c.is_alphanumeric() {
+                if c.is_uppercase() && prev_lower && check(&token.to_lowercase()) {
+                    return true;
+                }
+                if c.is_uppercase() && prev_lower {
+                    token.clear();
+                }
+                prev_lower = c.is_lowercase() || c.is_numeric();
+                token.push(c);
+            } else {
+                if check(&token.to_lowercase()) {
+                    return true;
+                }
+                token.clear();
+                prev_lower = false;
+            }
+        }
+        check(&token.to_lowercase())
+    }
+    unsafe fn prop_text(element: &IUIAutomationElement, id: UIA_PROPERTY_ID) -> String {
+        unsafe {
+            let Ok(mut value) = element.GetCurrentPropertyValue(id) else { return String::new() };
+            let mut buf = [0u16; 512];
+            let text = if VariantToString(&value, &mut buf).is_ok() {
+                let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                String::from_utf16_lossy(&buf[..end])
+            } else {
+                String::new()
+            };
+            let _ = VariantClear(&mut value);
+            text
+        }
+    }
+    unsafe fn control_type(element: &IUIAutomationElement) -> i32 {
+        unsafe { element.CurrentControlType().map_or(0, |t| t.0) }
+    }
+    // The field names itself: its accessible name, help, description or legacy name says password, or
+    // its automation id / class does (looser there: "pass-input" is a password field, not a search).
+    unsafe fn names_itself(element: &IUIAutomationElement) -> bool {
+        unsafe {
+            for id in [UIA_NamePropertyId, UIA_HelpTextPropertyId, UIA_FullDescriptionPropertyId, UIA_LegacyIAccessibleNamePropertyId, UIA_AriaPropertiesPropertyId] {
+                if says_password(&prop_text(element, id), false) {
+                    return true;
+                }
+            }
+            for id in [UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId] {
+                if says_password(&prop_text(element, id), true) {
+                    return true;
+                }
+            }
+            if let Ok(label) = element.CurrentLabeledBy() {
+                if says_password(&prop_text(&label, UIA_NamePropertyId), false) {
+                    return true;
+                }
+            }
+            false
+        }
+    }
+    // One wrapper around the field: how many edit fields it holds (stopping past one, which already
+    // disqualifies it) and whether a text label inside it says password.
+    unsafe fn wrapper(walker: &IUIAutomationTreeWalker, root: &IUIAutomationElement) -> (usize, bool) {
+        unsafe {
+            let mut edits = 0;
+            let mut labelled = false;
+            let mut stack = vec![(root.clone(), 0usize)];
+            let mut seen = 0;
+            while let Some((element, depth)) = stack.pop() {
+                seen += 1;
+                if seen > 64 {
+                    break;
+                }
+                match control_type(&element) {
+                    t if t == UIA_EditControlTypeId.0 => {
+                        edits += 1;
+                        if edits > 1 {
+                            return (edits, labelled);
+                        }
+                    }
+                    t if t == UIA_TextControlTypeId.0 => {
+                        if says_password(&prop_text(&element, UIA_NamePropertyId), false) {
+                            labelled = true;
+                        }
+                    }
+                    _ => {}
+                }
+                if depth < 3 {
+                    if let Ok(mut child) = walker.GetFirstChildElement(&element) {
+                        loop {
+                            stack.push((child.clone(), depth + 1));
+                            match walker.GetNextSiblingElement(&child) {
+                                Ok(next) => child = next,
+                                Err(_) => break,
+                            }
+                        }
+                    }
+                }
+            }
+            (edits, labelled)
+        }
+    }
+    unsafe fn looks_like_password(automation: &IUIAutomation, element: &IUIAutomationElement) -> bool {
+        unsafe {
+            if control_type(element) != UIA_EditControlTypeId.0 {
+                return false;
+            }
+            if names_itself(element) {
+                return true;
+            }
+            let Ok(walker) = automation.ControlViewWalker() else { return false };
+            let mut current = element.clone();
+            for _ in 0..3 {
+                let Ok(parent) = walker.GetParentElement(&current) else { break };
+                let (edits, labelled) = wrapper(&walker, &parent);
+                if edits == 1 && (labelled || names_itself(&parent)) {
+                    return true;
+                }
+                current = parent;
+            }
+            false
+        }
+    }
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let Ok(automation) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) else {
@@ -475,6 +616,9 @@ fn uia_read(read: bool) -> Uia {
             Pw::Yes => return Uia::Password,
             Pw::Unknown => return Uia::Unconfirmed,
             Pw::No => {}
+        }
+        if looks_like_password(&automation, &focused) {
+            return Uia::Password;
         }
         if !read {
             return Uia::Copy;
@@ -493,6 +637,9 @@ fn uia_read(read: bool) -> Uia {
                 Pw::Yes => return Uia::Password,
                 Pw::Unknown => return Uia::Unconfirmed,
                 Pw::No => {}
+            }
+            if looks_like_password(&automation, &enclosing) {
+                return Uia::Password;
             }
         }
         // One past the tool's 5,000-character limit, so an over-long selection still reads as over-long
