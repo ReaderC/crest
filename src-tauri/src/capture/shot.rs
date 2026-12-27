@@ -124,15 +124,26 @@ fn copy(screen: Rect, rop: ROP_CODE) -> Result<Dib> {
     Ok(dib)
 }
 
+/// How a region pick ended. A click without a drag is its own outcome: a screenshot takes it as the
+/// monitor under the cursor, OCR must not — reading the whole screen would translate whatever text
+/// happens to be on it, the last result included.
+#[derive(Debug, PartialEq)]
+pub enum Picked {
+    Region(Rect),
+    Click,
+    Cancelled,
+}
+
 struct Overlay<'a> {
     shot: &'a Dib,
     dim: Dib,
     /// Monitors in bitmap coordinates, for a click without drag.
     monitors: Vec<Rect>,
+    /// Whether a click without a drag picks the monitor under the cursor (screenshots) or not (OCR).
+    click_monitor: bool,
     start: Option<(i32, i32)>,
     cur: (i32, i32),
-    /// Some(None) = cancelled, Some(Some(r)) = picked.
-    result: Option<Option<Rect>>,
+    result: Option<Picked>,
 }
 
 impl Overlay<'_> {
@@ -146,17 +157,17 @@ const CLASS: windows::core::PCWSTR = w!("CrestCaptureOverlay");
 const LABEL_W: i32 = 160;
 const LABEL_H: i32 = 28;
 
-/// Lets the user pick a region of `shot` (whose pixel 0,0 is `screen`'s top left).
-/// Returns it in bitmap coordinates, or None when cancelled.
+/// Lets the user pick a region of `shot` (whose pixel 0,0 is `screen`'s top left), in bitmap coordinates.
+/// `click_monitor`: a click without a drag picks the monitor under the cursor instead of reporting the click.
 /// `owner` (the notch window, 0 for none) keeps the overlay above it: an owned window always sits over its owner.
-pub fn pick_region(shot: &Dib, screen: Rect, monitors: &[Rect], owner: isize) -> Result<Option<Rect>> {
+pub fn pick_region(shot: &Dib, screen: Rect, monitors: &[Rect], owner: isize, click_monitor: bool) -> Result<Picked> {
     let mut dim = Dib::new(shot.w, shot.h)?;
     for (d, s) in dim.pixels_mut().iter_mut().zip(shot.pixels()) {
         *d = (*s as u16 * 9 / 20) as u8;
     }
     let monitors = monitors.iter().filter_map(|m| super::math::to_bitmap(*m, screen)).collect();
     // Owned through the raw pointer the window keeps, so the window procedure and this loop never hold two borrows.
-    let state = Box::into_raw(Box::new(Overlay { shot, dim, monitors, start: None, cur: (0, 0), result: None }));
+    let state = Box::into_raw(Box::new(Overlay { shot, dim, monitors, click_monitor, start: None, cur: (0, 0), result: None }));
 
     static REGISTER: Once = Once::new();
     unsafe {
@@ -205,7 +216,7 @@ pub fn pick_region(shot: &Dib, screen: Rect, monitors: &[Rect], owner: isize) ->
         }
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         let _ = DestroyWindow(hwnd);
-        Ok(Box::from_raw(state).result.flatten())
+        Ok(Box::from_raw(state).result.unwrap_or(Picked::Cancelled))
     }
 }
 
@@ -244,17 +255,22 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                 s.cur = point(lparam);
                 let start = s.start.take().unwrap_or(s.cur);
                 let bounds = Rect { x: 0, y: 0, w: s.shot.w, h: s.shot.h };
-                // A drag picks the region, a click the monitor under the cursor.
-                let picked = drag_rect(start, s.cur, bounds, 4).or_else(|| {
-                    let (x, y) = s.cur;
-                    s.monitors.iter().copied().find(|m| x >= m.x && x < m.right() && y >= m.y && y < m.bottom())
-                });
+                // A drag picks the region; a click picks the monitor under the cursor only where the
+                // caller asked for that (screenshots), and is reported as a click where it did not (OCR).
+                let picked = match drag_rect(start, s.cur, bounds, 4) {
+                    Some(r) => Picked::Region(r),
+                    None if s.click_monitor => {
+                        let (x, y) = s.cur;
+                        s.monitors.iter().copied().find(|m| x >= m.x && x < m.right() && y >= m.y && y < m.bottom()).map_or(Picked::Cancelled, Picked::Region)
+                    }
+                    None => Picked::Click,
+                };
                 s.result = Some(picked);
             }
-            WM_RBUTTONDOWN => s.result = Some(None),
-            WM_KEYDOWN if wparam.0 == VK_ESCAPE.0 as usize => s.result = Some(None),
+            WM_RBUTTONDOWN => s.result = Some(Picked::Cancelled),
+            WM_KEYDOWN if wparam.0 == VK_ESCAPE.0 as usize => s.result = Some(Picked::Cancelled),
             // Alt+Tab or a click into another app cancels, as in the Snipping Tool.
-            WM_ACTIVATE if (wparam.0 & 0xffff) as u32 == WA_INACTIVE => s.result = Some(None),
+            WM_ACTIVATE if (wparam.0 & 0xffff) as u32 == WA_INACTIVE => s.result = Some(Picked::Cancelled),
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => paint(hwnd, s),
             _ => return DefWindowProcW(hwnd, msg, wparam, lparam),

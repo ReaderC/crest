@@ -434,9 +434,9 @@ fn take_shot(mode: &str, monitor: Option<&str>, dir: &Path, owner: isize) -> Res
     let all = Rect { x: 0, y: 0, w: screen.w, h: screen.h };
     let list = monitors();
     let crop = match mode {
-        "region" => match shot::pick_region(&dib, screen, &list.iter().map(|m| m.rect).collect::<Vec<_>>(), owner).map_err(|_| "failed")? {
-            Some(r) => r,
-            None => return Ok(None),
+        "region" => match shot::pick_region(&dib, screen, &list.iter().map(|m| m.rect).collect::<Vec<_>>(), owner, true).map_err(|_| "failed")? {
+            shot::Picked::Region(r) => r,
+            _ => return Ok(None),
         },
         "monitor" => {
             let m = list.iter().find(|m| Some(m.name.as_str()) == monitor).or_else(|| list.iter().find(|m| m.primary)).ok_or("no-monitor")?;
@@ -489,9 +489,10 @@ fn ocr_pick(app: &AppHandle) -> Result<Option<String>, String> {
     let screen = shot::virtual_screen();
     let dib = shot::grab(screen).map_err(|_| "failed".to_string())?;
     let list = monitors();
-    let crop = match shot::pick_region(&dib, screen, &list.iter().map(|m| m.rect).collect::<Vec<_>>(), owner).map_err(|_| "failed".to_string())? {
-        Some(r) => r,
-        None => return Ok(None),
+    // No click-to-monitor here: a click that picks nothing cancels, rather than reading the whole screen.
+    let crop = match shot::pick_region(&dib, screen, &list.iter().map(|m| m.rect).collect::<Vec<_>>(), owner, false).map_err(|_| "failed".to_string())? {
+        shot::Picked::Region(r) => r,
+        shot::Picked::Click | shot::Picked::Cancelled => return Ok(None),
     };
     let rgba = dib.crop_rgba(crop);
     drop(dib);
@@ -1237,10 +1238,14 @@ mod live {
         };
         let at = |x: isize, y: isize| (y << 16) | x;
         let t = post(vec![(WM_LBUTTONDOWN, 0, at(10, 20)), (WM_MOUSEMOVE, 0, at(200, 120)), (WM_LBUTTONUP, 0, at(110, 70))]);
-        assert_eq!(shot::pick_region(&dib, screen, &[], 0).unwrap(), Some(Rect { x: 10, y: 20, w: 101, h: 51 }));
+        assert_eq!(shot::pick_region(&dib, screen, &[], 0, true).unwrap(), shot::Picked::Region(Rect { x: 10, y: 20, w: 101, h: 51 }));
+        t.join().unwrap();
+        // A click without a drag: OCR's pick reports the click, never the whole monitor.
+        let t = post(vec![(WM_LBUTTONDOWN, 0, at(10, 20)), (WM_LBUTTONUP, 0, at(10, 20))]);
+        assert_eq!(shot::pick_region(&dib, screen, &[], 0, false).unwrap(), shot::Picked::Click);
         t.join().unwrap();
         let t = post(vec![(WM_KEYDOWN, VK_ESCAPE.0 as usize, 0)]);
-        assert_eq!(shot::pick_region(&dib, screen, &[], 0).unwrap(), None);
+        assert_eq!(shot::pick_region(&dib, screen, &[], 0, true).unwrap(), shot::Picked::Cancelled);
         t.join().unwrap();
     }
 
