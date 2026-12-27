@@ -116,6 +116,10 @@ pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<Strin
 /// text about as well as English does — so one representative per script is enough and keeps
 /// the serial reads few however many packs are installed. Chinese, Japanese and Korean are
 /// each their own script here: their characters overlap but no one engine reads all three.
+/// Known limit: the longest read wins the whole picture, so in mixed-script text the winning
+/// engine garbles the other script (kanji plus Latin: "HIRO" came back "HIR()"). Picking each
+/// script's text separately reads cleanly. Doing better means merging engines line by line or
+/// a multilingual model such as PP-OCR; neither is in scope here.
 fn engines() -> Result<Vec<OcrEngine>> {
     let langs: Vec<Language> = OcrEngine::AvailableRecognizerLanguages().map(|langs| langs.into_iter().collect()).unwrap_or_default();
     let tags: Vec<String> = langs.iter().map(|lang| lang.LanguageTag().map(|tag| tag.to_string()).unwrap_or_default()).collect();
