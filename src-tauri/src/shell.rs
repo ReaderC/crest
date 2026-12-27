@@ -446,6 +446,7 @@ fn install_crash_log(dir: PathBuf) {
 #[tauri::command]
 pub fn crash_log(text: String) {
     let text: String = text.chars().take(4000).collect();
+    eprintln!("frontend: {text}");
     append(&format!("frontend: {text}"));
 }
 

@@ -122,6 +122,12 @@ pub async fn settings_window_open(section: Option<String>, query: Option<String>
         let shown = window.show();
         crate::shell::diag_log(&format!("[white-window] existing window show -> {shown:?} visible={:?}", window.is_visible()));
         shown.map_err(|e| e.to_string())?;
+        // Shown again during a recording or screenshot, or while hidden from sharing: out of it like a new window,
+        // the capture pass having skipped it while it was hidden (capture/mod.rs `exclude`).
+        #[cfg(windows)]
+        crate::capture::refresh_exclusion(&app);
+        #[cfg(not(windows))]
+        crate::sharing::protect_new(&app);
         let _ = window.set_focus();
         if let Some(section) = section {
             let _ = app.emit_to(LABEL, "settings://section", section);
