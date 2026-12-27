@@ -378,6 +378,9 @@ pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
     let front = unsafe { GetForegroundWindow() };
     match uia_selection(uia) {
         Uia::Text(text) => (text, false, None),
+        // UI Automation positively said nothing is selected: answer at once instead of simulating a
+        // copy and waiting out its timeout (twice, with the retry) to learn the same thing.
+        Uia::Empty => (String::new(), false, None),
         Uia::Password => (String::new(), true, None),
         Uia::Unconfirmed => (String::new(), false, Some("unconfirmed")),
         // The copy goes to the window the check just cleared: if the foreground changed meanwhile, the
@@ -397,6 +400,10 @@ pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
 enum Uia {
     /// The selection, read directly, from a field confirmed not to be a password field.
     Text(String),
+    /// Confirmed not a password field, and UI Automation positively reports no selection (the text
+    /// pattern supports selection and every range it returns is degenerate, or it returns none).
+    /// Only then is the simulated copy skipped; anything less certain is `Copy`.
+    Empty,
     /// A password field: refused.
     Password,
     /// The password state could not be confirmed (timeout, failed query): refused, fail-closed.
@@ -430,7 +437,7 @@ fn uia_read(read: bool) -> Uia {
     use windows::core::Interface;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::System::Variant::{VariantClear, VariantToBoolean, VariantToString};
-    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTreeWalker, UIA_AriaPropertiesPropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_EditControlTypeId, UIA_FullDescriptionPropertyId, UIA_HelpTextPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessibleNamePropertyId, UIA_NamePropertyId, UIA_TextControlTypeId, UIA_TextPatternId, UIA_PROPERTY_ID};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTreeWalker, SupportedTextSelection_None, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, UIA_AriaPropertiesPropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_EditControlTypeId, UIA_FullDescriptionPropertyId, UIA_HelpTextPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessibleNamePropertyId, UIA_NamePropertyId, UIA_TextControlTypeId, UIA_TextPatternId, UIA_PROPERTY_ID};
     #[derive(PartialEq)]
     enum Pw {
         Yes,
@@ -626,11 +633,21 @@ fn uia_read(read: bool) -> Uia {
         let Ok(pattern) = focused.GetCurrentPattern(UIA_TextPatternId).and_then(|p| p.cast::<IUIAutomationTextPattern>()) else {
             return Uia::Copy;
         };
+        // A control that does not support text selection cannot say there is none: its empty answer
+        // would be a guess, and the copy fallback is what reads such apps. Only a pattern that
+        // claims selection support (single or multiple) may report Empty below; reading actual
+        // selected text goes on either way, as before.
+        let supports_selection = matches!(pattern.SupportedTextSelection(), Ok(supported) if supported != SupportedTextSelection_None);
         let Ok(ranges) = pattern.GetSelection() else {
             return Uia::Copy;
         };
-        if ranges.Length().map_or(true, |n| n < 1) {
+        let Ok(count) = ranges.Length() else {
             return Uia::Copy;
+        };
+        if count < 1 {
+            // The provider answered with no ranges at all: no selection, said plainly — when it
+            // claims to support selection in the first place.
+            return if supports_selection { Uia::Empty } else { Uia::Copy };
         }
         if let Ok(enclosing) = ranges.GetElement(0).and_then(|range| range.GetEnclosingElement()) {
             match is_password(&automation, &enclosing) {
@@ -641,6 +658,24 @@ fn uia_read(read: bool) -> Uia {
             if looks_like_password(&automation, &enclosing) {
                 return Uia::Password;
             }
+        }
+        // With nothing selected, GetSelection returns the degenerate range at the insertion point:
+        // start and end at the same place. Every range degenerate is a positive "nothing selected",
+        // answered at once; a range that will not compare, or one with extent (whitespace, an
+        // embedded object), is left to the copy fallback as before. The cap keeps a pathological
+        // provider from making the shortcut walk ranges forever — past it, copy decides.
+        let mut degenerate = supports_selection && count <= 16;
+        for index in 0..count.min(16) {
+            match ranges.GetElement(index).and_then(|range| range.CompareEndpoints(TextPatternRangeEndpoint_Start, &range, TextPatternRangeEndpoint_End)) {
+                Ok(0) => {}
+                _ => {
+                    degenerate = false;
+                    break;
+                }
+            }
+        }
+        if degenerate {
+            return Uia::Empty;
         }
         // One past the tool's 5,000-character limit, so an over-long selection still reads as over-long
         // there without hauling the whole of it through first.
