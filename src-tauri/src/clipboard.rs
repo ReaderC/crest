@@ -683,18 +683,20 @@ unsafe extern "system" fn double_copy_proc(code: i32, wparam: windows::Win32::Fo
 #[cfg(windows)]
 fn double_copy_landed(before: u32) {
     // The copy lands a moment later (a slow app may only deliver the first one now): wait for the
-    // sequence number to move, as the shortcut's copy does. Unmoved means nothing was selected or the
-    // copy failed, and what is on the clipboard is not the selection — send the empty text that shows
-    // "nothing selected", never the stale one.
+    // sequence number to move, as the shortcut's copy does. Unmoved means nothing was selected, the
+    // copy failed, or the field refused it — what is on the clipboard is not the selection either
+    // way, so the stale text is never sent on.
     let landed = wait_for(Duration::from_millis(600), || copy_landed(before, unsafe { GetClipboardSequenceNumber() }));
-    let (text, password, error) = if !landed {
-        (String::new(), false, None)
-    } else {
-        match password_state() {
-            Uia::Password => (String::new(), true, None),
-            Uia::Unconfirmed => (String::new(), false, Some("unconfirmed")),
-            _ => (arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default(), false, None),
-        }
+    // The password check runs whether or not a copy landed: in a password field the app refuses
+    // the copy itself, so the sequence never moves and "nothing selected" would be a lie over a
+    // selection the user can see. Unconfirmed only refuses when a copy actually landed — with
+    // nothing copied there is nothing to protect, and a stray double press in an app UI
+    // Automation cannot read (WeChat) still just says nothing was selected.
+    let (text, password, error) = match password_state() {
+        Uia::Password => (String::new(), true, None),
+        Uia::Unconfirmed if landed => (String::new(), false, Some("unconfirmed")),
+        _ if landed => (arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default(), false, None),
+        _ => (String::new(), false, None),
     };
     if let Some(app) = DOUBLE_COPY_APP.get() {
         let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password, "error": error }));
