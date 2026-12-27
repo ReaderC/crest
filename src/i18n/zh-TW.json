@@ -2584,5 +2584,6 @@
  "Zeichen": "字數",
  "Geschwindigkeit": "速度",
  "Maximale Zeichenzahl und Laufgeschwindigkeit der Übersetzung in der geschlossenen Notch; der ganze Text steht im Werkzeug": "收起的瀏海中譯文的最大字數與捲動速度；全文在工具中查看",
- "Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten. Jedes Paket bleibt unter wenigen zehn MB.": "缺少的語言包由 Windows 下載，安裝時需要管理員權限。每個語言包在幾十 MB 以內。"
+ "Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten. Jedes Paket bleibt unter wenigen zehn MB.": "缺少的語言包由 Windows 下載，安裝時需要管理員權限。每個語言包在幾十 MB 以內。",
+ "Optionale Komponente (ca. 40 MB Download): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.": "可選組件（下載約 40 MB）：PaddlePaddle 的 PP-OCRv5 mobile 模型（Apache-2.0）一次辨識混合文字，無需語言包或管理員權限。辨識全程在本機完成。"
 }

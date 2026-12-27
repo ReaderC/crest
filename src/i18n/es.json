@@ -2585,5 +2585,6 @@
  "Zeichen": "Characters",
  "Geschwindigkeit": "Speed",
  "Maximale Zeichenzahl und Laufgeschwindigkeit der Übersetzung in der geschlossenen Notch; der ganze Text steht im Werkzeug": "Maximum characters and scrolling speed of the translation in the closed notch; the full text is in the tool",
- "Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten. Jedes Paket bleibt unter wenigen zehn MB.": "Windows downloads a missing pack and asks for administrator rights to install it. Each pack stays within a few dozen MB."
+ "Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten. Jedes Paket bleibt unter wenigen zehn MB.": "Windows downloads a missing pack and asks for administrator rights to install it. Each pack stays within a few dozen MB.",
+ "Optionale Komponente (ca. 40 MB Download): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.": "Optional component (about 40 MB to download): PP-OCRv5 mobile by PaddlePaddle (Apache-2.0) reads mixed-script text in one pass, with no language packs or administrator rights. Recognition stays on this PC."
 }

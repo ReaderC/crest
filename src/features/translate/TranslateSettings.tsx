@@ -266,7 +266,7 @@ function EnhancedOcr({ enabled, onEnabled }: { enabled: boolean; onEnabled: (v: 
         icon="screen_search_desktop"
         label={t("Erweiterte Texterkennung")}
         hint={
-          t("Optionale Komponente (ca. 40 MB Download): ein mehrsprachiges Modell liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.") +
+          t("Optionale Komponente (ca. 40 MB Download): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.") +
           (status === null ? "" : ` ${ready ? t("Heruntergeladen ({mb} MB)", { mb: Math.round(status.bytes / 1e6) }) : t("Nicht heruntergeladen")}.`)
         }
       >
