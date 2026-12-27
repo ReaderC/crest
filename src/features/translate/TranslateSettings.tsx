@@ -155,8 +155,16 @@ function OcrSection({ nameOf, enabled, onEnabled }: { nameOf: (code: string) => 
 }
 
 /** Windows' OCR language packs: which of the common ones are installed, a download for the rest, and a removal. */
+// The last known pack list, kept across mounts: switching back to Windows OCR shows it at once instead of
+// an empty row that pops in when the query answers.
+let packsCache: string[] | null = null;
+
 function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
-  const [installed, setInstalled] = useState<string[] | null>(null);
+  const [installed, setInstalledState] = useState<string[] | null>(packsCache);
+  const setInstalled = (list: string[]) => {
+    packsCache = list;
+    setInstalledState(list);
+  };
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState("");
