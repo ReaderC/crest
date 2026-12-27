@@ -1,17 +1,19 @@
 //! Enhanced OCR: PP-OCRv5 mobile (PaddlePaddle, Apache-2.0) as an optional component the user
-//! downloads once (~28 MB: two models, the dictionary, and Microsoft's ONNX Runtime library,
-//! MIT). One multilingual model reads mixed-script text in one pass, where Windows' OCR picks
-//! one language and garbles the rest. The component lives in the app data folder, every file
-//! checked against a pinned SHA-256, and can be removed again in the settings. Nothing here
-//! runs until the user downloads it and switches it on; screenshots stay in memory and are
-//! never written to disk or sent anywhere — the component download is the only network
-//! request this module makes. Any failure (missing files, the runtime refusing to load, a
-//! model error) falls back to Windows' OCR in find.rs.
+//! downloads once (~28 MB to download, ~39 MB on disk: two models, the dictionary, and
+//! Microsoft's ONNX Runtime library, MIT). One multilingual model reads mixed-script text in
+//! one pass, where Windows' OCR picks one language and garbles the rest. The component lives
+//! in the local app data folder; every file is checked against a pinned SHA-256 when it is
+//! downloaded, again before an existing copy is trusted, and again before the runtime loads,
+//! and can be removed again in the settings. Nothing here runs until the user downloads it
+//! and switches it on; screenshots stay in memory and are never written to disk or sent
+//! anywhere — the component download is the only network request this module makes. Any
+//! failure (missing or altered files, the runtime refusing to load, a model error) falls
+//! back to Windows' OCR in find.rs.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -32,8 +34,16 @@ const DICT_URL: &str = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_
 const DICT_SHA: &str = "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e";
 const NUPKG_URL: &str =
     "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.31.0/microsoft.ml.onnxruntime.1.31.0.nupkg";
+#[cfg(target_arch = "aarch64")]
+const DLL_ENTRY: &str = "runtimes/win-arm64/native/onnxruntime.dll";
+#[cfg(target_arch = "aarch64")]
+const DLL_SHA: &str = "b6da671624bce049c13c34a3b48b7ddfd1b521dbf07d20e83ff9af4441110641";
+#[cfg(not(target_arch = "aarch64"))]
 const DLL_ENTRY: &str = "runtimes/win-x64/native/onnxruntime.dll";
+#[cfg(not(target_arch = "aarch64"))]
 const DLL_SHA: &str = "0c42dc4e278f0968fdf9ebf1b1e54a74c657a9942e70803e453c91993451cf4c";
+/// Each file with the hash it must match before it is trusted or loaded.
+const PINNED: [(&str, &str); 4] = [("det.onnx", DET_SHA), ("rec.onnx", REC_SHA), ("dict.yml", DICT_SHA), ("onnxruntime.dll", DLL_SHA)];
 const FILES: [&str; 4] = ["det.onnx", "rec.onnx", "dict.yml", "onnxruntime.dll"];
 /// No single download may grow past this: the largest file is the runtime at ~17 MB.
 const FILE_MAX: usize = 64 * 1024 * 1024;
@@ -43,13 +53,37 @@ static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 static DOWNLOADING: AtomicBool = AtomicBool::new(false);
 
 fn dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = crate::portable::app_data_dir(app).map_err(|_| "app-data".to_string())?.join("ppocr");
-    *DIR.lock().unwrap() = Some(dir.clone());
+    // Local, not roaming: 39 MB of models must not follow a domain profile around. A component
+    // downloaded by an older build into the roaming folder is moved over once, so nobody
+    // downloads it twice for the move.
+    let dir = crate::portable::local_data_dir(app)?.join("ppocr");
+    if !ready_in(&dir) {
+        if let Ok(old) = crate::portable::app_data_dir(app) {
+            let old = old.join("ppocr");
+            if old != dir && ready_in(&old) && std::fs::create_dir_all(&dir).is_ok() {
+                for name in FILES {
+                    let _ = std::fs::rename(old.join(name), dir.join(name));
+                }
+            }
+        }
+    }
+    *DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.clone());
     Ok(dir)
 }
 
 fn known_dir() -> Option<PathBuf> {
-    DIR.lock().unwrap().clone()
+    DIR.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Whether the file on disk still matches its pinned hash. The component folder is
+/// user-writable, so existence alone never proves a file is the one that was downloaded.
+fn file_matches(dir: &Path, name: &str, sha256: &str) -> bool {
+    std::fs::read(dir.join(name)).is_ok_and(|body| body.len() <= FILE_MAX && sha256_matches(&body, sha256))
+}
+
+/// All four files present and matching their pinned hashes.
+fn verified_in(dir: &Path) -> bool {
+    PINNED.iter().all(|(name, sha)| file_matches(dir, name, sha))
 }
 
 fn ready_in(dir: &Path) -> bool {
@@ -81,34 +115,53 @@ pub fn ppocr_set_enabled(app: AppHandle, enabled: bool) {
     ENABLED.store(enabled, Ordering::SeqCst);
 }
 
-#[tauri::command]
-pub async fn ppocr_download(app: AppHandle) -> Result<(), String> {
-    if DOWNLOADING.swap(true, Ordering::SeqCst) {
-        return Err("busy".into());
+/// One component change at a time, download or removal; released on drop, so a cancelled
+/// future cannot leave the component busy for good.
+struct Busy;
+impl Drop for Busy {
+    fn drop(&mut self) {
+        DOWNLOADING.store(false, Ordering::SeqCst);
     }
-    let result = download_all(&app).await;
-    DOWNLOADING.store(false, Ordering::SeqCst);
-    result
+}
+fn busy() -> Result<Busy, String> {
+    if DOWNLOADING.swap(true, Ordering::SeqCst) {
+        Err("busy".into())
+    } else {
+        Ok(Busy)
+    }
 }
 
 #[tauri::command]
-pub fn ppocr_remove(app: AppHandle) -> Result<(), String> {
-    let dir = dir(&app)?;
-    // Drop the sessions first; the runtime library itself stays mapped once loaded, so its
-    // file may refuse deletion until Crest restarts — say so instead of faking success.
-    *SESSIONS.lock().unwrap() = None;
-    let mut failed = false;
-    for name in FILES {
-        let file = dir.join(name);
-        if file.is_file() && std::fs::remove_file(&file).is_err() {
-            failed = true;
+pub async fn ppocr_download(app: AppHandle) -> Result<(), String> {
+    let _busy = busy()?;
+    download_all(&app).await
+}
+
+/// Off the main thread: dropping the sessions waits for a recognition in flight.
+#[tauri::command]
+pub async fn ppocr_remove(app: AppHandle) -> Result<(), String> {
+    let _busy = busy()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = dir(&app)?;
+        ENABLED.store(false, Ordering::SeqCst);
+        // Drop the sessions first; the runtime library itself stays mapped once loaded, so its
+        // file may refuse deletion until Crest restarts — say so instead of faking success.
+        *SESSIONS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let mut failed = false;
+        for name in FILES {
+            let file = dir.join(name);
+            if file.is_file() && std::fs::remove_file(&file).is_err() {
+                failed = true;
+            }
         }
-    }
-    if failed {
-        Err("in-use".into())
-    } else {
-        Ok(())
-    }
+        if failed {
+            Err("in-use".into())
+        } else {
+            Ok(())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn client() -> Result<reqwest::Client, String> {
@@ -126,6 +179,11 @@ async fn fetch(client: &reqwest::Client, url: &str, range: Option<(u64, u64)>) -
         request = request.header(reqwest::header::RANGE, format!("bytes={from}-{to}"));
     }
     let mut response = request.send().await.map_err(|_| "unavailable")?;
+    // A range request answered with the whole file (200) would hand the zip parser bytes it
+    // never asked for; only a partial answer counts.
+    if range.is_some() && response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return Err("unavailable".into());
+    }
     if !response.status().is_success() {
         return Err("unavailable".into());
     }
@@ -151,7 +209,16 @@ fn place(dir: &Path, name: &str, body: &[u8], sha256: &str) -> Result<(), String
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let part = dir.join(format!("{name}.part"));
-    std::fs::write(&part, body).map_err(|e| e.to_string())?;
+    // A planted symlink at the .part name must not redirect the write elsewhere.
+    if std::fs::symlink_metadata(&part).is_ok_and(|m| m.file_type().is_symlink()) {
+        let _ = std::fs::remove_file(&part);
+    }
+    {
+        use std::io::Write;
+        let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        file.write_all(body).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+    }
     std::fs::rename(&part, dir.join(name)).map_err(|e| e.to_string())
 }
 
@@ -159,11 +226,11 @@ async fn download_all(app: &AppHandle) -> Result<(), String> {
     let dir = dir(app)?;
     let client = client()?;
     for (name, url, sha) in [("det.onnx", DET_URL, DET_SHA), ("rec.onnx", REC_URL, REC_SHA), ("dict.yml", DICT_URL, DICT_SHA)] {
-        if !dir.join(name).is_file() {
+        if !file_matches(&dir, name, sha) {
             place(&dir, name, &fetch(&client, url, None).await?, sha)?;
         }
     }
-    if !dir.join("onnxruntime.dll").is_file() {
+    if !file_matches(&dir, "onnxruntime.dll", DLL_SHA) {
         let dll = fetch_dll(&client).await?;
         place(&dir, "onnxruntime.dll", &dll, DLL_SHA)?;
     }
@@ -181,47 +248,83 @@ async fn fetch_dll(client: &reqwest::Client) -> Result<Vec<u8>, String> {
         .send()
         .await
         .map_err(|_| "unavailable")?;
+    if head.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return Err("unavailable".into());
+    }
     let total: u64 = head
         .headers()
         .get(reqwest::header::CONTENT_RANGE)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.rsplit('/').next())
         .and_then(|v| v.parse().ok())
+        .filter(|total| *total > 0)
         .ok_or("unavailable")?;
-    // The end-of-central-directory record is in the last 64 KiB or so.
+    // The end-of-central-directory record is in the last 64 KiB or so. Every offset below is
+    // checked: a malformed or hostile answer must fail the download, never panic the app
+    // (release builds abort on panic).
     let tail_from = total.saturating_sub(65_557);
     let tail = fetch(client, NUPKG_URL, Some((tail_from, total - 1))).await?;
     let eocd = tail.windows(4).rposition(|w| w == b"PK\x05\x06").ok_or("checksum")?;
-    let read32 = |at: usize| u32::from_le_bytes(tail[at..at + 4].try_into().unwrap()) as u64;
-    let (cd_size, cd_from) = (read32(eocd + 12), read32(eocd + 16));
+    let read32 = |at: usize| -> Option<u64> {
+        tail.get(at..at.checked_add(4)?).and_then(|b| b.try_into().ok()).map(|b: [u8; 4]| u32::from_le_bytes(b) as u64)
+    };
+    let cd_size = read32(eocd + 12).filter(|n| *n > 0 && *n <= FILE_MAX as u64).ok_or("checksum")?;
+    let cd_from = read32(eocd + 16).filter(|from| from.checked_add(cd_size).is_some_and(|end| end <= total)).ok_or("checksum")?;
     let cd = fetch(client, NUPKG_URL, Some((cd_from, cd_from + cd_size - 1))).await?;
+    if cd.len() as u64 != cd_size {
+        return Err("checksum".into());
+    }
     // Walk the central directory to the DLL's entry.
     let (mut at, mut entry) = (0usize, None);
-    while at + 46 <= cd.len() && &cd[at..at + 4] == b"PK\x01\x02" {
-        let u16at = |o: usize| u16::from_le_bytes(cd[at + o..at + o + 2].try_into().unwrap()) as usize;
-        let u32at = |o: usize| u32::from_le_bytes(cd[at + o..at + o + 4].try_into().unwrap()) as u64;
-        let (name_len, extra_len, comment_len) = (u16at(28), u16at(30), u16at(32));
-        let name = &cd[at + 46..at + 46 + name_len];
+    while at.checked_add(46).is_some_and(|end| end <= cd.len()) && &cd[at..at + 4] == b"PK\x01\x02" {
+        let u16at = |o: usize| -> Option<usize> {
+            cd.get(at + o..at + o + 2).and_then(|b| b.try_into().ok()).map(|b: [u8; 2]| u16::from_le_bytes(b) as usize)
+        };
+        let u32at = |o: usize| -> Option<u64> {
+            cd.get(at + o..at + o + 4).and_then(|b| b.try_into().ok()).map(|b: [u8; 4]| u32::from_le_bytes(b) as u64)
+        };
+        let (Some(name_len), Some(extra_len), Some(comment_len)) = (u16at(28), u16at(30), u16at(32)) else { break };
+        let Some(name) = cd.get(at + 46..at + 46 + name_len) else { break };
         if name == DLL_ENTRY.as_bytes() {
-            entry = Some((u16at(10), u32at(20), u32at(42))); // method, compressed size, local header offset
+            entry = match (u16at(10), u32at(20), u32at(42)) {
+                (Some(method), Some(compressed), Some(local)) if compressed > 0 && compressed <= FILE_MAX as u64 => {
+                    Some((method, compressed, local))
+                }
+                _ => None,
+            };
             break;
         }
-        at += 46 + name_len + extra_len + comment_len;
+        let Some(next) = at.checked_add(46 + name_len + extra_len + comment_len) else { break };
+        if next <= at {
+            break;
+        }
+        at = next;
     }
     let (method, compressed, local) = entry.ok_or("checksum")?;
-    let header = fetch(client, NUPKG_URL, Some((local, local + 29))).await?;
+    let header_end = local.checked_add(29).filter(|end| *end < total).ok_or("checksum")?;
+    let header = fetch(client, NUPKG_URL, Some((local, header_end))).await?;
     if header.len() < 30 || &header[..4] != b"PK\x03\x04" {
         return Err("checksum".into());
     }
-    let name_len = u16::from_le_bytes(header[26..28].try_into().unwrap()) as u64;
-    let extra_len = u16::from_le_bytes(header[28..30].try_into().unwrap()) as u64;
-    let data_from = local + 30 + name_len + extra_len;
-    let data = fetch(client, NUPKG_URL, Some((data_from, data_from + compressed - 1))).await?;
+    let name_len = u16::from_le_bytes(header[26..28].try_into().map_err(|_| "checksum")?) as u64;
+    let extra_len = u16::from_le_bytes(header[28..30].try_into().map_err(|_| "checksum")?) as u64;
+    let data_from = local.checked_add(30 + name_len + extra_len).ok_or("checksum")?;
+    let data_to = data_from.checked_add(compressed - 1).filter(|end| *end < total).ok_or("checksum")?;
+    let data = fetch(client, NUPKG_URL, Some((data_from, data_to))).await?;
+    if data.len() as u64 != compressed {
+        return Err("checksum".into());
+    }
     match method {
         0 => Ok(data),
         8 => {
             let mut out = Vec::new();
-            flate2::read::DeflateDecoder::new(&data[..]).read_to_end(&mut out).map_err(|_| "checksum")?;
+            flate2::read::DeflateDecoder::new(&data[..])
+                .take(FILE_MAX as u64 + 1)
+                .read_to_end(&mut out)
+                .map_err(|_| "checksum")?;
+            if out.len() > FILE_MAX {
+                return Err("checksum".into());
+            }
             Ok(out)
         }
         _ => Err("checksum".into()),
@@ -238,26 +341,33 @@ struct Sessions {
 
 static SESSIONS: Mutex<Option<Sessions>> = Mutex::new(None);
 // One environment per process (ort rc.15); it lives here for the process's life, as a
-// dropped one cannot be rebuilt after the component is removed and downloaded again.
-static ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
+// dropped one cannot be rebuilt after the component is removed and downloaded again. Only a
+// successful build is kept: a failure (a wrong-architecture library, say) can be retried
+// after the component is fixed, instead of failing until restart.
+static ENV: Mutex<Option<ort::environment::Environment>> = Mutex::new(None);
 
 fn sessions(dir: &Path) -> Result<(), String> {
-    let mut slot = SESSIONS.lock().unwrap();
+    let mut slot = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
     if slot.is_some() {
         return Ok(());
     }
-    // The runtime loads once per process, from the downloaded library; telemetry stays off.
-    std::env::set_var("ORT_DISABLE_TELEMETRY", "1");
-    let env = ENV
-        .get_or_init(|| {
+    // Nothing loads that does not match its pinned hash — the folder is user-writable, and
+    // the DLL would run in this process.
+    if !verified_in(dir) {
+        return Err("checksum".into());
+    }
+    let mut env_slot = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    if env_slot.is_none() {
+        // The runtime loads once per process, from the downloaded library; telemetry off.
+        *env_slot = Some(
             ort::init_from(dir.join("onnxruntime.dll"))
                 .map_err(|e| e.to_string())?
                 .with_telemetry(false)
                 .build()
-                .map_err(|e| e.to_string())
-        })
-        .as_ref()
-        .map_err(|e| e.clone())?;
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    let env = env_slot.as_ref().ok_or("unavailable")?;
     let build = |name: &str| -> Result<ort::session::Session, String> {
         let builder = ort::session::Session::builder(env).map_err(|e| e.to_string())?;
         let mut builder = builder.with_intra_threads(4).map_err(|e| e.to_string())?;
@@ -304,14 +414,23 @@ struct Box2 {
 /// Reading order: top to bottom, left to right within a line (boxes whose vertical centres
 /// are closer than half the shorter height count as one line).
 fn sort_boxes(boxes: &mut [Box2]) {
-    boxes.sort_by(|a, b| {
-        let (ca, cb) = (a.y * 2 + a.h, b.y * 2 + b.h);
-        if (ca - cb).abs() < a.h.min(b.h) {
-            a.x.cmp(&b.x)
-        } else {
-            ca.cmp(&cb)
+    // Cluster into lines first, then sort each line left to right: a pairwise "same line"
+    // comparator is not a total order and newer Rust sorts may panic on one.
+    boxes.sort_by_key(|b| (b.y * 2 + b.h, b.x));
+    let mut start = 0;
+    while start < boxes.len() {
+        let mut end = start + 1;
+        while end < boxes.len() {
+            let (a, b) = (boxes[start], boxes[end]);
+            if ((a.y * 2 + a.h) - (b.y * 2 + b.h)).abs() < a.h.min(b.h) {
+                end += 1;
+            } else {
+                break;
+            }
         }
-    });
+        boxes[start..end].sort_by_key(|b| b.x);
+        start = end;
+    }
 }
 
 /// DBNet's unclip: grow a box by area × ratio / perimeter on every side, so the recognizer
@@ -368,6 +487,9 @@ fn boxes_from(prob: &[f32], w: usize, h: usize) -> Vec<Box2> {
 /// CTC greedy decode: the likeliest character per step, repeats and blanks (index 0) dropped;
 /// the dictionary follows the blank, with a space after it.
 fn ctc_decode(logits: &[f32], steps: usize, classes: usize, dict: &[String]) -> String {
+    if classes == 0 || steps.checked_mul(classes).is_none_or(|n| n > logits.len()) {
+        return String::new();
+    }
     let mut out = String::new();
     let mut last = 0usize;
     for step in 0..steps {
@@ -388,6 +510,9 @@ fn ctc_decode(logits: &[f32], steps: usize, classes: usize, dict: &[String]) -> 
 /// Bilinear resize of an RGBA picture to `w`×`h`, as BGR floats normalized per channel —
 /// PP-OCR's models were trained on BGR.
 fn tensor(rgba: &image::RgbaImage, w: usize, h: usize, mean: [f32; 3], std: [f32; 3]) -> Vec<f32> {
+    if w == 0 || h == 0 || rgba.width() == 0 || rgba.height() == 0 {
+        return vec![0f32; 3 * w * h];
+    }
     let (sw, sh) = (rgba.width() as f32, rgba.height() as f32);
     let mut out = vec![0f32; 3 * w * h];
     for y in 0..h {
@@ -425,7 +550,7 @@ pub(crate) fn read_lines(rgba: &image::RgbaImage) -> Option<Vec<(String, Rect)>>
     if !ready_in(&dir) || sessions(&dir).is_err() {
         return None;
     }
-    let mut slot = SESSIONS.lock().unwrap();
+    let mut slot = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
     let sessions = slot.as_mut()?;
     read_lines_with(sessions, rgba)
 }
@@ -462,7 +587,7 @@ fn read_lines_with(sessions: &mut Sessions, rgba: &image::RgbaImage) -> Option<V
         let rw = ((48.0 * b.w as f32 / b.h as f32).ceil() as usize).clamp(16, 320);
         let input = tensor(&crop, rw, 48, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5]);
         let Ok((shape, logits)) = run(&mut sessions.rec, [1, 3, 48, rw], input) else { continue };
-        if shape.len() != 3 {
+        if shape.len() != 3 || shape.iter().any(|n| *n <= 0) {
             continue;
         }
         let text = ctc_decode(&logits, shape[1] as usize, shape[2] as usize, &sessions.dict);
