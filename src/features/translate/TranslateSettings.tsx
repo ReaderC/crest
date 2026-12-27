@@ -84,17 +84,20 @@ export function TranslateSettings() {
   );
 }
 
-/** The OCR packs on offer: capability tag, the tags Windows reports once installed, and the name to show. */
-const OCR_PACKS: { tag: string; installed: string[]; name: string }[] = [
-  { tag: "en-US", installed: ["en"], name: "en" },
-  { tag: "ja-JP", installed: ["ja"], name: "ja" },
-  { tag: "ko-KR", installed: ["ko"], name: "ko" },
-  { tag: "de-DE", installed: ["de"], name: "de" },
-  { tag: "fr-FR", installed: ["fr"], name: "fr" },
-  { tag: "es-ES", installed: ["es"], name: "es" },
-  { tag: "ru-RU", installed: ["ru"], name: "ru" },
-  { tag: "zh-CN", installed: ["zh-hans", "zh-cn", "zh-sg"], name: "zh-Hans" },
-  { tag: "zh-TW", installed: ["zh-hant", "zh-tw", "zh-hk", "zh-mo"], name: "zh-Hant" },
+/**
+ * The OCR packs on offer: capability tag, the tags Windows reports once installed, the name to show, and the
+ * pack's rough download size in MB (Windows reports no size for these, so these are known approximations).
+ */
+const OCR_PACKS: { tag: string; installed: string[]; name: string; mb: number }[] = [
+  { tag: "en-US", installed: ["en"], name: "en", mb: 1 },
+  { tag: "ja-JP", installed: ["ja"], name: "ja", mb: 2 },
+  { tag: "ko-KR", installed: ["ko"], name: "ko", mb: 4 },
+  { tag: "de-DE", installed: ["de"], name: "de", mb: 1 },
+  { tag: "fr-FR", installed: ["fr"], name: "fr", mb: 1 },
+  { tag: "es-ES", installed: ["es"], name: "es", mb: 1 },
+  { tag: "ru-RU", installed: ["ru"], name: "ru", mb: 1 },
+  { tag: "zh-CN", installed: ["zh-hans", "zh-cn", "zh-sg"], name: "zh-Hans", mb: 4 },
+  { tag: "zh-TW", installed: ["zh-hant", "zh-tw", "zh-hk", "zh-mo"], name: "zh-Hant", mb: 4 },
 ];
 
 /** Windows' OCR language packs: which of the common ones are installed, a download for the rest, and a removal. */
@@ -134,7 +137,7 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
       <Row
         icon="screen_search_desktop"
         label={t("OCR-Sprachpakete")}
-        hint={t("Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten.")}
+        hint={t("Sprachen, die Windows im Bildschirmbereich lesen kann. Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten. Jedes Paket bleibt unter wenigen zehn MB.")}
       />
       {installed !== null && (
         <Row
@@ -147,7 +150,7 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
           <div className="flex items-center gap-2">
             <Select
               value={choice}
-              options={OCR_PACKS.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
+              options={OCR_PACKS.map((pack) => ({ value: pack.tag, label: t("{name} (ca. {mb} MB)", { name: nameOf(pack.name), mb: pack.mb }) }))}
               onChange={setPicked}
               disabled={busy !== null}
             />
