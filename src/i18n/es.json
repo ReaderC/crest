@@ -2560,5 +2560,6 @@
  "Installation abgebrochen": "Instalación cancelada",
  "Das Sprachpaket wurde nicht installiert": "El paquete de idioma no se instaló",
  "Deinstallation abgebrochen": "Desinstalación cancelada",
+ "Ein Sprachpaket wird bereits installiert oder entfernt": "Ya se está instalando o eliminando un paquete de idioma",
  "Das Sprachpaket wurde nicht entfernt": "El paquete de idioma no se eliminó"
 }

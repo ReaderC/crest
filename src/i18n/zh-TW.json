@@ -2559,5 +2559,6 @@
  "Installation abgebrochen": "安裝已取消",
  "Das Sprachpaket wurde nicht installiert": "語言包未能安裝",
  "Deinstallation abgebrochen": "解除安裝已取消",
+ "Ein Sprachpaket wird bereits installiert oder entfernt": "已有語言包正在安裝或解除安裝",
  "Das Sprachpaket wurde nicht entfernt": "語言套件未能解除安裝"
 }

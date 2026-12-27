@@ -2560,5 +2560,6 @@
  "Installation abgebrochen": "インストールがキャンセルされました",
  "Das Sprachpaket wurde nicht installiert": "言語パックをインストールできませんでした",
  "Deinstallation abgebrochen": "アンインストールがキャンセルされました",
+ "Ein Sprachpaket wird bereits installiert oder entfernt": "言語パックのインストールまたは削除が進行中です",
  "Das Sprachpaket wurde nicht entfernt": "言語パックは削除されませんでした"
 }

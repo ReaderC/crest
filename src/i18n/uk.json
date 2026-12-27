@@ -2559,5 +2559,6 @@
  "Installation abgebrochen": "Встановлення скасовано",
  "Das Sprachpaket wurde nicht installiert": "Мовний пакет не було встановлено",
  "Deinstallation abgebrochen": "Видалення скасовано",
+ "Ein Sprachpaket wird bereits installiert oder entfernt": "Мовний пакет уже встановлюється або видаляється",
  "Das Sprachpaket wurde nicht entfernt": "Мовний пакет не було видалено"
 }

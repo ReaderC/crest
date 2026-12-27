@@ -117,8 +117,10 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
       .then(load)
       .catch((e: unknown) =>
         setError(
-          e === "cancelled"
-            ? t(remove ? "Deinstallation abgebrochen" : "Installation abgebrochen")
+          e === "busy"
+            ? t("Ein Sprachpaket wird bereits installiert oder entfernt")
+            : e === "cancelled"
+              ? t(remove ? "Deinstallation abgebrochen" : "Installation abgebrochen")
             : t(remove ? "Das Sprachpaket wurde nicht entfernt" : "Das Sprachpaket wurde nicht installiert"),
         ),
       )

@@ -2560,5 +2560,6 @@
  "Installation abgebrochen": "أُلغي التثبيت",
  "Das Sprachpaket wurde nicht installiert": "لم يتم تثبيت حزمة اللغة",
  "Deinstallation abgebrochen": "أُلغي إلغاء التثبيت",
+ "Ein Sprachpaket wird bereits installiert oder entfernt": "يتم بالفعل تثبيت حزمة لغة أو إزالتها",
  "Das Sprachpaket wurde nicht entfernt": "لم تتم إزالة حزمة اللغة"
 }

@@ -2560,5 +2560,6 @@
  "Installation abgebrochen": "Установка отменена",
  "Das Sprachpaket wurde nicht installiert": "Языковой пакет не был установлен",
  "Deinstallation abgebrochen": "Удаление отменено",
+ "Ein Sprachpaket wird bereits installiert oder entfernt": "Языковой пакет уже устанавливается или удаляется",
  "Das Sprachpaket wurde nicht entfernt": "Языковой пакет не был удалён"
 }

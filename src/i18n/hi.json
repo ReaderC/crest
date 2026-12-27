@@ -2560,5 +2560,6 @@
  "Installation abgebrochen": "इंस्टॉलेशन रद्द किया गया",
  "Das Sprachpaket wurde nicht installiert": "भाषा पैक इंस्टॉल नहीं हुआ",
  "Deinstallation abgebrochen": "अनइंस्टॉल रद्द किया गया",
+ "Ein Sprachpaket wird bereits installiert oder entfernt": "भाषा पैक पहले से स्थापित या हटाया जा रहा है",
  "Das Sprachpaket wurde nicht entfernt": "भाषा पैक नहीं हटाया गया"
 }

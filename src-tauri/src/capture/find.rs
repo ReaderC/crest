@@ -239,7 +239,8 @@ pub fn ocr_languages() -> Vec<String> {
 
 /// Installs one Windows OCR language pack (a system component, so this asks for administrator
 /// rights and Windows downloads the pack). "cancelled" when the elevation prompt is refused,
-/// "failed" otherwise; the pack can take minutes, so this waits off the main thread.
+/// "busy" while another pack change runs, "failed" otherwise; the pack can take minutes, so
+/// this waits off the main thread.
 #[tauri::command]
 pub async fn ocr_install(lang: String) -> std::result::Result<(), String> {
     change_pack(lang, "Add-WindowsCapability").await
@@ -251,10 +252,27 @@ pub async fn ocr_remove(lang: String) -> std::result::Result<(), String> {
     change_pack(lang, "Remove-WindowsCapability").await
 }
 
+/// One pack change at a time: a second install/remove while one runs would queue behind it in
+/// DISM for minutes. The frontend disables its buttons, but its state can reset (a dev reload),
+/// so the guard lives here. "busy" tells the settings another change is already running.
+static PACK_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct PackGuard;
+
+impl Drop for PackGuard {
+    fn drop(&mut self) {
+        PACK_BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 async fn change_pack(lang: String, verb: &'static str) -> std::result::Result<(), String> {
     if !OCR_PACKS.contains(&lang.as_str()) {
         return Err("failed".into());
     }
+    if PACK_BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("busy".into());
+    }
+    let _guard = PackGuard;
     tauri::async_runtime::spawn_blocking(move || run_pack(&lang, verb)).await.map_err(|_| "failed".to_string())?
 }
 

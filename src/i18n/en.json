@@ -2560,5 +2560,6 @@
  "Installation abgebrochen": "Installation cancelled",
  "Das Sprachpaket wurde nicht installiert": "The language pack was not installed",
  "Deinstallation abgebrochen": "Uninstall cancelled",
+ "Ein Sprachpaket wird bereits installiert oder entfernt": "A language pack is already being installed or removed",
  "Das Sprachpaket wurde nicht entfernt": "The language pack was not removed"
 }
