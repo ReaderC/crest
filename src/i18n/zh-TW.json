@@ -2579,7 +2579,7 @@
  "Erweitert": "增強",
  "Auswahl lesen": "讀取選取文字",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "透過 Windows 輔助功能直接讀取，不使用剪貼簿；讀取失敗時將退回使用複製，並還原原剪貼簿文字。連續複製兩次同樣會觸發翻譯。",
- "Direkt": "直接",
+ "Direkt": "直接讀取",
  "Zweimal Strg+C": "連按兩次 Ctrl+C",
  "Zeichen": "字數",
  "Geschwindigkeit": "速度",

@@ -2580,7 +2580,7 @@
  "Erweitert": "Enhanced",
  "Auswahl lesen": "Reading the selection",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "Directly through Windows accessibility, without the clipboard; if that fails, it copies and restores the old clipboard text. Copying twice triggers the translation too.",
- "Direkt": "Direct",
+ "Direkt": "Direct read",
  "Zweimal Strg+C": "Ctrl+C twice",
  "Zeichen": "Characters",
  "Geschwindigkeit": "Speed",
