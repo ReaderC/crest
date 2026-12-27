@@ -664,7 +664,9 @@ fn uia_read(read: bool) -> Uia {
         // answered at once; a range that will not compare, or one with extent (whitespace, an
         // embedded object), is left to the copy fallback as before. The cap keeps a pathological
         // provider from making the shortcut walk ranges forever — past it, copy decides.
-        let mut degenerate = supports_selection && count <= 16;
+        // A degenerate range is a positive answer whatever SupportedTextSelection claims
+        // (Chrome's document reports None yet returns the caret range): trust the range.
+        let mut degenerate = count <= 16;
         for index in 0..count.min(16) {
             match ranges.GetElement(index).and_then(|range| range.CompareEndpoints(TextPatternRangeEndpoint_Start, &range, TextPatternRangeEndpoint_End)) {
                 Ok(0) => {}
@@ -700,7 +702,7 @@ fn copy_selection() -> String {
     let mut landed = false;
     for attempt in 0..2 {
         if attempt > 0 {
-            thread::sleep(Duration::from_millis(150));
+            thread::sleep(Duration::from_millis(100));
         }
         let sent = unsafe { SendInput(&ctrl_c(), std::mem::size_of::<INPUT>() as i32) };
         if sent < 11 {
@@ -708,7 +710,7 @@ fn copy_selection() -> String {
             CAPTURING.store(false, Ordering::Relaxed);
             return String::new();
         }
-        if wait_for(Duration::from_millis(800), || unsafe { GetClipboardSequenceNumber() } != seq) {
+        if wait_for(Duration::from_millis(400), || unsafe { GetClipboardSequenceNumber() } != seq) {
             landed = true;
             break;
         }
