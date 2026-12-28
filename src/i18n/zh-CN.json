@@ -2592,5 +2592,7 @@
  "Zu viele Einträge in der Datei": "文件中的条目过多",
  "{n} nicht importiert (nicht unterstützt oder ungültig)": "{n} 项未导入（不支持或无效）",
  "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "仅导入名称、用户名、密码和 2FA 验证码。笔记、网址和其他字段只保留在文件中。不再需要时请删除未加密的文件。",
- "Ausgeblendete Symbole von Windows anzeigen": "显示 Windows 隐藏的图标"
+ "Ausgeblendete Symbole von Windows anzeigen": "显示 Windows 隐藏的图标",
+ "Lautstärkemixer im Leerlauf anzeigen": "空闲时显示音量合成器",
+ "Zeigt den Lautstärkemixer im Musik-Tool auch dann, wenn gerade nichts läuft": "即使当前没有播放任何内容，也在音乐工具中显示音量合成器"
 }

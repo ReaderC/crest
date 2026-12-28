@@ -40,6 +40,11 @@ export function MusicSettings() {
         <Row icon="wallpaper" label={t("Cover als Hintergrund")} hint={t("Zeigt das Albumcover verschwommen hinter dem ganzen Musik-Fenster")}>
           <Switch label={t("Cover als Hintergrund")} checked={music.coverBackground} onChange={(coverBackground) => setMusic({ coverBackground })} />
         </Row>
+        {!isMac && (
+          <Row icon="tune" label={t("Lautstärkemixer im Leerlauf anzeigen")} hint={t("Zeigt den Lautstärkemixer im Musik-Tool auch dann, wenn gerade nichts läuft")}>
+            <Switch label={t("Lautstärkemixer im Leerlauf anzeigen")} checked={music.mixerWhenIdle} onChange={(mixerWhenIdle) => setMusic({ mixerWhenIdle })} />
+          </Row>
+        )}
         <Row icon="lyrics" label={t("Songtext in der geschlossenen Notch")} hint={notchLyricsHint}>
           <Switch label={t("Songtext in der geschlossenen Notch")} checked={music.notchLyrics} onChange={(notchLyrics) => setMusic({ notchLyrics })} />
         </Row>

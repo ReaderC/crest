@@ -2591,5 +2591,7 @@
  "Zu viele Einträge in der Datei": "Забагато записів у файлі",
  "{n} nicht importiert (nicht unterstützt oder ungültig)": "Не імпортовано: {n} (не підтримується або некоректно)",
  "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "Імпортуються лише назви, імена користувачів, паролі та коди 2FA. Нотатки, вебадреси та інші поля залишаються лише у файлі. Видаліть незашифрований файл, коли він більше не потрібен.",
- "Ausgeblendete Symbole von Windows anzeigen": "Показати приховані значки Windows"
+ "Ausgeblendete Symbole von Windows anzeigen": "Показати приховані значки Windows",
+ "Lautstärkemixer im Leerlauf anzeigen": "Показувати мікшер гучності в простої",
+ "Zeigt den Lautstärkemixer im Musik-Tool auch dann, wenn gerade nichts läuft": "Показує мікшер гучності в інструменті «Музика», навіть коли нічого не відтворюється"
 }
