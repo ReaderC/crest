@@ -19,7 +19,7 @@ export const normalizeRainRadius = (r: unknown): RainRadius => (RAIN_RADII.inclu
 
 /** The points' spacing for a radius: the grid's 11 columns reach 5.5 steps each way, a tenth past the radius. */
 export const stepKm = (radius: RainRadius): number => radius / 5;
-/** A read costs 99 calls: reused this long for the same place, about 50 reads a day at most. */
+/** A read costs 99 calls: reused this long for the same place. */
 export const MAP_FRESH_MS = 30 * 60_000;
 
 /** The mm/h where each band starts: light, moderate, heavy, and over 10 very heavy. */

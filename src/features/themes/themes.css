@@ -26,6 +26,14 @@
 @property --color-secondary-container { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.16); }
 @property --color-on-secondary-container { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.96); }
 @property --color-tertiary { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.96); }
+/* Material's other roles, never set on <html>: only a plugin page's theme reads them (PluginView.tsx), as rgb() like the rest. */
+@property --color-primary-container { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.16); }
+@property --color-on-primary-container { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.96); }
+@property --color-secondary { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.58); }
+@property --color-tertiary-container { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.16); }
+@property --color-on-tertiary-container { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.96); }
+@property --color-surface-container { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.06); }
+@property --color-outline { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.34); }
 @property --shape { syntax: "<color>"; inherits: true; initial-value: #000; }
 /* The glass's veils, rim and status colours (src/notch/glass), crossfaded with the theme like the colours above. */
 @property --glass-tint { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.78); }
@@ -139,6 +147,13 @@
     --color-secondary-container: color-mix(in srgb, CanvasText 22%, Canvas) !important;
     --color-on-secondary-container: CanvasText !important;
     --color-tertiary: CanvasText !important;
+    --color-primary-container: color-mix(in srgb, CanvasText 22%, Canvas) !important;
+    --color-on-primary-container: CanvasText !important;
+    --color-secondary: CanvasText !important;
+    --color-tertiary-container: color-mix(in srgb, CanvasText 22%, Canvas) !important;
+    --color-on-tertiary-container: CanvasText !important;
+    --color-surface-container: color-mix(in srgb, CanvasText 10%, Canvas) !important;
+    --color-outline: GrayText !important;
     /* The glass is off with forced colours (src/notch/glass); these keep it opaque and in the system's colours all the same. */
     --glass-tint: Canvas !important;
     --glass-tint-edge: Canvas !important;

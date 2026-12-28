@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { cost, effective, findPrices, normalizeModel, validPrices, PRICES } from "./pricing.ts";
 import { byModel, dayStart, sumRows, totals, type TokenBucket, type TokenReport } from "./tokens.ts";
 import { normalizeCards, shownIds, USAGE_IDS } from "./cards.ts";
@@ -99,4 +100,15 @@ test("cards: saved data is normalised", () => {
   assert.deepEqual(n.names, { claude: "Work" });
   assert.deepEqual(Object.keys(n.prices), ["claude-opus-5-5"]);
   assert.deepEqual(shownIds(n.order, { claude: true, zai: true, codex: false }), ["zai", "claude"]);
+});
+
+test("a card without Antigravity still says that opening the app is enough, one without a sign-in where to connect it", () => {
+  // Node runs no JSX, so the card's own expression is taken out of the view and run.
+  const view = readFileSync(new URL("./UsageView.tsx", import.meta.url), "utf8");
+  const hint = new Function("isNative", "noWinApis", "p", "notFoundHint", `return ${view.match(/const hint = ([^;]+);/)![1]}`);
+  const card = (error: string, noWinApis: boolean) => hint(true, noWinApis, { id: "gemini", error }, { gemini: "open the app or install the CLI" });
+  assert.equal(card("not-found", false), "open the app or install the CLI");
+  assert.equal(card("not-found", true), "open the app or install the CLI");
+  assert.equal(card("not-signed-in", false), "Antigravity unter Einstellungen → Verbindungen verbinden");
+  assert.equal(card("failed", false), undefined);
 });

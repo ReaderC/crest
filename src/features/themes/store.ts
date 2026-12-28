@@ -94,7 +94,8 @@ function apply() {
   const more = moreContrast?.matches ?? false;
   const black = settings.get().themes.materialBlack;
   const bounce = settings.get().display.bounce;
-  const key = JSON.stringify([style, more, black, bounce, file]);
+  // With the font, which an open plugin hears of through activeTheme.
+  const key = JSON.stringify([style, more, black, bounce, settings.get().themes.font, file]);
   if (key === lastKey) return;
   lastKey = key;
   const contrast = more ? 1 : 0;

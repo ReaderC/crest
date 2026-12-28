@@ -2,6 +2,7 @@ import { settings, updateSettings } from "../../settings/store";
 import { Group, Row, Segmented, Select, Switch } from "../../ui/controls";
 import { lang, t } from "../../i18n";
 import { DATE_LANGUAGES } from "../todos/dates";
+import { SoundRows } from "../notices/SoundRows";
 import { formatMinutes } from "./water";
 import { waterActions } from "./store";
 import { formatMl } from "./format";
@@ -124,6 +125,7 @@ export function ProductivitySettings() {
             <Select width="w-20" value={String(w.to - (w.to % 60))} onChange={(v) => waterActions.setConfig({ to: Number(v) })} options={HOURS} />
           </div>
         </Row>
+        <SoundRows hint={t("Spielt, wenn die Erinnerung erscheint")} sound={w.sound} set={(sound) => waterActions.setConfig({ sound })} />
       </Group>
     </>
   );

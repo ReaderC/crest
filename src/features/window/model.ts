@@ -54,6 +54,8 @@ export interface WindowSettings {
   /** "Keep room for the notch" (Windows, #63): a strip on the notch's edge as deep as the closed notch, so maximized windows start beside
    *  it (src/notch/room.ts, src-tauri/src/notch_strip.rs). */
   keepRoom: boolean;
+  /** Outer screen-edge padding (Windows, #263): 0 to 24 px reserved on all four edges without a bar or notch strip. */
+  edgePadding: number;
   /** The notch on screen (#137). Off, with the bar on, only the bar and its panel show; a tool only the notch has brings it out until it
    *  closes (display.rs `island_off`). Without the bar it always shows (`islandOff`). */
   island: boolean;
@@ -62,6 +64,7 @@ export interface WindowSettings {
 }
 
 export const MAX_APP_RULES = 32;
+export const EDGE_PADDING_MAX = 24;
 
 /** What display.rs reads as `rules` (screen_policy.rs Rules). */
 export type RulesPayload = WindowSettings["rules"] & { apps: AppRule[] };
@@ -85,6 +88,7 @@ export const WINDOW_DEFAULTS: WindowSettings = {
   openOn: "live",
   behind: false,
   keepRoom: false,
+  edgePadding: 0,
   island: true,
   islandAlerts: true,
 };
@@ -190,6 +194,7 @@ export function normalizeWindow(saved: unknown, legacyVisibility?: string): Wind
     openOn: typeof s.openOn === "string" && /^[A-Za-z0-9:_-]{1,64}$/.test(s.openOn) ? s.openOn : d.openOn,
     behind: bool(s.behind, d.behind),
     keepRoom: bool(s.keepRoom, d.keepRoom),
+    edgePadding: typeof s.edgePadding === "number" && Number.isFinite(s.edgePadding) ? Math.round(Math.min(EDGE_PADDING_MAX, Math.max(0, s.edgePadding))) : d.edgePadding,
     island: bool(s.island, d.island),
     islandAlerts: bool(s.islandAlerts, d.islandAlerts),
   };

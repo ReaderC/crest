@@ -85,7 +85,7 @@ export function TodosView() {
                 now={now}
                 ringing={ringing.has(task.id)}
                 editing={editing === task.id}
-                onEdit={() => setEditing((e) => (e === task.id ? null : task.id))}
+                onEdit={(open) => setEditing((e) => (open ? task.id : e === task.id ? null : e))}
               />
             ))}
           </AnimatePresence>
@@ -239,7 +239,7 @@ export function dueLabel(due: number, now: number): string {
   return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short" }).format(due);
 }
 
-function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: number; ringing: boolean; editing: boolean; onEdit: () => void }) {
+function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: number; ringing: boolean; editing: boolean; onEdit: (open: boolean) => void }) {
   const [renaming, setRenaming] = useState(false);
   const color = colorVar(task.color);
   const overdue = !task.done && task.due !== null && task.due <= now;
@@ -248,7 +248,7 @@ function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: num
       layout="position"
       transition={springs.snappy}
       initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: 1, height: editing ? 66 : 32 }}
+      animate={{ opacity: 1, height: "auto" }}
       exit={{ opacity: 0, height: 0, transition: { duration: 0.15 } }}
       className={`group overflow-hidden rounded-[10px] px-2 ${editing ? "bg-fill-1" : "hover:bg-fill-1"}`}
     >
@@ -306,7 +306,7 @@ function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: num
         <button
           aria-label={t("Zeit und Farbe")}
           title={t("Zeit und Farbe")}
-          onClick={onEdit}
+          onClick={() => onEdit(!editing)}
           className={`pressable flex size-6 items-center justify-center ${editing ? "text-label" : "text-label-4 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-label-2"}`}
         >
           <Clock size={14} weight="bold" />
@@ -326,7 +326,13 @@ function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: num
           <X size={13} weight="bold" />
         </button>
       </div>
-      {editing && <TaskDetails task={task} onClose={onEdit} />}
+      <AnimatePresence initial={false}>
+        {editing && (
+          <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} transition={springs.snappy} className="overflow-hidden">
+            <TaskDetails task={task} onClose={() => onEdit(false)} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }
@@ -354,7 +360,7 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
     onClose();
   };
   return (
-    <div className="flex h-[30px] items-center gap-2 ps-7">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-7 pt-[3px] pb-[7px]">
       <div className="flex items-center gap-1" role="radiogroup" aria-label={t("Farbe")}>
         {[null, ...TASK_COLORS].map((c) => (
           <button

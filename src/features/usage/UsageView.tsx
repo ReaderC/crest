@@ -43,7 +43,7 @@ export const usageError: Record<string, string> = {
 
 /**
  * What a "not found" card needs, per tool: Crest reads the command line tools' sign-in, and people often have only the
- * desktop app (issue #9). Antigravity's app is read while it runs, so opening it is enough.
+ * desktop app (issue #9). Some Antigravity builds cannot report quotas locally without the `agy` CLI.
  */
 const notFoundHint: Partial<Record<UsageId, string>> = {
   claude: "Braucht Claude Code im Terminal oder den Sitzungsschlüssel von claude.ai in den Einstellungen",
@@ -158,7 +158,9 @@ export function UsageView() {
         const tool = TOKEN_TOOL[p.id];
         const logs = tool && tok.report?.tools.find((x) => x.id === tool);
         const hasData = !!p.windows?.length || !!p.balances?.length;
-        const hint = p.error === "not-found" ? notFoundHint[p.id] : undefined;
+        const hint = isNative && !noWinApis && p.id === "gemini" && p.error === "not-signed-in"
+          ? "Antigravity unter Einstellungen → Verbindungen verbinden"
+          : p.error === "not-found" ? notFoundHint[p.id] : undefined;
         const status = p.error ? (p.error === "rate-limited" && p.retryAt ? t("Gedrosselt, nächster Versuch {in}", { in: formatIn(p.retryAt - now) }) : t(hint ?? usageError[p.error] ?? p.error)) : undefined;
         return (
           <motion.div

@@ -17,6 +17,9 @@ export const STALE_AFTER_MS = 2 * 60 * 60_000;
 /** Whether a forecast (with `savedAt` when it came from disk) is too old to show as the current weather. */
 export const isStale = (savedAt: number | undefined, now: number) => savedAt !== undefined && now - savedAt > STALE_AFTER_MS;
 
+/** The day it is at a place, by its UTC offset in seconds (this PC's without one), as YYYY-MM-DD, the form of the forecast's days. */
+export const dayAt = (now: number, offset = -new Date(now).getTimezoneOffset() * 60) => new Date(now + offset * 1000).toISOString().slice(0, 10);
+
 /**
  * The saved forecast for this place, marked with when it was fetched and without the days already past
  * (`today` as YYYY-MM-DD); null when there is none, it is for another place, or it is too old.

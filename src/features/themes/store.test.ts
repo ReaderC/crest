@@ -168,8 +168,13 @@ test("apply() draws again when the Style or the system's contrast changes, and t
   assert.deepEqual(seen(), ["material", "material", "material", "#f9f9ff", "#042b5b", "#111318", "#ebf0ff", gsf, gsf, 0, true]);
   pick("crest");
   assert.deepEqual(seen(), crest);
-  // A font picked by name keeps its stack in both styles, and the tracking and the tabular widths still follow the Style.
+  // A font picked by name keeps its stack in both styles, and the tracking and the tabular widths still follow the Style. An open plugin
+  // is told of it by the theme (PluginView.tsx): once, with the font in place.
+  const told: string[] = [];
+  const off = store.activeTheme.subscribe(() => told.push(vars["--font-sans"]));
   settings.set({ ...settings.get(), themes: { ...settings.get().themes, font: "georgia" } });
+  assert.deepEqual(told, [FONTS.georgia]);
+  off();
   pick("material");
   assert.deepEqual(seen().slice(7), [FONTS.georgia, FONTS.georgia, 0, true]);
   pick("crest");

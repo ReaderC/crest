@@ -288,6 +288,8 @@ export interface ResolvedTheme {
   dark: boolean;
   /** CSS custom properties to set on the document. */
   vars: Record<string, string>;
+  /** Material's other roles, which only plugin pages read (plugins/model.ts): apart from `vars`, so <html> and the copies on other monitors do not carry them. */
+  roles: Record<string, string>;
   /** Final colours of the theme keys, as drawn. */
   colors: Record<ThemeKey, Rgba>;
   adjustments: Adjustment[];
@@ -396,7 +398,16 @@ export function resolveTheme(file: ThemeFile, override: { yellow?: string } = {}
   for (const [hue, [onDark, onLight]] of Object.entries(HUE_PALETTE)) {
     vars[`--hue-${hue}`] = formatColor(ensureContrast(parseColor(dark ? onDark : onLight)!, hueGrounds));
   }
-  return { id: file.id, dark, vars, colors, adjustments, closedNotch };
+  const roles = {
+    "--color-primary-container": formatColor(fill[2]),
+    "--color-on-primary-container": formatColor(colors.foreground),
+    "--color-secondary": formatColor(colors.secondary),
+    "--color-tertiary-container": formatColor(fill[2]),
+    "--color-on-tertiary-container": formatColor(colors.foreground),
+    "--color-surface-container": formatColor(fill[0]),
+    "--color-outline": formatColor(colors.tertiary),
+  };
+  return { id: file.id, dark, vars, roles, colors, adjustments, closedNotch };
 }
 
 /**

@@ -1,16 +1,20 @@
-import { useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Reorder } from "motion/react";
 import { Check, DotsSixVertical, PencilSimple } from "../../ui/iconset";
 import { springs } from "../../design/motion";
-import type { SecretName, UsageId } from "../../platform/services";
+import { antigravityConnection, type AntigravityStatus, type SecretName, type UsageId } from "../../platform/services";
+import { isNative } from "../../platform/native";
 import { settings, updateSettings } from "../../settings/store";
 import { BrandLogo, brandName } from "../../ui/brands";
-import { Group, Row, Switch, TextField } from "../../ui/controls";
+import { Button, Group, Row, Switch, TextField } from "../../ui/controls";
 import { t } from "../../i18n";
+import { SearchedContext } from "../settings/searchIndex";
 import { SecretRow } from "../settings/SettingsView";
 import { NAME_MAX } from "./cards";
 import { ForecastSettings } from "./ForecastSettings";
 import { refreshUsage } from "./store";
+
+const WINGET_AGY = "winget install --id Google.AntigravityCLI -e";
 
 const hints: Record<UsageId, string> = {
   claude: "Über Claude Code oder den Sitzungsschlüssel von claude.ai",
@@ -21,6 +25,99 @@ const hints: Record<UsageId, string> = {
   deepseek: "Kontostand, mit API-Schlüssel",
   zai: "Limits des Coding-Plans, mit API-Schlüssel",
 };
+
+export function AntigravityConnection() {
+  const enabled = settings.use().usage.gemini;
+  const searched = useContext(SearchedContext);
+  const [status, setStatus] = useState<AntigravityStatus | "busy">("busy");
+  const [copied, setCopied] = useState(false);
+  const acting = useRef(false);
+  const checking = useRef(0);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current); }, []);
+
+  // Starts the `agy` CLI, so the settings search's hidden copy asks only once something is typed.
+  useEffect(() => {
+    if (!isNative || !enabled || !searched) return;
+    let active = true;
+    checking.current += 1;
+    void antigravityConnection("status")
+      .then(
+        (s) => { if (active) setStatus(s); },
+        () => { if (active) setStatus("failed"); },
+      )
+      .finally(() => { checking.current -= 1; });
+    return () => { active = false; };
+  }, [enabled, searched]);
+
+  // After installing via winget in a terminal, returning to Settings finds `agy` without a restart.
+  useEffect(() => {
+    if (!isNative || !enabled || !searched || status !== "missing") return;
+    let active = true;
+    const onFocus = () => {
+      if (acting.current || checking.current > 0) return;
+      checking.current += 1;
+      void antigravityConnection("status")
+        .then((s) => { if (active) setStatus(s); }, () => {})
+        .finally(() => { checking.current -= 1; });
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [enabled, searched, status]);
+
+  if (!isNative || !enabled) return null;
+
+  const missing = status === "missing";
+  const refreshOnly = status === "connected" || status === "legacy";
+
+  const copyCommand = () => {
+    void navigator.clipboard.writeText(WINGET_AGY).then(() => {
+      setCopied(true);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 1500);
+    }, () => {});
+  };
+
+  const act = async () => {
+    if (acting.current || status === "busy") return;
+    acting.current = true;
+    setStatus("busy");
+    try {
+      const next = await antigravityConnection(refreshOnly ? "refresh" : "connect");
+      setStatus(next);
+      if (next === "connected" || refreshOnly) void refreshUsage();
+    } catch {
+      setStatus("failed");
+    } finally {
+      acting.current = false;
+    }
+  };
+
+  const hint = missing ? <code className="select-text font-mono">{WINGET_AGY}</code>
+    : status === "failed" ? t("Verbindung fehlgeschlagen")
+    : status === "connected" ? t("Verbunden")
+    : status === "ready" ? t("Nicht angemeldet")
+    : status === "legacy" ? t("Über die Antigravity-App oder die agy-CLI")
+    : "";
+
+  return (
+    <Group title={brandName.gemini} id="settings-antigravity">
+      <Row icon="cloud" label={t("AI-Nutzung")} hint={<span role="status">{hint}</span>}>
+        {missing ? (
+          <Button onClick={copyCommand}>{copied ? t("Kopiert") : t("Kopieren")}</Button>
+        ) : (
+          <Button disabled={status === "busy"} onClick={() => void act()}>
+            {status === "busy" ? t("Wird geladen …") : refreshOnly ? t("Aktualisieren") : t("Verbinden")}
+          </Button>
+        )}
+      </Row>
+    </Group>
+  );
+}
 
 /**
  * Key sources and their Credential Manager entry; OpenRouter shares the AI chat's key. Claude's is optional: the

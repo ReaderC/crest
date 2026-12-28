@@ -4,6 +4,7 @@ import {
   Check,
   Eye,
   EyeSlash,
+  GearSix,
   Key,
   LockSimple,
   LockSimpleOpen,
@@ -19,6 +20,7 @@ import {
 import { content, tick } from "../../design/motion";
 import { createStore } from "../../lib/store";
 import { HeaderActions, HeaderButton } from "../../notch/header";
+import { navigate } from "../../notch/nav";
 import { Button, Empty, Segmented, Skeleton } from "../../ui/controls";
 import { refreshVault, vault, vaultError, vaultStatus, type VaultCode, type VaultItem, type VaultKind } from "../../platform/vault";
 import { PinEntry, unlockResult } from "./PinEntry";
@@ -225,6 +227,9 @@ function VaultContent() {
             onClick={add}
           >
             <Plus size={14} weight="bold" />
+          </HeaderButton>
+          <HeaderButton label={t("Einstellungen")} onClick={() => navigate("settings", "vault")}>
+            <GearSix size={14} weight="bold" />
           </HeaderButton>
         </HeaderActions>
       )}

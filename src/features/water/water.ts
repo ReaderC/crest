@@ -1,5 +1,7 @@
 // Water reminder rules: today's total, the hourly chart and when the next reminder is due. Pure, every function takes `now`.
 
+import { soundOr, type NoticeSoundSetting } from "../notices/rules.ts";
+
 /** `prev` is the reminder base before this drink, so undoing it puts the next reminder back where it was. */
 export interface Drink { at: number; ml: number; prev?: number | null }
 export interface WaterConfig {
@@ -11,12 +13,14 @@ export interface WaterConfig {
   from: number;
   to: number;
   everyMin: number;
+  /** Plays as a reminder comes due, with the notices' choices (#276). */
+  sound: NoticeSoundSetting;
 }
 
-export const WATER_DEFAULTS: WaterConfig = { remind: false, bottleMl: 500, goalMl: 2000, from: 9 * 60, to: 21 * 60, everyMin: 60 };
+export const WATER_DEFAULTS: WaterConfig = { remind: false, bottleMl: 500, goalMl: 2000, from: 9 * 60, to: 21 * 60, everyMin: 60, sound: "off" };
 export const LIMITS = { bottle: [100, 2000], goal: [500, 6000], every: [15, 240] } as const;
-/** Days of log kept. */
-export const KEEP_DAYS = 7;
+/** Days of log kept: the two weeks compared, and one before them so the comparison stays when their first day has no drink. */
+export const KEEP_DAYS = 21;
 
 const clampInt = (v: unknown, [lo, hi]: readonly [number, number], fallback: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(hi, Math.max(lo, v))) : fallback;
@@ -32,6 +36,7 @@ export function normalizeWater(saved: unknown): WaterConfig {
     from: minutes(s.from, d.from),
     to: minutes(s.to, d.to),
     everyMin: clampInt(s.everyMin, LIMITS.every, d.everyMin),
+    sound: soundOr(s.sound, d.sound),
   };
 }
 
@@ -57,6 +62,71 @@ export const progress = (total: number, goal: number) => (goal > 0 ? Math.min(1,
 
 /** Log entries older than KEEP_DAYS calendar days dropped. */
 export const prune = (log: Drink[], now: number) => log.filter((d) => d.at >= dayStart(now, -(KEEP_DAYS - 1)));
+
+/** Millilitres logged on one local calendar day. */
+export interface DayTotal { day: number; ml: number; today: boolean }
+
+/** Rolling 7-day intake summary with completed-day average and week-over-week comparison. */
+export interface WeeklyStats {
+  days: DayTotal[];
+  totalMl: number;
+  previousTotalMl: number;
+  /** Daily average across completed days with logged intake (today excluded), or 0 when none exist. */
+  averageMl: number;
+  /** Rounded percentage change in completed-day average vs. the prior week, or null until the log covers earlier days. */
+  deltaPercent: number | null;
+}
+
+/** Rounded percentage change from `previous` to `current`, or null when `previous` is zero or negative. */
+export function weekDeltaPercent(current: number, previous: number): number | null {
+  if (!Number.isFinite(previous) || previous <= 0) return null;
+  return Math.round(((current - previous) / previous) * 100);
+}
+
+/**
+ * Last 7 local calendar days (oldest to today) plus completed-day averages for the current week (excluding today)
+ * and the prior 7 days. Counts only days with an entry (matching Screen Time) and omits the comparison until the
+ * log reaches back into the earliest day of the prior week so upgrading from a 7-day log never inflates deltas.
+ */
+export function weeklyStats(log: Drink[], now: number): WeeklyStats {
+  const days: DayTotal[] = [];
+  let totalMl = 0;
+  let completedTotalMl = 0;
+  let completedDays = 0;
+  for (let offset = -6; offset <= 0; offset++) {
+    const start = dayStart(now, offset);
+    const end = dayStart(now, offset + 1);
+    let ml = 0;
+    for (const d of log) if (d.at >= start && d.at < end) ml += d.ml;
+    totalMl += ml;
+    if (offset < 0 && ml > 0) {
+      completedTotalMl += ml;
+      completedDays += 1;
+    }
+    days.push({ day: start, ml, today: offset === 0 });
+  }
+  let previousTotalMl = 0;
+  let previousDays = 0;
+  for (let offset = -13; offset <= -7; offset++) {
+    const start = dayStart(now, offset);
+    const end = dayStart(now, offset + 1);
+    let ml = 0;
+    for (const d of log) if (d.at >= start && d.at < end) ml += d.ml;
+    previousTotalMl += ml;
+    if (ml > 0) previousDays += 1;
+  }
+  const averageMl = completedDays > 0 ? Math.round(completedTotalMl / completedDays) : 0;
+  const previousAverageMl = previousDays > 0 ? Math.round(previousTotalMl / previousDays) : 0;
+  // Require at least one entry in the earliest prior-week day (-13) or before it so partial post-upgrade logs never show skewed deltas.
+  const coversEarlierWeek = log.some((d) => d.at < dayStart(now, -12));
+  return {
+    days,
+    totalMl,
+    previousTotalMl,
+    averageMl,
+    deltaPercent: coversEarlierWeek && completedDays > 0 ? weekDeltaPercent(averageMl, previousAverageMl) : null,
+  };
+}
 
 /**
  * Millilitres per local hour of `now`'s day, for the hours `fromHour..toHour` inclusive (the reminder window;

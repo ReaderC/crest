@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { altGrRisk } from "./hotkeys.ts";
-import { MAX_APP_RULES, MAX_TOOL_HOTKEYS, WINDOW_DEFAULTS, addRule, cycle, exeName, islandOff, newRule, normalizeWindow, ruleKey, startTool, stripScroll } from "./model.ts";
+import { EDGE_PADDING_MAX, MAX_APP_RULES, MAX_TOOL_HOTKEYS, WINDOW_DEFAULTS, addRule, cycle, exeName, islandOff, newRule, normalizeWindow, ruleKey, startTool, stripScroll } from "./model.ts";
 
 test("without a saved group the rules follow the old visibility setting", () => {
   assert.deepEqual(normalizeWindow(undefined).rules, WINDOW_DEFAULTS.rules);
@@ -24,6 +24,17 @@ test("Keep room for the notch is off unless switched on", () => {
   assert.equal(normalizeWindow(undefined).keepRoom, false);
   assert.equal(normalizeWindow({ keepRoom: true }).keepRoom, true);
   assert.equal(normalizeWindow({ keepRoom: 1 }).keepRoom, false);
+});
+
+test("outer screen-edge padding defaults to 0 and clamps to 0..24 px", () => {
+  assert.equal(WINDOW_DEFAULTS.edgePadding, 0);
+  assert.equal(normalizeWindow(undefined).edgePadding, 0);
+  assert.equal(normalizeWindow({ edgePadding: 12 }).edgePadding, 12);
+  assert.equal(normalizeWindow({ edgePadding: 12.6 }).edgePadding, 13);
+  assert.equal(normalizeWindow({ edgePadding: -4 }).edgePadding, 0);
+  assert.equal(normalizeWindow({ edgePadding: EDGE_PADDING_MAX + 10 }).edgePadding, EDGE_PADDING_MAX);
+  assert.equal(normalizeWindow({ edgePadding: Number.NaN }).edgePadding, 0);
+  assert.equal(normalizeWindow({ edgePadding: "12" }).edgePadding, 0);
 });
 
 test("broken values fall back, valid ones stay", () => {
