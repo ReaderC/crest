@@ -1,7 +1,7 @@
 import { askNotch } from "../../lib/tauriTransport";
 import { isNotchWindow } from "../../lib/windowKind";
 import { createStore } from "../../lib/store";
-import { decodeSound, playNotice } from "../../lib/sound";
+import { alarmRinging, decodeSound, playNotice } from "../../lib/sound";
 import { holdOpen } from "../../notch/useNotchState";
 import { noticeSource, systemControls, windowShell, type IncomingNotice, type NoticeSourceStatus } from "../../platform/services";
 import { focusMode } from "../../notch/focus";
@@ -10,7 +10,7 @@ import { presentingNow, privacy } from "../privacy/store";
 import { fullscreen } from "../system/gaming";
 import { screen } from "../window/store";
 import { addNotice, removeApp, removeNotice, removeToasts, sameKey, type Notice } from "./history";
-import { rememberApp, route, ruleFor, setRule, type NoticeRule, type NoticeSoundSetting } from "./rules";
+import { quietNow, rememberApp, route, ruleFor, setRule, setSound, soundFor, type Moment, type NoticeRule, type NoticeSoundSetting } from "./rules";
 import { applyPart, livePart, nextExpiry, type PartMessage, type ScriptPart } from "./scriptParts";
 import { addAsk, removeAsk, type Ask } from "./asks";
 
@@ -95,19 +95,24 @@ export const receivePluginNotice = (input: IncomingNotice) => receive(input);
 
 function receive(input: IncomingNotice) {
   if (!settings.get().notices.enabled) return;
-  // Read when a notice arrives instead of polling; a failed read counts as focus off.
-  queue = queue.then(() => systemControls.focus().then((f) => f.active, () => false).then((focus) => ingest(input, focus))).catch(console.error);
+  queue = queue.then(moment).then((m) => ingest(input, m)).catch(console.error);
 }
 
-function ingest(input: IncomingNotice, focus: boolean) {
+/** What can keep a notice quiet now. Windows' focus is read when one arrives instead of polling; a failed read counts as focus off. */
+async function moment(): Promise<Moment> {
+  const focus = await systemControls.focus().then((f) => f.active, () => false);
+  const d = new Date();
+  return { presenting: presentingNow(), now: d.getHours() * 60 + d.getMinutes(), fullscreen: fullscreen.get(), focus, focusMode: focusMode.get() };
+}
+
+function ingest(input: IncomingNotice, m: Moment) {
   const s = settings.get().notices;
   if (!s.enabled) return;
   const apps = rememberApp(s.apps, input.appId, input.appName);
   // A new app: its first notice already had its Windows banner and sound, the next ones only pop up here (syncWindows).
   if (apps !== s.apps) updateSettings((cur) => ({ notices: { ...cur.notices, apps } }));
   else if (input.source === "windows") syncWindows(true);
-  const d = new Date();
-  const where = route(input.appId, s, { presenting: presentingNow(), now: d.getHours() * 60 + d.getMinutes(), fullscreen: fullscreen.get(), focus, focusMode: focusMode.get() });
+  const where = route(input.appId, s, m);
   if (where === "drop") return;
   const n: Notice = { ...input, id: `${Date.now()}-${nextId++}` };
   const inPlace = history.get().some((old) => sameKey(old, n));
@@ -115,28 +120,35 @@ function ingest(input: IncomingNotice, focus: boolean) {
   // The newest notice takes the closed notch; an update with the same replace key refreshes it there, without a sound.
   if (where === "pop") {
     pop(n);
-    if (!inPlace) playNoticeSound();
+    if (!inPlace) playNoticeSound(soundFor(s, input.appId));
   }
 }
 
 /*
  * Crest's own sound when a notice pops up (issue #31), with the card rather than Windows' sound before it. The picked
- * file is decoded once, and again only after another pick; a missing or broken file plays Ding instead of nothing.
+ * file is decoded once, and again after another pick (refreshStatus); a missing or broken file plays Ding instead of nothing.
  */
 let fileSound: Promise<AudioBuffer | null> | null = null;
 
-export function playNoticeSound(sound: NoticeSoundSetting = settings.get().notices.sound) {
+export function playNoticeSound(sound: NoticeSoundSetting) {
   if (sound === "off") return;
   if (sound !== "file") return playNotice(sound);
   fileSound ??= noticeSource.readSound().then(decodeSound).catch(() => null);
   void fileSound.then((buffer) => playNotice(buffer ?? "ding"));
 }
 
+/** A reminder's own sound, unless what keeps every notice quiet does now, or a timer's alarm rings. */
+export async function playReminderSound(sound: NoticeSoundSetting) {
+  if (sound === "off") return;
+  const m = await moment();
+  if (!quietNow(settings.get().notices.quiet, m) && !alarmRinging()) playNoticeSound(sound);
+}
+
 /** Why the last picked file was refused: "format", "size", or the file system's words. */
 export const soundFileError = createStore<string | null>(null);
 
-/** Asks for a sound file; once copied it becomes the notice sound and plays once. */
-export async function pickSoundFile() {
+/** Asks for a sound file, one for notices and reminders; once copied, `use` makes it the sound and it plays once. */
+export async function pickSoundFile(use: (sound: NoticeSoundSetting) => void) {
   // The picker takes the pointer off the notch; it stays open meanwhile.
   holdOpen(true);
   try {
@@ -144,7 +156,9 @@ export async function pickSoundFile() {
     if (name === null) return;
     fileSound = null;
     soundFileError.set(null);
-    updateSettings((cur) => ({ notices: { ...cur.notices, sound: "file", soundFile: name } }));
+    updateSettings((cur) => ({ notices: { ...cur.notices, soundFile: name } }));
+    refreshStatus();
+    use("file");
     playNoticeSound("file");
   } catch (e) {
     soundFileError.set(String(e));
@@ -156,8 +170,8 @@ export async function pickSoundFile() {
 /*
  * Windows' banners and sound stay off only while Crest pops the notices up (and plays its own sound) itself: turning
  * off live notices or the Windows source, Windows taking the access back or the source failing brings them back, so
- * nothing is left without any banner or sound. Only apps whose rule is "show" lose theirs. banners.rs marks what it
- * turned off.
+ * nothing is left without any banner or sound. Only apps whose rule is "show" lose theirs, and the sound only those Crest
+ * plays one for (soundFor). banners.rs marks what it turned off.
  */
 let statusSeen = false;
 const sendBanners = whenChanged((hide, apps) =>
@@ -172,15 +186,16 @@ const sendSounds = whenChanged((mute, apps) => noticeSource.sounds(mute, apps).c
 function syncWindows(again = false) {
   const n = settings.get().notices, st = sourceStatus.get();
   const on = n.enabled && n.windows;
+  const shown = Object.keys(n.apps).filter((a) => ruleFor(n.rules, a) === "show");
+  const ringing = shown.filter((a) => soundFor(n, a) !== "off");
   // Before the first status, or while the source is still starting, its state is unknown: wait rather than give the
   // banners and the sound back for a moment.
-  if (on && (n.hideBanners || n.sound !== "off") && (!statusSeen || (st.access === "allowed" && st.mode === "off"))) return;
+  if (on && (n.hideBanners || ringing.length > 0) && (!statusSeen || (st.access === "allowed" && st.mode === "off"))) return;
   const live = on && st.access === "allowed" && st.mode !== "failed";
-  const apps = live ? Object.keys(n.apps).filter((a) => ruleFor(n.rules, a) === "show") : [];
-  const hide = live && n.hideBanners, mute = live && n.sound !== "off";
+  const hide = live && n.hideBanners, mute = live && ringing.length > 0;
   // `again`: an app Windows gave a fresh key (reinstalled, reset) is turned off again; Rust skips the ones already off.
-  sendBanners(hide, hide ? apps : [], again);
-  sendSounds(mute, mute ? apps : [], again);
+  sendBanners(hide, hide ? shown : [], again);
+  sendSounds(mute, mute ? ringing : [], again);
 }
 
 /** `send` only when what it sends changed, or `again` while it turns something off. */
@@ -254,6 +269,11 @@ export function setAppRule(appId: string, rule: NoticeRule) {
   updateSettings((cur) => ({ notices: { ...cur.notices, rules: setRule(cur.notices.rules, appId, rule) } }));
 }
 
+/** An app's own sound; null: the one for every app again. */
+export function setAppSound(appId: string, sound: NoticeSoundSetting | null) {
+  updateSettings((cur) => ({ notices: { ...cur.notices, sounds: setSound(cur.notices.sounds, appId, sound) } }));
+}
+
 /** Windows refused the access request itself (no prompt); the settings then point to Windows Settings. */
 export const requestFailed = createStore(false);
 
@@ -271,6 +291,8 @@ export async function requestAccess() {
  */
 export function refreshStatus() {
   if (!isNotchWindow) return askNotch({ kind: "refresh", what: "notices" });
+  // The sound file is read again too: one picked under the same name changes nothing in the settings that the notch could see.
+  fileSound = null;
   void noticeSource.status().then(takeStatus);
 }
 
@@ -319,11 +341,10 @@ export function startNotices() {
   apply();
   settings.subscribe(apply);
 
-  // An app hidden here or in the settings window leaves the history and the screen; a newly picked sound file is decoded again.
+  // An app hidden here or in the settings window leaves the history and the screen.
   let seen = settings.get().notices;
   settings.subscribe(() => {
     const now = settings.get().notices;
-    if (now.soundFile !== seen.soundFile) fileSound = null;
     if (now.rules !== seen.rules) {
       for (const app of Object.keys(now.rules).filter((a) => now.rules[a] === "hide" && seen.rules[a] !== "hide")) {
         history.set((list) => removeApp(list, app));

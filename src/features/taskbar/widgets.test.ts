@@ -4,7 +4,7 @@ import { PART_IDS, type PartId } from "../../notch/row/parts.ts";
 import { DEFAULT_OFF, TOOL_IDS } from "../../settings/tools.ts";
 import { TASKBAR_DEFAULTS, TOOL_BUTTONS, type BarItem, type Zone } from "./model.ts";
 import { statusPill } from "./statusModel.ts";
-import { SLIDE_KEEP_MS, addWidget, addableSys, addableTools, applyChoice, chosenChoice, privacyOnBar, privacyParts, clockHasSeconds, barPartsFor, barSources, barWidgets, hasWidgetMenu, isSys, isTool, isWidget, methodShort, pillWidget, previewInk, removeWidget, shownZones, sourcesAfter, sysPrimaryOnly, todoOnBar, toolOf, toolShown, trashable, variantKey, weatherWanted, widgetChoices, widgetPanel, widgetScale, widgetTool, widgetWidth } from "./widgets.ts";
+import { SLIDE_KEEP_MS, addWidget, addableSys, addableTools, applyChoice, chosenChoice, privacyOnBar, privacyParts, clockHasSeconds, barPartsFor, barSources, barWidgets, hasWidgetMenu, isSys, isTool, isWidget, methodShort, offeredWidgets, pillWidget, previewInk, removeWidget, shownZones, sourcesAfter, sysPrimaryOnly, todoOnBar, toolOf, toolShown, trashable, variantKey, weatherWanted, widgetChoices, widgetPanel, widgetScale, widgetTool, widgetWidth } from "./widgets.ts";
 
 test("a widget's preview wears the bar's ink: Dark's under Liquid Glass + whatever the surface, the closed notch's on Notch, the theme's otherwise", () => {
   const dark = { "--color-label": "white", "--theme-accent": "blue" }, closed = { "--color-label": "white", "--accent": "red" };
@@ -14,11 +14,11 @@ test("a widget's preview wears the bar's ink: Dark's under Liquid Glass + whatev
   assert.equal(previewInk("crest", "theme", closed, dark), undefined);
 });
 
-test("a widget opens its tool; the clock, the disk widget, the time progress, the date, the crypto widget, the microphone, the stopwatch, Device batteries, Keep awake, Unread, Revenue and Cloudflare have none", () => {
+test("a widget opens its tool; the clock, the disk widget, the time progress, the date, the crypto widget, the microphone, the stopwatch, Device batteries, Keep awake, Unread, Revenue, Cloudflare and Plugins have none", () => {
   // The clock's panel, the drives, the coin's week and the Bluetooth page are the bar's own panels; the microphone's click mutes, the
-  // stopwatch's starts and pauses, Keep awake's turns it on or off, Unread's opens an app, Revenue's and Cloudflare's their dashboards.
-  const none: readonly PartId[] = ["clock", "disk", "progress", "date", "crypto", "mic", "stopwatch", "bluetooth", "keepawake", "unread", "revenue", "cloudflare"];
-  const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "crypto" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread" | "revenue" | "cloudflare">, string> = {
+  // stopwatch's starts and pauses, Keep awake's turns it on or off, Unread's opens an app, Revenue's and Cloudflare's their dashboards, Plugins' the plugin under the pointer.
+  const none: readonly PartId[] = ["clock", "disk", "progress", "date", "crypto", "mic", "stopwatch", "bluetooth", "keepawake", "unread", "revenue", "cloudflare", "plugin"];
+  const tools: Record<Exclude<PartId, "clock" | "disk" | "progress" | "date" | "crypto" | "mic" | "stopwatch" | "bluetooth" | "keepawake" | "unread" | "revenue" | "cloudflare" | "plugin">, string> = {
     title: "media", equalizer: "media", timer: "timer", rings: "usage", readings: "system", script: "notices", downloads: "shelf", weather: "weather", calendar: "calendar", discord: "discord", github: "github", leetcode: "leetcode",
     processes: "system", battery: "system", todo: "todos", note: "notes", currency: "convert", world: "clocks",
     temps: "system", screentime: "screentime", timeline: "screentime", wallpaper: "wallpapers",
@@ -61,6 +61,14 @@ test("an added widget goes last in its zone, before the Crest button at its end"
   assert.deepEqual(addWidget(z, "timer", "left").left, ["timer"]);
   assert.deepEqual(addWidget({ ...z, right: ["crest", "weather"] }, "timer", "right").right, ["crest", "weather", "timer"]);
   assert.deepEqual(addWidget(z, "clock", "left"), z);
+});
+
+test("the plugins' widget is offered while an installed plugin may set a part, or while it is on the bar to be taken off", () => {
+  const off = TASKBAR_DEFAULTS.zones, on = addWidget(off, "plugin", "right");
+  const offers = (zones: typeof off, plugins: boolean) => offeredWidgets(zones, plugins).includes("plugin");
+  assert.deepEqual([offers(off, false), offers(off, true), offers(on, false), offers(on, true)], [false, true, true, true]);
+  // Every other widget always is.
+  assert.deepEqual(offeredWidgets(off, false), PART_IDS.filter((id) => id !== "plugin"));
 });
 
 test("a removed widget leaves the bar", () => {

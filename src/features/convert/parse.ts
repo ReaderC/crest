@@ -35,3 +35,8 @@ export function amountText(value: number, locale?: string): string {
   const text = String(Math.round(value * 100) / 100);
   return comma ? text.replace(".", ",") : text;
 }
+
+/** The amount a converter opens on: the text typed last while it reads as a number, else 100. */
+export function openingAmount(saved: unknown): string {
+  return typeof saved === "string" && parseAmount(saved) !== null ? saved : "100";
+}

@@ -12,6 +12,7 @@ import { fetchRates } from "../../platform/portfolio";
 import { settings } from "../../settings/store";
 import { effectiveBase } from "../trading/base";
 import { BASES, type Rates } from "../trading/portfolio";
+import { useAmount } from "./amount";
 import { MAX_TARGETS, addTarget, convertMoney, currencies, pairOf, removeTarget, saved, targetsOf, toTop } from "./fx";
 import { amountText, parseAmount } from "./parse";
 
@@ -55,7 +56,7 @@ export function CurrencyPanel() {
     lastPair.set(out.pair);
     moreTargets.set(out.more);
   };
-  const [input, setInput] = useState("100");
+  const [input, setInput] = useAmount("currency");
 
   useEffect(() => {
     let live = true;

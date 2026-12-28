@@ -1,5 +1,6 @@
 import { Group, Row, Segmented, Switch } from "../../ui/controls";
 import { t } from "../../i18n";
+import { SoundRows } from "../notices/SoundRows";
 import { breaksActions, breaksConfig } from "./store";
 
 const MICRO = [10, 15, 20, 30];
@@ -22,6 +23,7 @@ export function BreaksSettings() {
       <Row icon="fullscreen" label={t("Auch im Vollbild")} hint={t("Die Notch erscheint für die Pause über Vollbild-Apps; Bitte nicht stören hält sie dort nicht zurück")}>
         <Switch label={t("Auch im Vollbild")} checked={c.fullscreen} onChange={(fullscreen) => set({ fullscreen })} />
       </Row>
+      <SoundRows hint={t("Spielt, wenn die Erinnerung erscheint")} sound={c.sound} set={(sound) => set({ sound })} />
       <Row icon="visibility" label={t("Kurze Pause alle")} hint={t("20 Sekunden in die Ferne schauen")}>
         <Segmented label={t("Kurze Pause alle")} id="breaks-micro" size="sm" value={String(c.microEveryMin)} onChange={(v) => set({ microEveryMin: Number(v) })} options={chips(MICRO, c.microEveryMin)} />
       </Row>

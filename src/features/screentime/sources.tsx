@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { settings } from "../../settings/store";
 import { addDays, startOfDay } from "../calendar/model";
-import { calendar } from "../calendar/store";
+import { useCalendarData } from "../calendar/store";
 import { useSlice } from "../taskbar/slice";
 import { dayEvents } from "./day";
 import { hourTotals, summary } from "./model";
@@ -22,7 +22,7 @@ export function ScreenTimeSource(): null {
  * morning, without their titles; with Screen Time per hour while it records. Again when the calendar changes and at midnight.
  */
 export function TimelineSource(): null {
-  const { data } = calendar.use();
+  const data = useCalendarData();
   const on = settings.use().screenTime.on;
   const today = screenToday.use();
   const [now, setNow] = useState(Date.now);

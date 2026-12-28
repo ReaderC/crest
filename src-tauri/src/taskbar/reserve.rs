@@ -21,6 +21,7 @@
 
 use std::cell::RefCell;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, Once};
 use std::time::{Duration, Instant};
 
@@ -31,11 +32,12 @@ use windows::Win32::Graphics::Gdi::HMONITOR;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
-    SHAppBarMessage, ABE_BOTTOM, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABN_POSCHANGED, ABN_STATECHANGE, APPBARDATA,
+    SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABN_POSCHANGED, ABN_STATECHANGE,
+    APPBARDATA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, KillTimer, RegisterClassW, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    GWLP_USERDATA, SWP_NOACTIVATE, SWP_NOZORDER, WM_APP, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    GWLP_USERDATA, SWP_NOACTIVATE, SWP_NOZORDER, WM_APP, WM_CLOSE, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use super::{bar, explorer, front, screens, tasks};
@@ -65,6 +67,10 @@ static WISH: Mutex<(bool, f64, bool)> = Mutex::new((false, 0.0, false));
 
 /// The reserving bars' appbars, on the taskbar thread.
 static BARS: Appbars = Appbars::new(false, bars_moved);
+/// Incremented after each reconcile pass (or `clear`) so `notch_strip` knows a yield reposition has run.
+static REVISION: AtomicU64 = AtomicU64::new(0);
+/// Set when `reposition` asks the taskbar thread to re-query strips so `notch_strip` wakes after that pass.
+static WAKE_NOTCH: AtomicBool = AtomicBool::new(false);
 
 fn bars_moved() {
     super::post_to_thread(super::REAPPBAR, ASK | FORCE);
@@ -88,13 +94,37 @@ pub(crate) fn active() -> bool {
 /// No strip is reserved any more: the taskbar thread has ended (mod.rs `stop`), and its helpers with it.
 pub(super) fn clear() {
     BARS.clear();
+    WAKE_NOTCH.store(false, Ordering::SeqCst);
+    REVISION.fetch_add(1, Ordering::SeqCst);
 }
 
-/// One appbar a set wants: its key (a bar's label, the notch's monitor), its monitor and its band in physical px.
+/// Which edge of its monitor an appbar stands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Edge {
+    Left,
+    Top,
+    Right,
+    Bottom,
+}
+
+impl Edge {
+    fn abe(self) -> u32 {
+        match self {
+            Edge::Left => ABE_LEFT,
+            Edge::Top => ABE_TOP,
+            Edge::Right => ABE_RIGHT,
+            Edge::Bottom => ABE_BOTTOM,
+        }
+    }
+}
+
+/// One appbar a set wants: its key (a bar's label, a monitor and edge for the notch or padding), its monitor, its band in
+/// physical px, and its edge.
 pub(crate) struct Want {
     pub(crate) key: String,
     pub(crate) monitor: RECT,
     pub(crate) band: i32,
+    pub(crate) edge: Edge,
 }
 
 /// A set of appbars: the reserving bars' (here) or the notch's strips (notch_strip.rs). Each set lives on one thread, which keeps its
@@ -122,6 +152,11 @@ impl Appbars {
         self.lock().iter().map(|&(_, r)| r).collect()
     }
 
+    /// Every strip with its registration key.
+    pub(crate) fn keyed_strips(&self) -> Vec<(String, RECT)> {
+        self.lock().clone()
+    }
+
     pub(crate) fn clear(&self) {
         self.lock().clear();
     }
@@ -130,7 +165,11 @@ impl Appbars {
     /// the call is in progress (its broadcast can come inside it) then reads the strip with the new work area, not the old one.
     fn publish(&self, key: &str, strip: Option<RECT>) {
         let mut strips = self.lock();
-        strips.retain(|(l, _)| l != key);
+        // The notch's set keeps the strip before it too until `keep` ends: a bar placed before Windows has moved the work area is
+        // given back the one it still ends at (notch_strip.rs `give_back`), instead of standing that strip off its edge.
+        if !self.from_edge {
+            strips.retain(|(l, _)| l != key);
+        }
         strips.extend(strip.map(|s| (key.to_owned(), s)));
     }
 }
@@ -149,9 +188,31 @@ pub(crate) fn refresh() {
     crate::notch_strip::refresh();
 }
 
+/// How many reconcile passes (or clears) the taskbar's appbars have completed.
+pub(crate) fn revision() -> u64 {
+    REVISION.load(Ordering::SeqCst)
+}
+
+/// Asks the taskbar's appbars to re-query their strips and wake `notch_strip` once that pass finishes. False while the taskbar thread is off.
+pub(crate) fn reposition() -> bool {
+    WAKE_NOTCH.store(true, Ordering::SeqCst);
+    if super::post_to_thread(super::REAPPBAR, ASK | FORCE) {
+        true
+    } else {
+        WAKE_NOTCH.store(false, Ordering::SeqCst);
+        false
+    }
+}
+
 /// The monitor of every bar there is, whether it reserves a strip or not.
 pub(crate) fn bar_monitors() -> Vec<RECT> {
     screens::all().into_iter().filter_map(|(_, hwnd)| display::monitor_rect(HMONITOR(tasks::monitor_of(HWND(hwnd as _)) as _)).map(|(m, _)| m)).collect()
+}
+
+/// Whether the bars keep the padding off their edge (notch_strip.rs `wants`): they reserve a strip there (docked, or Keep room for
+/// the bar on), or have Auto-hide on, which leaves the whole edge to the windows.
+pub(crate) fn keeps_edge() -> bool {
+    WISH.lock().unwrap_or_else(|e| e.into_inner()).0 || front::auto_hide()
 }
 
 /// The flags a reconcile runs with: `flags` and what an earlier one still `owed`. And what it owes after: an Explorer restart's
@@ -175,7 +236,7 @@ struct Reg {
     /// Its monitor, band in px and edge when its strip was last asked for.
     monitor: RECT,
     band: i32,
-    top: bool,
+    edge: Edge,
     held: Held,
 }
 
@@ -241,20 +302,26 @@ fn reconcile_locked(app: &AppHandle, flags: usize, hiding: bool) {
         })
         .collect();
     one_per_monitor(&mut bars);
+    let edge = if top { Edge::Top } else { Edge::Bottom };
     // Not wanted: no bar keeps its registration.
-    let wants: Vec<Want> = bars.into_iter().filter(|_| wanted).map(|(key, monitor, band)| Want { key, monitor, band }).collect();
+    let wants: Vec<Want> = bars.into_iter().filter(|_| wanted).map(|(key, monitor, band)| Want { key, monitor, band, edge }).collect();
     // The bars stand on their strips, and the notch reads the monitors again; a notch strip on the bar's edge steps aside or back.
-    if BARS.keep(explorer::appbars_path().as_deref(), &wants, top, flags, reachable) {
+    let changed = BARS.keep(explorer::appbars_path().as_deref(), &wants, flags, reachable);
+    REVISION.fetch_add(1, Ordering::SeqCst);
+    let wake = WAKE_NOTCH.swap(false, Ordering::SeqCst);
+    if changed {
         bar::work_area_changed(app);
+    }
+    if changed || wake {
         crate::notch_strip::refresh();
     }
 }
 
 impl Appbars {
-    /// Brings this thread's registrations in line with `wanted` on the `top` (else bottom) edge, with `REAPPBAR`'s `flags`, under
-    /// explorer's lock. `record` lists every registration, written before each one. `reachable`: the calls reach Explorer; while
-    /// they do not, nothing is registered or removed. True when a strip changed.
-    pub(crate) fn keep(&self, record: Option<&Path>, wanted: &[Want], top: bool, flags: usize, reachable: bool) -> bool {
+    /// Brings this thread's registrations in line with `wanted`, with `REAPPBAR`'s `flags`, under explorer's lock. `record` lists
+    /// every registration, written before each one. `reachable`: the calls reach Explorer; while they do not, nothing is registered
+    /// or removed. True when a strip changed.
+    pub(crate) fn keep(&self, record: Option<&Path>, wanted: &[Want], flags: usize, reachable: bool) -> bool {
         // A record gone while helpers are held was removed by a restore (another process's, or this one's Off), with them.
         let listed = record.is_some_and(Path::exists);
         let before = self.lock().clone();
@@ -269,7 +336,7 @@ impl Appbars {
                 // Never while another program's Shell_TrayWnd is first: the removal would reach it.
                 if reachable {
                     self.publish(&reg.key, None);
-                    call(reg.helper, ABM_REMOVE, RECT::default(), top);
+                    call(reg.helper, ABM_REMOVE, RECT::default(), reg.edge);
                 }
                 let _ = unsafe { DestroyWindow(reg.helper) };
             }
@@ -281,8 +348,8 @@ impl Appbars {
             if regs.iter().any(|r| r.key == w.key) || step(true, false, reachable) != Step::Register {
                 continue;
             }
-            if let Some(helper) = helper(strip_for(w.monitor, w.band, top), self.moved) {
-                fresh.push(Reg { key: w.key.clone(), helper, monitor: w.monitor, band: w.band, top, held: Held::default() });
+            if let Some(helper) = helper(strip_for(w.monitor, w.band, w.edge), self.moved) {
+                fresh.push(Reg { key: w.key.clone(), helper, monitor: w.monitor, band: w.band, edge: w.edge, held: Held::default() });
             }
         }
         // The record first, with every helper, so no registration is ever missing from it.
@@ -300,7 +367,7 @@ impl Appbars {
             }
         }
         fresh.retain(|reg| {
-            let registered = call(reg.helper, ABM_NEW, RECT::default(), top).0 != 0;
+            let registered = call(reg.helper, ABM_NEW, RECT::default(), reg.edge).0 != 0;
             if !registered {
                 let _ = unsafe { DestroyWindow(reg.helper) };
                 dirty = true;
@@ -312,12 +379,12 @@ impl Appbars {
         // Registrations Windows leaves no room for (`edge_band` 0): removed below, never set to an empty strip.
         let mut empty: Vec<usize> = Vec::new();
         for (i, reg) in regs.iter_mut().enumerate() {
-            let Some(&Want { monitor, band, .. }) = wanted.iter().find(|w| w.key == reg.key) else { continue };
+            let Some(&Want { monitor, band, edge, .. }) = wanted.iter().find(|w| w.key == reg.key) else { continue };
             // A restarted Explorer registers a kept helper again; FALSE means it was still registered. TRUE: it has no strip
             // there yet, so it is set as a new one.
-            let renewed = flags & RENEW != 0 && reachable && i < kept && call(reg.helper, ABM_NEW, RECT::default(), top).0 != 0;
+            let renewed = flags & RENEW != 0 && reachable && i < kept && call(reg.helper, ABM_NEW, RECT::default(), edge).0 != 0;
             let new = i >= kept || renewed;
-            let moved = reg.monitor != monitor || reg.band != band || reg.top != top;
+            let moved = reg.monitor != monitor || reg.band != band || reg.edge != edge;
             // Renewed, Explorer knows no strip for it: set as a new one's.
             if renewed {
                 reg.held = Held::default();
@@ -328,17 +395,17 @@ impl Appbars {
             if !reachable || !(new || moved || flags & (FORCE | RENEW) != 0) {
                 continue;
             }
-            let answer = call(reg.helper, ABM_QUERYPOS, strip_for(monitor, band, top), top).1;
-            let height = if self.from_edge { edge_band(answer, monitor, band, top) } else { band };
+            let answer = call(reg.helper, ABM_QUERYPOS, strip_for(monitor, band, edge), edge).1;
+            let height = if self.from_edge { edge_band(answer, monitor, band, edge) } else { band };
             if height <= 0 {
                 empty.push(i);
                 continue;
             }
-            let strip = settle(answer, height, top);
+            let strip = settle(answer, height, edge);
             let (key, helper) = (&reg.key, reg.helper);
             let stopped = reg.held.place(strip, Instant::now(), |strip| {
                 self.publish(key, Some(strip));
-                let s = call(helper, ABM_SETPOS, strip, top).1;
+                let s = call(helper, ABM_SETPOS, strip, edge).1;
                 let _ = unsafe { SetWindowPos(helper, None, s.left, s.top, s.right - s.left, s.bottom - s.top, SWP_NOZORDER | SWP_NOACTIVATE) };
                 s
             });
@@ -353,12 +420,12 @@ impl Appbars {
             }
             reg.monitor = monitor;
             reg.band = band;
-            reg.top = top;
+            reg.edge = edge;
         }
         for i in empty.into_iter().rev() {
             let reg = regs.remove(i);
             self.publish(&reg.key, None);
-            call(reg.helper, ABM_REMOVE, RECT::default(), top);
+            call(reg.helper, ABM_REMOVE, RECT::default(), reg.edge);
             let _ = unsafe { DestroyWindow(reg.helper) };
             dirty = true;
         }
@@ -376,13 +443,13 @@ impl Appbars {
     }
 }
 
-/// `SHAppBarMessage` for a helper on the bottom edge (the top one for `top`) with `rc`: the answer, and the rect Windows gives back.
-fn call(helper: HWND, message: u32, rc: RECT, top: bool) -> (usize, RECT) {
+/// `SHAppBarMessage` for a helper on `edge` with `rc`: the answer, and the rect Windows gives back.
+fn call(helper: HWND, message: u32, rc: RECT, edge: Edge) -> (usize, RECT) {
     let mut data = APPBARDATA {
         cbSize: std::mem::size_of::<APPBARDATA>() as u32,
         hWnd: helper,
         uCallbackMessage: CALLBACK,
-        uEdge: if top { ABE_TOP } else { ABE_BOTTOM },
+        uEdge: edge.abe(),
         rc,
         ..Default::default()
     };
@@ -424,6 +491,10 @@ fn moved(hwnd: HWND) {
 /// posted to the helper's own thread. A full-screen app (ABN_FULLSCREENAPP) is ignored: it covers every appbar anyway, front.rs
 /// already hides a bar over one, and the notch has its own rules for it (display.rs).
 unsafe extern "system" fn helper_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // Only `Appbars::keep` destroys a helper (via DestroyWindow, after ABM_REMOVE); ignore external WM_CLOSE (e.g. taskkill).
+    if msg == WM_CLOSE {
+        return LRESULT(0);
+    }
     if msg == WM_TIMER && wparam.0 == PAUSE_TIMER {
         let _ = unsafe { KillTimer(Some(hwnd), PAUSE_TIMER) };
         moved(hwnd);
@@ -479,21 +550,37 @@ pub(crate) fn band_px(height_css: f64, dpi: u32) -> i32 {
     (height_css * dpi as f64 / 96.0).round() as i32
 }
 
-/// The strip asked of Windows: the monitor's bottom `band` px (its top ones for `top`), edge to edge.
-pub(crate) fn strip_for(monitor: RECT, band: i32, top: bool) -> RECT {
-    if top { RECT { bottom: monitor.top + band, ..monitor } } else { RECT { top: monitor.bottom - band, ..monitor } }
+/// The strip asked of Windows: `band` px in from `edge` across the whole monitor.
+pub(crate) fn strip_for(monitor: RECT, band: i32, edge: Edge) -> RECT {
+    match edge {
+        Edge::Left => RECT { right: monitor.left + band, ..monitor },
+        Edge::Top => RECT { bottom: monitor.top + band, ..monitor },
+        Edge::Right => RECT { left: monitor.right - band, ..monitor },
+        Edge::Bottom => RECT { top: monitor.bottom - band, ..monitor },
+    }
 }
 
-/// The strip taken from Windows' answer: its left, right and outer edge (narrowed by a side appbar, moved in past another one on
-/// the same edge), with the bar's own height.
-pub(crate) fn settle(answer: RECT, band: i32, top: bool) -> RECT {
-    if top { RECT { bottom: answer.top + band, ..answer } } else { RECT { top: answer.bottom - band, ..answer } }
+/// The strip taken from Windows' answer: its outer edge and cross span (narrowed by perpendicular appbars, moved in past
+/// another one on the same edge), with the strip's own thickness.
+pub(crate) fn settle(answer: RECT, band: i32, edge: Edge) -> RECT {
+    match edge {
+        Edge::Left => RECT { right: answer.left + band, ..answer },
+        Edge::Top => RECT { bottom: answer.top + band, ..answer },
+        Edge::Right => RECT { left: answer.right - band, ..answer },
+        Edge::Bottom => RECT { top: answer.bottom - band, ..answer },
+    }
 }
 
-/// The height left of a strip reaching `band` px in from the monitor's edge once Windows has moved it in past the appbars already
+/// The thickness left of a strip reaching `band` px in from `edge` once Windows has moved it in past the appbars already
 /// there (Windows' taskbar): it ends where it would have ended, and is empty when they reach as far.
-pub(crate) fn edge_band(answer: RECT, monitor: RECT, band: i32, top: bool) -> i32 {
-    (if top { monitor.top + band - answer.top } else { answer.bottom - (monitor.bottom - band) }).max(0)
+pub(crate) fn edge_band(answer: RECT, monitor: RECT, band: i32, edge: Edge) -> i32 {
+    match edge {
+        Edge::Left => monitor.left + band - answer.left,
+        Edge::Top => monitor.top + band - answer.top,
+        Edge::Right => answer.right - (monitor.right - band),
+        Edge::Bottom => answer.bottom - (monitor.bottom - band),
+    }
+    .max(0)
 }
 
 /// The record's text: one decimal handle per line.
@@ -516,6 +603,7 @@ pub fn taskbar_reserve_reachable() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::notch_strip;
 
     #[test]
     fn only_a_docked_bar_without_auto_hide_reserves_and_only_through_explorer() {
@@ -542,22 +630,37 @@ mod tests {
         assert_eq!(band_px(44.0, 192), 88);
         assert_eq!(band_px(44.0, 144), 66);
         assert_eq!(band_px(40.0, 120), 50);
-        assert_eq!(strip_for(r(0, 0, 3840, 2160), 88, false), r(0, 2072, 3840, 2160));
-        assert_eq!(strip_for(r(-1920, 0, 0, 1080), 44, false), r(-1920, 1036, 0, 1080)); // a monitor left of the primary
-        assert_eq!(settle(r(64, 1036, 1920, 1080), 44, false), r(64, 1036, 1920, 1080)); // narrowed by a side appbar
-        assert_eq!(settle(r(0, 900, 1920, 1036), 44, false), r(0, 992, 1920, 1036)); // above another bottom appbar: Windows' bottom, the bar's height
+        assert_eq!(strip_for(r(0, 0, 3840, 2160), 88, Edge::Bottom), r(0, 2072, 3840, 2160));
+        assert_eq!(strip_for(r(-1920, 0, 0, 1080), 44, Edge::Bottom), r(-1920, 1036, 0, 1080)); // a monitor left of the primary
+        assert_eq!(settle(r(64, 1036, 1920, 1080), 44, Edge::Bottom), r(64, 1036, 1920, 1080)); // narrowed by a side appbar
+        assert_eq!(settle(r(0, 900, 1920, 1036), 44, Edge::Bottom), r(0, 992, 1920, 1036)); // above another bottom appbar: Windows' bottom, the bar's height
     }
 
     #[test]
     fn a_strip_counted_from_the_edge_ends_where_it_would_without_the_taskbar() {
         let r = |left, top, right, bottom| RECT { left, top, right, bottom };
         let monitor = r(0, 0, 1920, 1080);
-        assert_eq!(edge_band(r(0, 0, 1920, 78), monitor, 78, true), 78); // nothing on the top edge yet
-        assert_eq!(edge_band(r(0, 48, 1920, 126), monitor, 78, true), 30); // under a 48 px taskbar: the rest down to 78
-        assert_eq!(settle(r(0, 48, 1920, 126), 30, true), r(0, 48, 1920, 78));
-        assert_eq!(edge_band(r(0, 100, 1920, 178), monitor, 78, true), 0); // other appbars reach further: nothing left to keep
-        assert_eq!(edge_band(r(0, 954, 1920, 1032), monitor, 78, false), 30); // over a 48 px taskbar at the bottom
-        assert_eq!(edge_band(r(0, 1080, 1920, 1140), r(0, 1080, 1920, 2160), 60, true), 60); // a monitor below the primary
+        assert_eq!(edge_band(r(0, 0, 1920, 78), monitor, 78, Edge::Top), 78); // nothing on the top edge yet
+        assert_eq!(edge_band(r(0, 48, 1920, 126), monitor, 78, Edge::Top), 30); // under a 48 px taskbar: the rest down to 78
+        assert_eq!(settle(r(0, 48, 1920, 126), 30, Edge::Top), r(0, 48, 1920, 78));
+        assert_eq!(edge_band(r(0, 100, 1920, 178), monitor, 78, Edge::Top), 0); // other appbars reach further: nothing left to keep
+        assert_eq!(edge_band(r(0, 954, 1920, 1032), monitor, 78, Edge::Bottom), 30); // over a 48 px taskbar at the bottom
+        assert_eq!(edge_band(r(0, 1080, 1920, 1140), r(0, 1080, 1920, 2160), 60, Edge::Top), 60); // a monitor below the primary
+    }
+
+    #[test]
+    fn side_strips_measure_and_settle_from_the_left_and_right_edges() {
+        let r = |left, top, right, bottom| RECT { left, top, right, bottom };
+        let monitor = r(-1920, 0, 0, 1080);
+        assert_eq!(strip_for(monitor, 16, Edge::Left), r(-1920, 0, -1904, 1080));
+        assert_eq!(strip_for(monitor, 16, Edge::Right), r(-16, 0, 0, 1080));
+        assert_eq!(settle(r(-1920, 20, -1800, 1032), 16, Edge::Left), r(-1920, 20, -1904, 1032));
+        assert_eq!(settle(r(-100, 20, 0, 1032), 16, Edge::Right), r(-16, 20, 0, 1032));
+        // An external 10 px left appbar leaves 6 px; a 24 px one leaves nothing.
+        assert_eq!(edge_band(r(-1910, 0, -1894, 1080), monitor, 16, Edge::Left), 6);
+        assert_eq!(edge_band(r(-1896, 0, -1880, 1080), monitor, 16, Edge::Left), 0);
+        assert_eq!(edge_band(r(-26, 0, -10, 1080), monitor, 16, Edge::Right), 6);
+        assert_eq!(edge_band(r(-40, 0, -24, 1080), monitor, 16, Edge::Right), 0);
     }
 
     #[test]
@@ -574,10 +677,31 @@ mod tests {
     #[test]
     fn a_top_strip_is_the_bars_height_at_the_monitors_top() {
         let r = |left, top, right, bottom| RECT { left, top, right, bottom };
-        assert_eq!(strip_for(r(0, 0, 1920, 1080), 44, true), r(0, 0, 1920, 44));
-        assert_eq!(strip_for(r(0, -1080, 1920, 0), 44, true), r(0, -1080, 1920, -1036)); // a monitor above the primary
-        assert_eq!(settle(r(64, 0, 1920, 44), 44, true), r(64, 0, 1920, 44)); // narrowed by a side appbar
-        assert_eq!(settle(r(0, 48, 1920, 200), 44, true), r(0, 48, 1920, 92)); // under another top appbar: Windows' top, the bar's height
+        assert_eq!(strip_for(r(0, 0, 1920, 1080), 44, Edge::Top), r(0, 0, 1920, 44));
+        assert_eq!(strip_for(r(0, -1080, 1920, 0), 44, Edge::Top), r(0, -1080, 1920, -1036)); // a monitor above the primary
+        assert_eq!(settle(r(64, 0, 1920, 44), 44, Edge::Top), r(64, 0, 1920, 44)); // narrowed by a side appbar
+        assert_eq!(settle(r(0, 48, 1920, 200), 44, Edge::Top), r(0, 48, 1920, 92)); // under another top appbar: Windows' top, the bar's height
+    }
+
+    #[test]
+    fn a_notch_strip_that_changes_is_given_back_where_it_was_and_where_it_goes() {
+        let r = |left, top, right, bottom| RECT { left, top, right, bottom };
+        let monitor = r(0, 0, 1920, 1080);
+        let (old, new) = (r(0, 1068, 1920, 1080), r(0, 1060, 1920, 1080)); // the padding from 12 to 20 px, under a floating bar
+        let notch = Appbars::new(true, || {});
+        notch.publish("bottom", Some(old));
+        notch.publish("bottom", Some(new));
+        // A bar placed now, before or after Windows moves the work area, stands on the screen's edge either way.
+        assert_eq!(notch_strip::give_back(monitor, r(0, 0, 1920, 1068), &notch.strips()), monitor);
+        assert_eq!(notch_strip::give_back(monitor, r(0, 0, 1920, 1060), &notch.strips()), monitor);
+        // The same while it goes for good.
+        notch.publish("bottom", None);
+        assert_eq!(notch_strip::give_back(monitor, r(0, 0, 1920, 1060), &notch.strips()), monitor);
+        // A reserving bar stands on one strip, the last.
+        let bars = Appbars::new(false, || {});
+        bars.publish("taskbar", Some(old));
+        bars.publish("taskbar", Some(new));
+        assert_eq!(bars.strips(), vec![new]);
     }
 
     /// `Held::place` with a Windows that sets `windows(asked)`: whether `ABM_SETPOS` was called, and whether the bar stopped.
@@ -596,7 +720,7 @@ mod tests {
         let t = Instant::now();
         let moved_down = |s: RECT| RECT { top: s.top + 1, ..s }; // a Windows that sets a rect other than the one it is given
         let mut held = Held::default();
-        let answer = settle(r(0, 1036, 1920, 1080), 44, false);
+        let answer = settle(r(0, 1036, 1920, 1080), 44, Edge::Bottom);
         assert_eq!(place(&mut held, answer, t, moved_down), (true, false)); // a new registration is set
         assert_eq!(held.strip, r(0, 1037, 1920, 1080)); // what Windows set is the strip held
         // ABN_POSCHANGED, and ABM_QUERYPOS repeats its first answer: not set again, the work area stays

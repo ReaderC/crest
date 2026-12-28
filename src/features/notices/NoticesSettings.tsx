@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { settings, updateSettings } from "../../settings/store";
-import { Button, Group, Row, Segmented, Select, Switch, TextField } from "../../ui/controls";
+import { Button, Group, Row, Segmented, Switch, TextField } from "../../ui/controls";
 import { t } from "../../i18n";
 import { update } from "../../lib/update";
-import { noticeSounds } from "../../lib/sound";
-import { minutes, ruleFor, type NoticeRule, type NoticeSettings, type NoticeSoundSetting } from "./rules";
-import { pickSoundFile, playNoticeSound, refreshStatus, requestAccess, requestFailed, setAppRule, setNoticesEnabled, soundFileError, sourceStatus } from "./store";
+import { minutes, ruleFor, type NoticeRule, type NoticeSettings } from "./rules";
+import { AppSound, SoundRows } from "./SoundRows";
+import { refreshStatus, requestAccess, requestFailed, setAppRule, setNoticesEnabled, sourceStatus } from "./store";
 import { isLinux } from "../../platform/native";
 
 const modeText: Record<string, string> = {
@@ -82,7 +82,6 @@ export function NoticesSettings() {
   const n = settings.use().notices;
   const status = sourceStatus.use();
   const store = update.use().store;
-  const fileError = soundFileError.use();
   const apps = Object.entries(n.apps).sort((a, b) => a[1].localeCompare(b[1]));
 
   return (
@@ -92,8 +91,7 @@ export function NoticesSettings() {
         {n.enabled && (
           <>
             {/* Crest's own sound with the card (issue #31); the Store build cannot mute Windows' (banners.rs). */}
-            <Row icon="music_note"
-              label={t("Ton")}
+            <SoundRows
               hint={
                 isLinux
                   ? t("Spielt, wenn eine Mitteilung in der Notch erscheint.")
@@ -101,41 +99,10 @@ export function NoticesSettings() {
                   ? t("Spielt, wenn eine Mitteilung in der Notch erscheint. Den Windows-Ton schaltest du in den Windows-Einstellungen unter Benachrichtigungen aus.")
                   : t("Spielt, wenn eine Mitteilung in der Notch erscheint. Für diese Apps bleibt der Windows-Ton aus, solange Crest läuft.")
               }
-            >
-              <div className="flex items-center gap-2">
-                {n.sound !== "off" && <Button onClick={() => playNoticeSound()}>{t("Probehören")}</Button>}
-                <Select<NoticeSoundSetting>
-                  width="w-36"
-                  value={n.sound}
-                  // The first time, "own file" opens the picker; cancelled, the sound stays as it was.
-                  onChange={(sound) => {
-                    soundFileError.set(null);
-                    if (sound === "file" && !n.soundFile) void pickSoundFile();
-                    else patch(() => ({ sound }));
-                  }}
-                  options={[
-                    { value: "off", label: t("Aus") },
-                    ...noticeSounds.map((s) => ({ value: s.value, label: t(s.label) })),
-                    // The picker for it is Windows' (notice_sound.rs).
-                    ...(isLinux ? [] : [{ value: "file" as const, label: t("Eigene Datei") }]),
-                  ]}
-                />
-              </div>
-            </Row>
-            {/* Also after a refused first pick, which leaves the sound as it was, so the reason shows. */}
-            {(n.sound === "file" || fileError !== null) && (
-              <Row icon="audio_file"
-                label={t("Tondatei")}
-                hint={
-                  fileError === "format" ? t("Diese Datei kann Crest nicht abspielen: MP3, WAV, OGG, M4A oder FLAC")
-                  : fileError === "size" ? t("Die Datei ist größer als 5 MB")
-                  : fileError ? t("Die Datei konnte nicht kopiert werden")
-                  : n.soundFile || t("Keine Datei gewählt")
-                }
-              >
-                <Button onClick={() => void pickSoundFile()}>{t("Datei wählen …")}</Button>
-              </Row>
-            )}
+              sound={n.sound}
+              set={(sound) => patch(() => ({ sound }))}
+              appFile={!isLinux && Object.values(n.sounds).includes("file")}
+            />
             {/* crest-notify is Windows' only. */}
             {!isLinux && <Row icon="code" label="crest-notify" hint={
                 !n.cli ? t("Für Skripte und Agent-Hooks")
@@ -176,14 +143,17 @@ export function NoticesSettings() {
           {apps.map(([id, name]) => (
             // The Windows app id only as a tooltip: as a second line it cluttered the list and long ids ran under the buttons (issue #4).
             <Row icon="apps" key={id} label={<span title={id}>{name}</span>}>
-              <Segmented
-                id={`notice-rule-${id}`}
-                label={name}
-                size="sm"
-                value={ruleFor(n.rules, id)}
-                options={ruleOptions.map((o) => ({ value: o.value, label: t(o.label) }))}
-                onChange={(rule) => setAppRule(id, rule)}
-              />
+              <div className="flex shrink-0 items-center gap-2">
+                {ruleFor(n.rules, id) === "show" && <AppSound id={id} name={name} />}
+                <Segmented
+                  id={`notice-rule-${id}`}
+                  label={name}
+                  size="sm"
+                  value={ruleFor(n.rules, id)}
+                  options={ruleOptions.map((o) => ({ value: o.value, label: t(o.label) }))}
+                  onChange={(rule) => setAppRule(id, rule)}
+                />
+              </div>
             </Row>
           ))}
           {apps.length > 0 && <div className="px-3 py-2 text-caption text-label-3">{t("Stumm: nur im Verlauf. Aus: verworfen.")}</div>}

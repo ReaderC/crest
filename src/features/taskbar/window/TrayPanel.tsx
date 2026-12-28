@@ -6,6 +6,7 @@ import { settings } from "../../../settings/store";
 import { fitIcon, trayIcon } from "../model";
 import { trayFolded, trayState } from "../tray";
 import { closePanel, panelHeld } from "../panel";
+import { scrollFade } from "../panelModel";
 import { splitTray } from "../trayModel";
 import { TrayPicture, trayButton, trayEnter, trayLeave } from "./Tray";
 
@@ -52,7 +53,7 @@ export function TrayPanel() {
       </p>
     );
   return (
-    <div data-tray-panel className="grid h-full grid-cols-5 content-start overflow-y-auto p-3 [scrollbar-width:none]" style={{ gridAutoRows: size + 16 }}>
+    <div data-tray-panel className={`grid h-full grid-cols-5 content-start overflow-y-auto p-3 [scrollbar-width:none] ${scrollFade(hidden.length)}`} style={{ gridAutoRows: size + 16 }}>
       {hidden.map((icon, i) => (
         <button
           key={icon.key}

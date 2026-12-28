@@ -55,7 +55,7 @@ function isPresenting(manual: boolean, auto: boolean, screen: boolean, off: bool
  * On by hand, or automatically while the screen is recorded or shared.
  */
 export function usePresenting(): boolean {
-  const { manual, auto } = settings.use().presentation;
+  const { manual, auto } = settings.use((s) => s.presentation);
   const { screen } = privacy.use();
   const off = snoozed.use();
   return isPresenting(manual, auto, screen, off);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { amountText, parseAmount } from "./parse.ts";
+import { amountText, openingAmount, parseAmount } from "./parse.ts";
 
 test("a converted value goes back into the amount in the language's decimal mark, Latin digits, and reads back the same", () => {
   assert.equal(amountText(108.3249, "en"), "108.32");
@@ -10,6 +10,15 @@ test("a converted value goes back into the amount in the language's decimal mark
   // Arabic writes its own digits and decimal mark, which the field does not read: the text stays in Latin digits.
   assert.match(amountText(108.32, "ar"), /^[\d.,]+$/);
   for (const [v, l] of [[108.32, "it"], [1234.5, "de"], [0.07, "en"], [15890, "ja"], [108.32, "ar"], [2.5, "fr"]] as const) assert.equal(parseAmount(amountText(v, l), l), v, l);
+});
+
+test("the converter opens on the amount typed last, and on 100 when there is none it can read", () => {
+  assert.equal(openingAmount("1"), "1");
+  assert.equal(openingAmount("-40"), "-40");
+  assert.equal(openingAmount("1.234,5"), "1.234,5");
+  assert.equal(openingAmount("0"), "0");
+  // Never typed, a cleared field, and anything a hand-edited or older file may hold.
+  for (const none of [undefined, null, "", "  ", "-", ".", 5, {}, "1e5", "abc"]) assert.equal(openingAmount(none), "100", String(none));
 });
 
 test("plain numbers and either decimal mark", () => {

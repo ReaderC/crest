@@ -28,7 +28,25 @@ if (demo) {
       file("Budget-2027.xlsx", "table", 96_000, 30),
       file("voice-memo.m4a", "audio", 1_010_000, 55),
     ],
-    "notch:note": "Launch checklist\n\n- Check the closed row on a small screen\n- Record the demo video\n- Reply to the beta testers\n\nIdea: a pet that sleeps while the timer runs.",
+    "notch:notes": {
+      active: "demo-launch",
+      notes: [
+        {
+          id: "demo-launch",
+          title: "Launch checklist",
+          body: "- Check the closed row on a small screen\n- Record the demo video\n- Reply to the beta testers",
+          createdAt: now - 25 * min,
+          updatedAt: now - 5 * min,
+        },
+        {
+          id: "demo-ideas",
+          title: "Ideas",
+          body: "A pet that sleeps while the timer runs.",
+          createdAt: now - 90 * min,
+          updatedAt: now - 60 * min,
+        },
+      ],
+    },
     "notch:scratchpad": {
       lang: "typescript",
       texts: {

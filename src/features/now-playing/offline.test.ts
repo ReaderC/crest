@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detectLanguage, lacksPair, lostPair, modelCode, pairsFor, targetOf, translationLrc } from "./offline.ts";
+import { detectLanguage, lacksPair, lostPair, modelCode, pairsFor, targetOf, translationKey, translationLrc } from "./offline.ts";
 
 test("models go through English unless one side is English", () => {
   assert.deepEqual(pairsFor("ja", "it"), [["ja", "en"], ["en", "it"]]);
@@ -41,6 +41,11 @@ test("translations as LRC on the lines' stamps", () => {
   const lines = [{ time: 1.43, text: "夜に" }, { time: 65.2, text: "" }, { time: 70, text: "駆ける" }];
   assert.equal(translationLrc(lines, ["At night", null, "Run"]), "[00:01.43]At night\n[01:10.00]Run\n");
   assert.equal(translationLrc(lines, [null, null, null]), null);
+});
+
+test("a corrected text gets a translation of its own, and lyrics from a source keep the key they had (#255)", () => {
+  assert.notEqual(translationKey("en", "s", "First"), translationKey("en", "s", "Frist"));
+  assert.equal(translationKey("en", "s"), "offline:en\ns");
 });
 
 test("the notch's translator closes only when a pair it loaded was removed", () => {

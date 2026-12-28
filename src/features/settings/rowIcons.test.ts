@@ -16,6 +16,7 @@ const FILES = [
   "features/trading/TradingSettings.tsx",
   "features/calendar/CalendarSettings.tsx",
   "features/notices/NoticesSettings.tsx",
+  "features/notices/SoundRows.tsx",
   "features/water/WaterSettings.tsx",
   "features/vault/VaultSettings.tsx",
   "features/terminal/TerminalSettings.tsx",

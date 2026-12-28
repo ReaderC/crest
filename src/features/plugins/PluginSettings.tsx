@@ -7,7 +7,7 @@ import { settings } from "../../settings/store";
 import { Button, Group, Row, Switch } from "../../ui/controls";
 import { t } from "../../i18n";
 import { iconFor } from "./icons";
-import { toolId, type PluginManifest } from "./model";
+import { addedPermissions, toolId, type Permissions, type PluginManifest } from "./model";
 import { cancelInstall, confirmInstall, install, pickPlugin, plugins, refreshPlugins, removePlugin, setPluginEnabled } from "./store";
 
 /** Install errors from Rust (plugins.rs), some with the file name after a colon. */
@@ -49,7 +49,7 @@ function errorText(e: string): string {
 /** One line on what a plugin may do. */
 function permissionSummary(m: PluginManifest): string {
   const p = m.permissions;
-  const parts = [...p.network, ...(p.storage ? [t("Eigene Daten")] : []), ...(p.notices ? [t("Mitteilungen")] : [])];
+  const parts = [...p.network, ...(p.storage ? [t("Eigene Daten")] : []), ...(p.notices ? [t("Mitteilungen")] : []), ...(p.part ? [t("Text in Notch und Taskleiste")] : [])];
   return parts.length ? parts.join(" · ") : t("Keine Berechtigungen");
 }
 
@@ -129,6 +129,15 @@ function Confirm({ staged, error }: { staged: StagedPlugin; error: string | null
   const m = staged.manifest;
   const p = m.permissions;
   const I = iconFor(m.icon) ?? PuzzlePiece;
+  const added = addedPermissions(p, staged.replaces?.permissions ?? null);
+  const ask = (k: keyof Permissions, text: string) =>
+    added.includes(k) ? (
+      <li className="text-orange">
+        {text} <span className="font-medium">· {t("Neu")}</span>
+      </li>
+    ) : (
+      <li>{text}</li>
+    );
   return (
     <div className="flex flex-col gap-2 px-3 py-2.5">
       <div className="flex items-center gap-2">
@@ -141,14 +150,11 @@ function Confirm({ staged, error }: { staged: StagedPlugin; error: string | null
       </div>
       {m.description && <p className="text-caption text-label-2 [overflow-wrap:anywhere]">{m.description}</p>}
       <ul className="flex flex-col gap-0.5 text-caption text-label-2 [overflow-wrap:anywhere]">
-        {p.network.length > 0 ? (
-          <li>{t("Darf diese Adressen abrufen: {list}", { list: p.network.join(", ") })}</li>
-        ) : (
-          <li>{t("Kein Netz")}</li>
-        )}
-        {p.storage && <li>{t("Speichert eigene Daten auf diesem PC")}</li>}
-        {p.notices && <li>{t("Darf Mitteilungen in der Notch zeigen")}</li>}
-        {staged.replaces && <li className="text-orange">{t("Ersetzt die installierte Version {v}, die Daten bleiben", { v: staged.replaces })}</li>}
+        {ask("network", p.network.length > 0 ? t("Darf diese Adressen abrufen: {list}", { list: p.network.join(", ") }) : t("Kein Netz"))}
+        {p.storage && ask("storage", t("Speichert eigene Daten auf diesem PC"))}
+        {p.notices && ask("notices", t("Darf Mitteilungen in der Notch zeigen"))}
+        {p.part && ask("part", t("Darf einen kurzen Text in der geschlossenen Notch und auf der Taskleiste zeigen"))}
+        {staged.replaces && <li className="text-orange">{t("Ersetzt die installierte Version {v}, die Daten bleiben", { v: staged.replaces.version })}</li>}
       </ul>
       {error && <p className="text-caption text-orange">{errorText(error)}</p>}
       <div className="flex justify-end gap-1.5">

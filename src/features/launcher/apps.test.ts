@@ -91,12 +91,14 @@ test("toggle favourite", () => {
   assert.deepEqual(toggleFavorite(favs, a).map((f) => f.name), ["Cursor"]);
 });
 
-test("the Launcher's cells follow the icon size, and are narrower without the names (#87)", () => {
+test("the Launcher's cells follow the icon size, and without the names are a square around the icon (#87, #150)", () => {
   // Medium with names is the Launcher as it was.
   assert.deepEqual(launcherCell("medium", true), { icon: 32, width: 76 });
   assert.deepEqual(launcherCell("small", true), { icon: 24, width: 68 });
   assert.deepEqual(launcherCell("large", true), { icon: 44, width: 88 });
-  assert.deepEqual(launcherCell("medium", false), { icon: 32, width: 52 });
+  assert.deepEqual(launcherCell("small", false), { icon: 24, width: 40 });
+  assert.deepEqual(launcherCell("medium", false), { icon: 32, width: 48 });
+  assert.deepEqual(launcherCell("large", false), { icon: 44, width: 60 });
   assert.equal(normalizeIconSize("large"), "large");
   for (const bad of [undefined, "huge", 3]) assert.equal(normalizeIconSize(bad), "medium");
 });

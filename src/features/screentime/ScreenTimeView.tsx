@@ -10,7 +10,7 @@ import { settings } from "../../settings/store";
 import { Button, Empty } from "../../ui/controls";
 import { CaretLeft, CaretRight, Hourglass, Moon, Sun } from "../../ui/iconset";
 import { addDays } from "../calendar/model";
-import { calendar, useCalendarViewer } from "../calendar/store";
+import { useCalendarData, useCalendarViewer } from "../calendar/store";
 import { AppIcon } from "../system/AppIcon";
 import { lookTint } from "../timer/looks";
 import { roundSpans, roundsOf, runningSpan } from "../timer/rounds";
@@ -90,7 +90,7 @@ export function ScreenTimeView() {
 /** The day's strip, with sunrise and sunset over it when there is a place, the hours under it, and the rounds and events counted. */
 function Day({ dayKey, now, recording, day }: { dayKey: string; now: number | null; recording: boolean; day: ScreenDay | null }) {
   const s = settings.use();
-  const { data } = calendar.use();
+  const data = useCalendarData();
   const log = focusLog.use();
   const running = runningSpan(timer.use(), now ?? 0);
   const from = dayStart(dayKey), to = addDays(from, 1);

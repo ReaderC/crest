@@ -13,6 +13,7 @@ import type { Revenue } from "../revenue/revenue";
 import type { CloudflareNow } from "../cloudflare/cloudflare";
 import { history } from "../notices/store";
 import { awake } from "../overview/store";
+import { plugins } from "../plugins/store";
 import { privacy, snoozed } from "../privacy/store";
 import { system } from "../system/store";
 import { NO_FANS, type Fans } from "../system/thermals";
@@ -48,6 +49,8 @@ export interface BarFeed {
   downloads: DownloadProgress[];
   call: DiscordCall | null;
   script: ScriptPart[];
+  /** What the plugins' `crest.part` shows now (plugins/store.ts usePluginParts): icon, name and tool are Crest's, only the text and the progress theirs. */
+  plugin: ScriptPart[];
   /** The drives, read every few minutes (feed.tsx DiskSource). */
   disks: DiskDrive[];
   /** Download and upload in bytes/s over the last 30 s, one a second, sent only while the hardware's version is "net"; null for a gap. */
@@ -93,6 +96,7 @@ export const EMPTY_FEED: BarFeed = {
   downloads: [],
   call: null,
   script: [],
+  plugin: [],
   disks: [],
   netSpark: { down: [], up: [] },
   topApps: [],
@@ -119,10 +123,11 @@ export const noticeCount = createStore<number | null>(null);
 
 /**
  * `privacy` too, for the bar's privacy button, the clock's count, the Launcher's Alt+N state (taken keys, resting in a game) for its
- * panel, and Keep awake for its widget: all change rarely, privacy with Windows' state, the count with Crest's notices, Alt+N with a
- * full-screen app and Keep awake when it is turned on or off or runs out.
+ * panel, Keep awake for its widget, and the installed plugins for the search, which offers their widget, and for its click at rest: all
+ * change rarely, privacy with Windows' state, the count with Crest's notices, Alt+N with a full-screen app, Keep awake when it is turned
+ * on or off or runs out and the plugins when one is installed or removed.
  */
-export const feedStores = { barFeed, privacy, noticeCount, shortcutResult, hotkeysResting, awake };
+export const feedStores = { barFeed, privacy, noticeCount, shortcutResult, hotkeysResting, awake, plugins };
 
 /** Sent only while `panelOpen`: `system` changes every few seconds and would wake the bar with nobody looking. */
 export const panelStores = { calendar, github, leetcode, usage, discordState, system, history, ringing, focusMuted, snoozed };

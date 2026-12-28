@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { createStore } from "../../lib/store";
 import { livePosition, media, type NowPlaying } from "../../platform/media";
 import { isNative } from "../../platform/native";
 import { isNotchWindow } from "../../lib/windowKind";
 import { demo } from "../../dev/showcase-data";
 import { settings } from "../../settings/store";
 import { barShows, onBarShows } from "../taskbar/barPanels";
-import { LEAD, cacheKey, closedIndex, closedLinePair, foundOf, lineAt, lookupAllowed, lyricsOf, pickRecord, searchTerms, untilNext, withExtra, type ClosedLyricPair, type Found, type LrclibRecord, type LyricLine, type Lyrics } from "./lrc";
+import { LEAD, cacheKey, closedIndex, closedLinePair, foundOf, lineAt, lookupAllowed, lyricsOf, manualEntryKey, normalizeManualLyrics, parseManualLyrics, pickRecord, searchTerms, setManualLyricsEntry, sungIndex, untilNext, withExtra, type ClosedLyricPair, type Found, type LrclibRecord, type LyricLine, type Lyrics, type ManualLyricsMap, type SungAt } from "./lrc";
 import { CACHE_PREFIX, createLyricsCache, type CacheEntry } from "./lyricsCache";
 import { enabledSources, firstFound, type LyricSourceId } from "./lyricSources";
 import { lang } from "../../i18n";
-import { detectLanguage, pairsFor, targetOf, translationLrc } from "./offline";
+import { detectLanguage, pairsFor, targetOf, translationKey, translationLrc } from "./offline";
 import { hasPair, offlineStatus, translateOffline } from "./offlineEngine";
 
 /*
@@ -34,6 +35,53 @@ const cache = createLyricsCache(
     }
   })(),
 );
+/** User-added lyrics, kept separate from the automatic LRU cache and synced across windows via localStorage (#255). */
+const manualLyrics = createStore<ManualLyricsMap>({}, { persist: "manual-lyrics" });
+manualLyrics.set((cur) => normalizeManualLyrics(cur));
+
+/** In-progress manual lyrics editor draft, kept across notch closes and track changes until saved, removed or cancelled. */
+export interface LyricsDraft {
+  key: string;
+  title: string;
+  artist: string;
+  /** The text the editor opened with: while `text` is the same, there is nothing to save (draftShows). */
+  opened: string;
+  text: string;
+}
+export const lyricsDraft = createStore<LyricsDraft | null>(null);
+
+/** Stable key for a song's manual lyrics, independent of online lyric source settings and of a crossfade (manualEntryKey). */
+export const manualKey = (np: NowPlaying) => manualEntryKey(manualLyrics.get(), cacheKey(np.title, np.artist, np.duration));
+
+/** Saves (or removes when empty) manual lyrics for `key`. */
+export function saveManualLyricsByKey(key: string, raw: string) {
+  manualLyrics.set((cur) => setManualLyricsEntry(cur, key, raw));
+}
+
+/** Removes saved manual lyrics for `key`. */
+export function removeManualLyricsByKey(key: string) {
+  saveManualLyricsByKey(key, "");
+}
+
+/** Saves (or removes when empty) manual lyrics for `np`. */
+export function saveManualLyrics(np: NowPlaying, raw: string) {
+  saveManualLyricsByKey(manualKey(np), raw);
+}
+
+/** Removes saved manual lyrics for `np`. */
+export function removeManualLyrics(np: NowPlaying) {
+  removeManualLyricsByKey(manualKey(np));
+}
+
+/** Raw saved manual lyrics text for `key`, or empty string when none exist. */
+export function useManualLyricsTextByKey(key: string | null): string {
+  return manualLyrics.use((m) => (key ? m[key] ?? "" : ""));
+}
+
+/** Raw saved manual lyrics text for `np`, or empty string when none exist. */
+export function useManualLyricsText(np: NowPlaying | null): string {
+  return useManualLyricsTextByKey(np && np.title.trim() !== "" ? manualKey(np) : null);
+}
 const pending = new Map<string, Promise<Lyrics | null>>();
 /** After a 429, nothing is asked until then. */
 let blockedUntil = 0;
@@ -184,22 +232,27 @@ function loadLyrics(key: string, np: NowPlaying, order: LyricSourceId[], done: (
   };
 }
 
-/** Lyrics of the shown song while `enabled`; nothing is fetched otherwise. */
+/** Lyrics of the shown song while `enabled`; manual lyrics take precedence and skip online lookup, nothing is fetched otherwise. */
 export function useLyrics(np: NowPlaying | null, enabled: boolean): LyricsState | null {
   const order = enabledSources(settings.use((s) => s.music.lyricSources));
   const wanted = !!np && enabled && np.title.trim() !== "";
-  const key = wanted ? lookupKey(np, order) : null;
+  // The key is worked out in the selector, since it depends on the saved texts: one saved in another window can be this song's.
+  const manualRaw = manualLyrics.use((m) => (wanted ? m[manualKey(np)] ?? "" : ""));
+  const manual = useMemo(() => (manualRaw ? parseManualLyrics(manualRaw) : null), [manualRaw]);
+  const key = wanted && !manual ? lookupKey(np, order) : null;
   const [state, setState] = useState<{ key: string; value: LyricsState } | null>(null);
   useEffect(() => {
     if (!key || !np) return;
     setState({ key, value: { kind: "loading" } });
     return loadLyrics(key, np, order, (value) => setState({ key, value }));
   }, [key]);
+  const needsPosition = !!key || manual?.kind === "synced";
   useEffect(() => {
-    if (!key) return;
+    if (!needsPosition) return;
     count(true);
     return () => count(false);
-  }, [!!key]);
+  }, [needsPosition]);
+  if (manual) return manual;
   if (wanted && !order.length) return { kind: "nosource" };
   if (wanted && !key) return { kind: "skipped" };
   return key && state?.key === key ? state.value : key ? { kind: "loading" } : null;
@@ -210,16 +263,25 @@ export function useLyrics(np: NowPlaying | null, enabled: boolean): LyricsState 
  * song's lyrics as its own panel would, which fills the cache the bar reads, and counts the bar's lyrics as one more surface.
  */
 let barSong: string | null = null;
+let barCounted = false;
 let stopBar = () => {};
 
-/** Runs on whatever can change the song a bar's lyrics need (the panel, the settings, the song) and acts only when that song changes. */
+/** Runs on whatever can change the song a bar's lyrics need (the panel, the settings, the song, manual lyrics) and skips online lookup when saved text exists. */
 function followBar() {
   const np = media.get();
   const music = settings.get().music;
   const order = enabledSources(music.lyricSources);
-  const key = barShows("media") && music.lyricsOpen ? lookupKey(np, order) : null;
+  const active = barShows("media") && music.lyricsOpen && !!np && np.title.trim() !== "";
+  const mKey = active ? manualKey(np) : null;
+  const manualRaw = mKey ? manualLyrics.get()[mKey] ?? "" : "";
+  const manual = manualRaw ? parseManualLyrics(manualRaw) : null;
+  const key = active && !manual ? lookupKey(np, order) : null;
+  const needsPosition = !!key || manual?.kind === "synced";
+  if (needsPosition !== barCounted) {
+    count(needsPosition);
+    barCounted = needsPosition;
+  }
   if (key === barSong) return;
-  if (!key !== !barSong) count(!!key);
   barSong = key;
   stopBar();
   stopBar = np && key ? loadLyrics(key, np, order, () => {}) : () => {};
@@ -229,6 +291,7 @@ if (isNotchWindow) {
   onBarShows("media", followBar);
   settings.subscribe(followBar);
   media.subscribe(followBar);
+  manualLyrics.subscribe(followBar);
 }
 
 /** The synced lines, if the state has them. */
@@ -236,24 +299,24 @@ export const linesOf = (l: LyricsState | null): LyricLine[] | null => (l?.kind =
 
 /**
  * Index of the line (or word, given a line's words) being sung, -1 before the first. Wakes once per line with a timeout,
- * never polls; paused it stays.
+ * never polls; paused it stays. `lines` has to be the same array from draw to draw.
  */
 export function useLyricIndex(lines: { time: number }[] | null | undefined, np: NowPlaying | null): number {
-  const [index, setIndex] = useState(-1);
+  const [at, setAt] = useState<SungAt | null>(null);
   useEffect(() => {
-    if (!lines?.length || !np) return setIndex(-1);
+    if (!lines?.length || !np) return setAt(null);
     let id = 0;
     const step = () => {
       const t = livePosition(np) + LEAD;
-      const i = lineAt(lines, t);
-      setIndex(i);
-      const wait = untilNext(lines, i, t);
+      const index = lineAt(lines, t);
+      setAt((cur) => (cur?.lines === lines && cur.index === index ? cur : { lines, index }));
+      const wait = untilNext(lines, index, t);
       if (np.isPlaying && wait !== Infinity) id = window.setTimeout(step, wait * 1000 + 20);
     };
     step();
     return () => window.clearTimeout(id);
   }, [lines, np]);
-  return index;
+  return np ? sungIndex(at, lines, livePosition(np) + LEAD) : -1;
 }
 
 /**
@@ -303,7 +366,8 @@ export function useOfflineTranslation(np: NowPlaying | null, lines: LyricLine[] 
     const from = detectLanguage(texts);
     const pairs = from ? pairsFor(from, target) : [];
     if (pairs.length === 0 || !pairs.every((p) => hasPair(status, p))) return;
-    const key = `offline:${target}\n${cacheKey(np.title, np.artist, np.duration)}`;
+    const song = manualKey(np);
+    const key = translationKey(target, song, manualLyrics.get()[song]);
     const apply = (lrc: string | null) => lrc && setMade({ from: lines, lines: withExtra(lines.map(({ translation: _, ...l }) => l), lrc, "translation") });
     const known = cache.get(key);
     if (known) return void apply(known.translation ?? null);

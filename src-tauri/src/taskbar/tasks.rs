@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-use windows::core::{w, GUID, PWSTR};
+use windows::core::{w, GUID, HSTRING, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HWND, LPARAM, PROPERTYKEY, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, HMONITOR, MONITOR_DEFAULTTONEAREST};
@@ -26,14 +26,14 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentProcessId, GetCurrentThreadId, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
-use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
+use windows::Win32::UI::Shell::{ExtractIconExW, IVirtualDesktopManager, VirtualDesktopManager};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, BringWindowToTop, GetAncestor, GetWindowThreadProcessId, GetDesktopWindow, GetForegroundWindow, GetLastActivePopup, GetPropW, GetShellWindow, GetWindow, GetWindowLongPtrW,
-    CascadeWindows, GetWindowTextW, IsHungAppWindow, IsIconic, IsWindowVisible, IsZoomed, SwitchToThisWindow, TileWindows, KillTimer, PostMessageW, SetForegroundWindow, SetTimer, ShowWindowAsync, EVENT_OBJECT_CLOAKED,
+    AllowSetForegroundWindow, BringWindowToTop, GetAncestor, GetClassLongPtrW, GetWindowThreadProcessId, GetDesktopWindow, GetForegroundWindow, GetLastActivePopup, GetPropW, GetShellWindow, GetWindow, GetWindowLongPtrW,
+    CascadeWindows, GetWindowTextW, IsHungAppWindow, IsIconic, IsWindowVisible, IsZoomed, SwitchToThisWindow, TileWindows, KillTimer, PostMessageW, SendMessageTimeoutW, SetForegroundWindow, SetTimer, ShowWindowAsync, EVENT_OBJECT_CLOAKED,
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HSHELL_HIGHBIT,
-    HSHELL_LANGUAGE, HSHELL_MONITORCHANGED, HSHELL_REDRAW, HSHELL_WINDOWREPLACED, HSHELL_WINDOWREPLACING, MDITILE_HORIZONTAL, MDITILE_VERTICAL, MDITILE_ZORDER,
-    SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE, SW_RESTORE, WM_SYSCOMMAND, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GA_ROOTOWNER, GCLP_HICON, GCLP_HICONSM, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, HICON, HSHELL_HIGHBIT,
+    HSHELL_LANGUAGE, HSHELL_MONITORCHANGED, HSHELL_REDRAW, HSHELL_WINDOWREPLACED, HSHELL_WINDOWREPLACING, ICON_BIG, ICON_SMALL2, MDITILE_HORIZONTAL, MDITILE_VERTICAL, MDITILE_ZORDER,
+    SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE, SMTO_ABORTIFHUNG, SW_RESTORE, WM_GETICON, WM_SYSCOMMAND, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
 };
 
@@ -51,6 +51,8 @@ pub(super) const RELAUNCH_NAME: PROPERTYKEY = PROPERTYKEY { pid: 4, ..APP_USER_M
 /// System.AppUserModel.RelaunchIconResource: the icon a window asks the taskbar to show, a browser profile's picture (#151).
 const RELAUNCH_ICON: PROPERTYKEY = PROPERTYKEY { pid: 3, ..APP_USER_MODEL_ID };
 pub(super) const PREVENT_PINNING: PROPERTYKEY = PROPERTYKEY { pid: 9, ..APP_USER_MODEL_ID };
+/// How long a window is given to tell its icon, ms.
+const ICON_MS: u32 = 200;
 /// The list's one-shot timer on the thread's window (mod.rs routes it), with an id of its own.
 pub(super) const LIST_TIMER: usize = 2;
 const LIST_MS: u32 = 100;
@@ -301,6 +303,46 @@ fn icon_source(asked: Option<&str>, exe: &str, is_file: impl Fn(&str) -> bool) -
         Some(path) if path.to_ascii_lowercase().ends_with(".ico") && is_file(path) => path.to_string(),
         _ => exe.to_string(),
     }
+}
+
+/// Whether a file has an icon of its own.
+fn has_icon(file: &str) -> bool {
+    !matches!(unsafe { ExtractIconExW(&HSTRING::from(file), -1, None, None, 0) }, 0 | u32::MAX)
+}
+
+/// The icon a window offers, as a data URL: its own, the big one first, or its class's when it has none or does not answer in time (some
+/// toolkits leave that one Windows' generic icon). None without either.
+fn window_icon(id: isize) -> Option<String> {
+    let hwnd = HWND(id as _);
+    let own = [ICON_BIG, ICON_SMALL2].into_iter().map(|kind| unsafe {
+        let mut icon = 0;
+        SendMessageTimeoutW(hwnd, WM_GETICON, WPARAM(kind as usize), LPARAM(0), SMTO_ABORTIFHUNG, ICON_MS, Some(&mut icon));
+        icon
+    });
+    let class = [GCLP_HICON, GCLP_HICONSM].into_iter().map(|index| unsafe { GetClassLongPtrW(hwnd, index) });
+    let png = own.chain(class).find_map(|icon| unsafe { mixer::icon_to_png(HICON(icon as _)) })?;
+    Some(super::tray::data_url(png))
+}
+
+/// The first window of group `key` now, the hung one when a ghost stands in for it.
+fn first_window(last: &Last, key: &str) -> Option<isize> {
+    let id = last.list.groups.iter().find(|g| g.key == key)?.windows.first()?.id;
+    Some(last.ghosts.get(&id).copied().unwrap_or(id))
+}
+
+/// The icon of group `key`'s first window.
+fn group_window_icon(key: &str) -> Option<String> {
+    let window = first_window(&last(), key)?;
+    window_icon(window)
+}
+
+/// An app's icon as the bars first show it, and whether it is to be drawn again (`recheck`): its `exe`'s, which comes with whether it was
+/// kept, or its `window`'s when its exe has none (`bare`), as on Windows' taskbar (#257).
+fn first_icon(bare: bool, window: impl FnOnce() -> Option<String>, exe: impl FnOnce() -> (Option<String>, bool)) -> (Option<String>, bool) {
+    let own = if bare { window() } else { None };
+    let (icon, kept) = if own.is_some() { (own, false) } else { exe() };
+    // A window still opening may offer its class's icon, or none, until its app gives it its own.
+    (icon, kept || bare)
 }
 
 /// Windows keep their places and new ones come last, in z-order: bringing a window forward moves no button.
@@ -583,11 +625,10 @@ impl Track {
                 group.pins = launcher::entries_for(apps, aumid.as_deref(), &group.exe).into_iter().map(|a| Pin { id: a.id, name: a.name }).collect();
             }
         });
-        // Out of the Start list's lock: an app without a Start entry takes the bar's own pins, which name it and draw its icon.
+        // Out of the Start list's lock: then the bar's own pins. They name an app without a Start entry and draw its icon, and a browser
+        // profile's takes the windows of the browser's id when the browser itself is not pinned (#258).
         for (group, aumid) in &mut groups {
-            if group.pins.is_empty() {
-                group.pins = ownpins::entries_for(aumid.as_deref(), &group.exe).into_iter().map(|a| Pin { id: a.id, name: a.name }).collect();
-            }
+            group.pins.extend(ownpins::entries_for(aumid.as_deref(), &group.exe).into_iter().map(|a| Pin { id: a.id, name: a.name }));
             group.pinnable &= group.pins.is_empty();
             group.app_id = aumid.clone().or_else(|| group.pins.iter().find_map(|p| p.id.strip_prefix(launcher::APPS_PREFIX).map(str::to_string)));
         }
@@ -919,8 +960,9 @@ pub(crate) fn release() -> Option<isize> {
     Some(front_of(target).0 as isize)
 }
 
-/// Icons of listed apps without Start entries, from their exe, cached per group and kept across starts (`launcher::file_icon`). Only
-/// listed groups: the page never names a file the shell would read. The kept ones are drawn again a little later (`recheck`).
+/// Icons of listed apps without Start entries, cached per group: from their exe, kept across starts (`launcher::file_icon`), or from their
+/// window when it has none (`first_icon`). Only listed groups: the page never names a file the shell would read. The kept ones and the
+/// windows' are drawn again a little later (`recheck`).
 #[tauri::command]
 pub async fn taskbar_icons(keys: Vec<String>, app: AppHandle) -> Icons {
     let exes: Vec<(String, String)> =
@@ -932,8 +974,9 @@ pub async fn taskbar_icons(keys: Vec<String>, app: AppHandle) -> Icons {
     if !missing.is_empty() {
         let handle = app.clone();
         let icon = move |(key, exe): (String, String)| {
-            let (icon, kept) = if exe.is_empty() { (None, false) } else { launcher::file_icon(&handle, &exe) };
-            (key, icon, kept.then_some(exe))
+            let from_exe = || if exe.is_empty() { (None, false) } else { launcher::file_icon(&handle, &exe) };
+            let (icon, again) = first_icon(!has_icon(&exe), || group_window_icon(&key), from_exe);
+            (key, icon, again.then_some(exe))
         };
         let fresh = tauri::async_runtime::spawn_blocking(move || missing.into_iter().map(icon).collect()).await;
         let kept = put_in(&mut icons(), fresh.unwrap_or_default());
@@ -947,7 +990,7 @@ fn icons() -> MutexGuard<'static, Icons> {
     ICONS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Puts in the groups' icons, (key, icon, its file when it is a kept one), and gives the kept ones as (key, file). An icon that another
+/// Puts in the groups' icons, (key, icon, its file when it is to be drawn again), and gives those as (key, file). An icon that another
 /// bar's call put in meanwhile stays, and is that call's to draw again.
 fn put_in(icons: &mut Icons, fresh: Vec<(String, Option<String>, Option<String>)>) -> Vec<(String, String)> {
     let new: Vec<_> = fresh.into_iter().filter(|(key, ..)| icons.get(key).is_none_or(Option::is_none)).collect();
@@ -955,16 +998,21 @@ fn put_in(icons: &mut Icons, fresh: Vec<(String, Option<String>, Option<String>)
     new.into_iter().filter_map(|(key, _, file)| Some((key, file?))).collect()
 }
 
-/// Draws the kept icons of these groups, (key, file), again, once, a few seconds after the bars showed them, and sends the bars the ones that
+/// Draws the icons of these groups, (key, file), again, once, a few seconds after the bars showed them, and sends the bars the ones that
 /// changed (`taskbar://icons`): the shell gives an app just updated its old icon for a while, and one whose exe is locked a generic one,
-/// and what it gave then was kept with the file's new size and time.
+/// and what it gave then was kept with the file's new size and time; a window may be given its icon only after it shows.
 fn recheck(app: AppHandle, kept: Vec<(String, String)>) {
     if kept.is_empty() {
         return;
     }
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(launcher::RECHECK_AFTER[0]));
-        let drawn = kept.into_iter().map(|(key, file)| (key, launcher::draw_file(&app, &file))).collect();
+        // For an exe without an icon only its window is asked: when that has gone, the icon shown stays.
+        let draw = |(key, file): (String, String)| {
+            let icon = if has_icon(&file) { launcher::draw_file(&app, &file) } else { group_window_icon(&key) };
+            (key, icon)
+        };
+        let drawn = kept.into_iter().map(draw).collect();
         let changed = launcher::replace_changed(&mut icons(), drawn);
         if !changed.is_empty() {
             let _ = app.emit("taskbar://icons", changed);
@@ -1008,11 +1056,10 @@ fn pick_window(windows: &[(isize, bool)], front: isize) -> Option<isize> {
     }
 }
 
-/// Whether an open app answers to entry `id`, by the pins its button gets (`Track::recompute`): its Start entries, else the
-/// bar's own pins.
+/// Whether an open app answers to entry `id`, by the pins its button gets (`Track::recompute`): its Start entries and the bar's
+/// own pins.
 fn answers_to(start: Vec<launcher::App>, own: impl FnOnce() -> Vec<launcher::App>, id: &str) -> bool {
-    let pins = if start.is_empty() { own() } else { start };
-    pins.iter().any(|a| a.id == id)
+    start.iter().any(|a| a.id == id) || own().iter().any(|a| a.id == id)
 }
 
 /// Brings a window forward: restored if minimized, then the dialog it has open, or itself, in front. "refused" when Windows keeps
@@ -1136,6 +1183,11 @@ fn command(hwnd: HWND, sc: u32, listed: &[isize]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::Foundation::LRESULT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, LoadIconW, RegisterClassW, SendMessageW, ICON_SMALL, IDI_APPLICATION, IDI_SHIELD, WM_SETICON, WNDCLASSW, WS_POPUP,
+    };
+
     use super::*;
 
     #[test]
@@ -1161,12 +1213,12 @@ mod tests {
     }
 
     #[test]
-    fn an_open_app_answers_to_its_start_entries_else_to_the_bars_own_pins() {
+    fn an_open_app_answers_to_its_start_entries_and_to_the_bars_own_pins() {
         let start = || vec![launcher::fixture(r"shell:AppsFolder\Chrome", None)];
         let own = || vec![launcher::pinned_app(r"C:\Tools\tc.exe".into(), "Total Commander".into())];
         assert!(answers_to(start(), own, r"shell:AppsFolder\Chrome"));
-        // With a Start entry the bar's own pins are not read, as on its button.
-        assert!(!answers_to(start(), || panic!("own pins read"), r"C:\Tools\tc.exe"));
+        // The own pin of a browser's first profile, which has the browser's id (#258), next to the browser's entry.
+        assert!(answers_to(start(), own, r"C:\Tools\tc.exe"));
         assert!(answers_to(Vec::new(), own, r"C:\Tools\tc.exe"));
         assert!(!answers_to(Vec::new(), own, r"shell:AppsFolder\Chrome"));
         assert!(!answers_to(Vec::new(), Vec::new, r"C:\Tools\tc.exe"));
@@ -1266,6 +1318,74 @@ otepad.exe", root), None);
         assert_eq!(icon_source(Some(&format!("{chrome},-101")), chrome, there), chrome);
         assert_eq!(icon_source(Some(r"C:\gone\Profile.ico,0"), chrome, there), chrome);
         assert_eq!(icon_source(None, chrome, there), chrome);
+    }
+
+    #[test]
+    fn only_an_exe_without_an_icon_leaves_it_to_its_window() {
+        let system = |name: &str| format!(r"{}\System32\{name}", std::env::var("SystemRoot").unwrap());
+        assert!(has_icon(&system("cmd.exe")));
+        assert!(!has_icon(&system("whoami.exe")));
+        assert!(!has_icon(r"C:\gone\tool.exe") && !has_icon(""));
+    }
+
+    #[test]
+    fn a_window_gives_the_icon_it_was_set() {
+        // #257: an app whose exe has no icon showed a generic one; Windows' taskbar shows the one its window has.
+        let window = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("Crest icon test"), WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap();
+        assert_eq!(window_icon(window.0 as isize), None, "none set yet");
+        let icon = unsafe { LoadIconW(None, IDI_SHIELD) }.unwrap();
+        unsafe { SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(icon.0 as isize))) };
+        assert!(window_icon(window.0 as isize).is_some_and(|png| png.starts_with("data:image/png;base64,")));
+        unsafe { DestroyWindow(window) }.unwrap();
+        assert_eq!(window_icon(window.0 as isize), None, "a window gone");
+    }
+
+    #[test]
+    fn a_window_shows_its_own_icon_before_the_one_of_its_class() {
+        // A toolkit gives every window's class Windows' generic icon, and the app may set its small one alone.
+        unsafe extern "system" fn plain(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            DefWindowProcW(window, message, w, l)
+        }
+        let png = |icon: HICON| unsafe { mixer::icon_to_png(icon) }.map(super::super::tray::data_url);
+        let (generic, own) = unsafe { (LoadIconW(None, IDI_APPLICATION).unwrap(), LoadIconW(None, IDI_SHIELD).unwrap()) };
+        let class = WNDCLASSW { lpfnWndProc: Some(plain), hIcon: generic, lpszClassName: w!("CrestIconClassTest"), ..Default::default() };
+        assert_ne!(unsafe { RegisterClassW(&class) }, 0);
+        let window = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, class.lpszClassName, w!("Crest icon test"), WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap();
+        assert_eq!(window_icon(window.0 as isize), png(generic), "none of its own yet");
+        unsafe { SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(own.0 as isize))) };
+        assert_eq!(window_icon(window.0 as isize), png(own));
+        unsafe { DestroyWindow(window) }.unwrap();
+    }
+
+    #[test]
+    fn a_windows_icon_shows_at_once_and_is_asked_for_again() {
+        // What a window offers as it opens may be its class's: its app sets its own a moment later.
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(first_icon(true, || some("window"), || unreachable!()), (some("window"), true));
+        assert_eq!(first_icon(true, || None, || (some("generic"), false)), (some("generic"), true));
+        // An exe with an icon never asks a window, and only a kept icon is drawn again.
+        assert_eq!(first_icon(false, || unreachable!(), || (some("exe"), false)), (some("exe"), false));
+        assert_eq!(first_icon(false, || unreachable!(), || (some("exe"), true)), (some("exe"), true));
+    }
+
+    #[test]
+    fn a_groups_icon_comes_from_the_window_it_has_now() {
+        let win = |id| Win { id, title: String::new(), minimized: false, flashing: false };
+        let group = |ids: &[isize]| Group {
+            key: "tool".into(),
+            name: String::new(),
+            pins: vec![],
+            windows: ids.iter().map(|&id| win(id)).collect(),
+            spawnable: false,
+            pinnable: false,
+            exe: String::new(),
+            icon: String::new(),
+            app_id: None,
+        };
+        let list = |ids: &[isize]| Last { list: WindowList { groups: vec![group(ids)], active: None }, ghosts: HashMap::from([(9, 2)]), ..Last::default() };
+        // A splash screen (1), then the window that took its place (2), then the ghost (9) that stands in while it hangs.
+        assert_eq!([&[1][..], &[2, 3], &[9]].map(|ids| first_window(&list(ids), "tool")), [Some(1), Some(2), Some(2)]);
+        assert_eq!(first_window(&list(&[1]), "other"), None);
     }
 
     #[test]

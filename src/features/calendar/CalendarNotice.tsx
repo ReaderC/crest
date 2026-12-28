@@ -13,7 +13,7 @@ export function calendarNotice(e: CalendarEvent, max: number) {
   const link = meetingLink(e);
   return noticeCard(
     {
-      key: `calendar:${e.id}`,
+      key: `calendar:${e.id}:${e.start}`,
       icon: <CalendarBlank size={16} weight="fill" />,
       hue: "red",
       title: e.title || t("(Ohne Titel)"),
@@ -23,11 +23,11 @@ export function calendarNotice(e: CalendarEvent, max: number) {
       actions: (
         <>
           {link && (
-            <NoticeButton label={t("Beitreten")} onClick={() => joinMeeting(e.id, link)}>
+            <NoticeButton label={t("Beitreten")} onClick={() => joinMeeting(e.id, link, e.start)}>
               <VideoCamera size={12} weight="fill" />
             </NoticeButton>
           )}
-          <NoticeButton label={t("Ausblenden")} onClick={() => dismissCalendarNotice(e.id)}>
+          <NoticeButton label={t("Ausblenden")} onClick={() => dismissCalendarNotice(e.id, e.start)}>
             <X size={12} weight="bold" />
           </NoticeButton>
         </>

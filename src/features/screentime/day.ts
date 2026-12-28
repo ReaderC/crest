@@ -56,11 +56,11 @@ export function eventSpans<T extends { start: number; end: number; allDay: boole
 
 /** The timed events touching the window with their calendar's colour (as the next event's dot), never their titles. */
 export function dayEvents(
-  data: { events: { start: number; end: number; allDay: boolean; calendar: string }[]; calendars: { id: string; color: string }[] } | null,
+  data: { events: { start: number; end: number; allDay: boolean; calendar: string; color?: string }[]; calendars: { id: string; color: string }[] } | null,
   from: number,
   to: number,
 ): { start: number; end: number; color: string }[] {
-  return eventSpans(data?.events ?? [], from, to).map((e) => ({ start: e.start, end: e.end, color: data?.calendars.find((c) => c.id === e.calendar)?.color || "var(--color-link)" }));
+  return eventSpans(data?.events ?? [], from, to).map((e) => ({ start: e.start, end: e.end, color: e.color || data?.calendars.find((c) => c.id === e.calendar)?.color || "var(--color-link)" }));
 }
 
 /**

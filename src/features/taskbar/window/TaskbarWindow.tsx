@@ -7,7 +7,7 @@ import { springs } from "../../../design/motion";
 import { t } from "../../../i18n";
 import { partInfo } from "../../../notch/row/partInfo";
 import type { PartId } from "../../../notch/row/parts";
-import { isNative } from "../../../platform/native";
+import { isNative, settingsWindow } from "../../../platform/native";
 import { BarRest } from "./BarRest";
 import { postFiles } from "../../../platform/drop";
 import { launcher, openCloudflareDashboard, openStripeDashboard, systemControls, taskbar } from "../../../platform/services";
@@ -18,11 +18,15 @@ import { AppIcon } from "../../launcher/AppIcon";
 import { useIcons } from "../../launcher/store";
 import { useThemedAccent } from "../../themes/store";
 import { convertMode } from "../../convert/mode";
+import { partPlugins } from "../../notices/pluginParts";
 import { awakeOn } from "../../overview/awake";
 import { awake, startAwake, stopAwake } from "../../overview/store";
+import { toolId } from "../../plugins/model";
+import { plugins } from "../../plugins/store";
 import { stepWallpaper } from "../../wallpapers/store";
 import { stopwatchActions, timerTab } from "../../timer/store";
 import { PREVIEW_CLOSE, PREVIEW_DELAY, bridge, zones as hitZones, type Rect } from "../autoHide";
+import { barFeed } from "../barStores";
 import { COMPACT_PAD, DRAG_REST, buttonBoxes, shiftMenu, WHEEL_STEP, appState, barArrow, barButtons, buttonAt, buttonIcon, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
 import { barGap, cornerButtons, groupBoxes, hitBoxes, itemGap, labelRise, tilePlaces, type Box } from "../look";
 import { barMargin, slideBy, toEdge } from "../position";
@@ -32,13 +36,13 @@ import { closePanel, closesPanel, fileDrag, itemDrag, openPanel, panel, pinDrag,
 import { openRows } from "../quickMemory";
 import { dragThreshold, folderCols, opensInBar, sysPanel } from "../panelModel";
 import { folderKey, normalizeFolders, pinBefore } from "../folderModel";
-import { barShown, barWindows, groupIcons, setTaskbar } from "../store";
+import { barShown, barWindows, customAppIcons, groupIcons, setTaskbar } from "../store";
 import { splitApps } from "../fit";
 import { barStatus } from "../status";
 import { batteryGlyph, netGlyph, soundGlyph } from "../statusModel";
 import { barBadges, barDecor, decorPictures, trayFolded, trayState } from "../tray";
 import { appBadge, badgeShown, buttonDecor, type Progress } from "../decorModel";
-import type { FaceKey } from "../faceKeys";
+import { emptyKey, type FaceKey } from "../faceKeys";
 import { splitTray } from "../trayModel";
 import { hasWidgetMenu, isSys, isTool, isWidget, shownZones, sysOf, sysPrimaryOnly, toolOf, trashable, weatherWanted, widgetPanel, widgetScale, widgetTool } from "../widgets";
 import { toolInfo } from "../toolInfo";
@@ -92,6 +96,8 @@ type OpenMenu = Menu & { anchor: Element | null; x: number; w: number };
 type Card = { key: string; x: number; w: number; by: "hover" | "click" };
 /** The menu a right click opens on an app's button or cell: a folder's own, with Shift its window's or its group's (shiftMenu), else the app's. */
 const menuKind = (b: BarButton, shift: boolean) => (shift || b.folder ? shiftMenu(b) : "app");
+/** Whether an event is beside the buttons, on the bar or in the gap under it: not in a menu, a preview or the panel, or a list opened from it. */
+const beside = (e: { target: EventTarget }) => !(e.target as Element).closest("button, [role=menu], [role=dialog], [data-tray-panel], [data-notch-menu]");
 
 /*
  *   ╭──────────────────────────────────────────────────────────────╮
@@ -239,7 +245,12 @@ export function TaskbarWindow() {
   const perWindow = combine === "always" ? buttons : windowButtons(buttons);
   const icons = useIcons(buttons.flatMap((b) => (b.folder ? b.folder.apps.flatMap((a) => launchId(a) ?? []) : (launchId(b) ?? []))));
   const ownIcons = groupIcons.use();
-  const iconOf = (b: BarButton) => buttonIcon(b, icons, ownIcons);
+  const customIcons = customAppIcons.use();
+  const iconOf = (b: BarButton) => buttonIcon(b, icons, ownIcons, customIcons);
+  // PinDrop looks up dragged apps and folder minis by pin id, so overlay any custom icons on top of Start icons.
+  const dragIcons = Object.keys(customIcons).length
+    ? { ...icons, ...Object.fromEntries((pinned ?? []).flatMap((f) => { const c = customIcons[f.id.toLowerCase()]; return c ? [[f.id, c]] : []; })) }
+    : icons;
   const size = fitIcon(height, iconSize);
   // The mark sits in the middle of the room under the icon, on whole pixels.
   const markAt = Math.round(((height - size) / 2 - markThick(marks)) / 2);
@@ -565,6 +576,12 @@ export function TaskbarWindow() {
     setError(null);
     setMenu(null);
     if (id === "unread") return openUnread(slot);
+    if (id === "plugin") {
+      // The plugin whose text is under the pointer, by keyboard the first. With no text the first that may show one, as opening it brings new ones.
+      const resting = partPlugins(plugins.get(), settings.get().tools)[0];
+      const tool = barFeed.get().plugin[slot ?? 0]?.open ?? (resting && toolId(resting.id));
+      return tool ? openTool(tool, button) : void settingsWindow.open("plugins").catch(() => {});
+    }
     if (key === "wallPrevious" || key === "wallNext") return void stepWallpaper(key === "wallNext" ? 1 : -1).catch(() => openTool("wallpapers", button));
     if (key === "weather") {
       if (primary) return openTool("weather", button);
@@ -727,7 +744,7 @@ export function TaskbarWindow() {
               onContextMenu={(e) => toggle({ kind: "folder", b }, e.currentTarget)}
             >
               <span className="relative flex">
-                <FolderIcon icons={inside.map((a) => icons[a.key])} size={appIcon} />
+                <FolderIcon icons={inside.map((a) => iconOf(a))} size={appIcon} />
                 <span id={`decor-${i}`} className="sr-only">
                   {inside.length === 1 ? t("Ordner, 1 App") : t("Ordner, {n} Apps", { n: inside.length })}
                 </span>
@@ -1009,7 +1026,7 @@ export function TaskbarWindow() {
   );
 
   /** A cell in the panel: an app's icon and mark, a folder's first four apps. */
-  const cellOf = (b: BarButton) => ({ b, icon: iconOf(b), mark: indicator(b, active, flashing), ...(b.folder && { minis: b.folder.apps.map((a) => icons[a.key]) }) });
+  const cellOf = (b: BarButton) => ({ b, icon: iconOf(b), mark: indicator(b, active, flashing), ...(b.folder && { minis: b.folder.apps.map((a) => iconOf(a)) }) });
   // In the middle of the 8 px under the cell's icon, as markAt is under the bar's.
   const cellMark = Math.round((8 - markThick(marks)) / 2);
 
@@ -1035,9 +1052,17 @@ export function TaskbarWindow() {
       // A double click there, as Windows' taskbar takes one: Show desktop or Task Manager when the setting says so. Not in the panel.
       onDoubleClick={(e) => {
         const act = s.taskbar.emptyDouble;
-        if (act === "none" || (e.target as Element).closest("button, [role=menu], [role=dialog], [data-tray-panel]")) return;
+        if (act === "none" || !beside(e)) return;
         holdBriefly();
         void taskbar.shell(act).catch(() => {});
+      }}
+      // The middle button and a mouse's side ones there, once the setting gives them the music. The press is taken away from WebView2,
+      // for which the middle one starts the autoscroll circle and the side ones are the browser's back and forward.
+      onPointerDown={(e) => {
+        const key = s.taskbar.emptyMedia && beside(e) ? emptyKey(e.button) : null;
+        if (!key) return;
+        e.preventDefault();
+        runFaceKey(key, () => {});
       }}
     >
       {/* On the closed notch's black, and always under Liquid Glass +, the bar and its menus keep the closed notch's ink whatever the theme (useBarSurface), and its zones keep their sides in any language. */}
@@ -1113,7 +1138,7 @@ export function TaskbarWindow() {
         </div>
         {/* In the bar's ink, so the ghost has the bar's colours, and so has the trash, over the bare desktop like the menus. */}
         <ItemDrop bar={bar} size={trayIcon(size)} gap={between} off={gap + height + MENU_GAP} />
-        <PinDrop bar={bar} size={appIcon} gap={between} icons={icons} />
+        <PinDrop bar={bar} size={appIcon} gap={between} icons={dragIcons} />
         <AnimatePresence>
           {/* Gone in the very commit the panel opens in, so its zone is cleared before the panel's box goes in, never after. */}
           {menu && !open && (

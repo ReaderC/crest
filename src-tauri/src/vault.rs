@@ -19,7 +19,9 @@
 //!   secrets without that confirmation. Names and usernames stay readable for the list.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::thread;
@@ -30,7 +32,10 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+
+use crate::picker::{self, Pick};
+use crate::vault_port::{self, ParseOutcome, MAX_IMPORT_BYTES};
 use windows::core::w;
 use windows::Win32::Foundation::{GlobalFree, LocalFree, HANDLE, HLOCAL};
 use windows::Win32::Security::Cryptography::{
@@ -54,32 +59,32 @@ const FREE_ATTEMPTS: u32 = 5;
 const FIRST_LOCK_SECS: u64 = 30;
 const MAX_LOCK_SECS: u64 = 15 * 60;
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
-enum Kind {
+pub(crate) enum Kind {
     Password,
     Totp,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
-struct Item {
-    id: String,
-    kind: Kind,
-    name: String,
+pub(crate) struct Item {
+    pub(crate) id: String,
+    pub(crate) kind: Kind,
+    pub(crate) name: String,
     /// Username/e-mail (passwords) or account label (2FA).
-    username: String,
+    pub(crate) username: String,
     /// Password, or the base32 seed for 2FA.
-    secret: String,
+    pub(crate) secret: String,
     #[serde(default)]
-    otp: Otp,
-    created: u64,
+    pub(crate) otp: Otp,
+    pub(crate) created: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-struct Otp {
-    algorithm: String,
-    digits: u32,
-    period: u64,
+pub(crate) struct Otp {
+    pub(crate) algorithm: String,
+    pub(crate) digits: u32,
+    pub(crate) period: u64,
 }
 
 impl Default for Otp {
@@ -129,7 +134,10 @@ pub struct VaultState {
     /// Serializes every read-modify-write of the file.
     lock: Mutex<()>,
     unlocked_until: Mutex<Option<Instant>>,
+    /// A scanned QR code waits here until the user has typed a name.
     pending: Mutex<Option<Pending>>,
+    /// Raw encrypted backup waiting for its passphrase during import (never sent to the WebView).
+    pending_import: Mutex<Option<String>>,
     /// Windows Hello key, only while unlocked.
     hello_key: Mutex<Option<[u8; 32]>>,
     /// A Hello setup is waiting for its prompt. A second one would replace the TPM key the first sealed with.
@@ -387,6 +395,12 @@ pub fn vault_unlock(pin: String, app: AppHandle, state: State<'_, VaultState>) -
 pub fn vault_lock(state: State<'_, VaultState>) {
     // Behind a save or unlock still under way, as on the main thread before, so a lock right after an unlock is not undone by it.
     let _guard = state.lock.lock().unwrap();
+    lock(&state);
+}
+
+/// Leaves the backup that waits for its passphrase, which is still encrypted: the notch locks as its Vault closes, while the
+/// settings page goes on with the import after the PIN. The page drops it when it is left.
+fn lock(state: &VaultState) {
     *state.unlocked_until.lock().unwrap() = None;
     *state.pending.lock().unwrap() = None;
     *state.hello_key.lock().unwrap() = None;
@@ -576,6 +590,7 @@ pub fn vault_reset(app: AppHandle, state: State<'_, VaultState>) -> Result<(), S
     let _guard = state.lock.lock().unwrap();
     *state.unlocked_until.lock().unwrap() = None;
     *state.pending.lock().unwrap() = None;
+    *state.pending_import.lock().unwrap() = None;
     *state.hello_key.lock().unwrap() = None;
     thread::spawn(hello::delete);
     let path = path(&app)?;
@@ -601,6 +616,204 @@ pub async fn vault_scan(state: State<'_, VaultState>) -> Result<Scan, String> {
     thread::spawn(move || clear_if_unchanged(seq));
     *state.pending.lock().unwrap() = Some(Pending { secret, otp });
     Ok(Scan { issuer, account })
+}
+
+// ---------- Import & Export ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    path: String,
+    passwords: usize,
+    totp: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportResult {
+    needs_passphrase: bool,
+    added_passwords: usize,
+    added_totp: usize,
+    skipped: usize,
+    not_imported: usize,
+    plaintext: bool,
+}
+
+fn export_dir(app: &AppHandle) -> Option<PathBuf> {
+    let docs = app.path().document_dir().ok()?;
+    let backups = docs.join("Crest").join("Backups");
+    if backups.is_dir() { Some(backups) } else { Some(docs) }
+}
+
+/// Exports vault entries as an encrypted `.crestvault` backup (PBKDF2-HMAC-SHA256 + AES-256-GCM) via the native Save dialog.
+/// Reads secrets only after the Save dialog closes, with a fresh lock check on both sides so nothing is read early.
+#[tauri::command]
+pub async fn vault_export(
+    passphrase: String,
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, VaultState>,
+) -> Result<Option<ExportResult>, String> {
+    if passphrase.chars().count() < vault_port::MIN_PASSPHRASE_LEN {
+        return Err("passphrase-short".into());
+    }
+    {
+        let _guard = state.lock.lock().unwrap();
+        require(&state, true)?;
+        let data = load(&app)?;
+        if data.pin.is_none() {
+            return Err("no-pin".into());
+        }
+        if data.items.is_empty() {
+            return Err("nothing-to-export".into());
+        }
+    }
+
+    let date = jiff::Zoned::now().strftime("%Y-%m-%d").to_string();
+    let Some(chosen) = picker::save_file("Crest Vault", "crestvault", format!("Crest vault {date}.crestvault"), export_dir(&app), &window).await else {
+        return Ok(None);
+    };
+
+    // Re-check the lock and read full secrets only after the user picked the destination.
+    let items = {
+        let _guard = state.lock.lock().unwrap();
+        require(&state, true)?;
+        let data = load_full(&app, &state)?;
+        if data.pin.is_none() {
+            return Err("no-pin".into());
+        }
+        if data.items.is_empty() {
+            return Err("nothing-to-export".into());
+        }
+        data.items
+    };
+
+    let pw_count = items.iter().filter(|i| i.kind == Kind::Password).count();
+    let totp_count = items.iter().filter(|i| i.kind == Kind::Totp).count();
+    let content = tauri::async_runtime::spawn_blocking(move || vault_port::encrypt_backup(&items, &passphrase))
+        .await
+        .map_err(|_| "write".to_string())??;
+
+    let path_for_write = chosen.clone();
+    tauri::async_runtime::spawn_blocking(move || write_backup(Path::new(&path_for_write), content.as_bytes()))
+        .await
+        .map_err(|_| "write".to_string())?
+        .map_err(|_| "write".to_string())?;
+    Ok(Some(ExportResult { path: chosen, passwords: pw_count, totp: totp_count }))
+}
+
+/// The temp file takes the whole name plus ".tmp": the "name.tmp" of `write_atomic` could be a file of the person's.
+fn write_backup(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    crate::write_through(Path::new(&tmp), path, bytes)
+}
+
+fn read_import_file(path: &Path) -> Result<String, String> {
+    let mut text = String::new();
+    File::open(path)
+        .and_then(|f| f.take(MAX_IMPORT_BYTES + 1).read_to_string(&mut text))
+        .map_err(|_| "import-unreadable".to_string())?;
+    if text.len() as u64 > MAX_IMPORT_BYTES {
+        return Err("import-too-big".into());
+    }
+    Ok(text)
+}
+
+fn now_nanos() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+}
+
+/// Picks a backup/export file (encrypted .crestvault, Bitwarden/Aegis JSON, password CSV, or otpauth:// .txt)
+/// and merges entries into the unlocked vault. For encrypted backups, caches the raw text in Rust and asks for the passphrase.
+#[tauri::command]
+pub async fn vault_import_pick(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, VaultState>,
+) -> Result<Option<ImportResult>, String> {
+    {
+        let _guard = state.lock.lock().unwrap();
+        require(&state, true)?;
+        let data = load(&app)?;
+        if data.pin.is_none() {
+            return Err("no-pin".into());
+        }
+    }
+
+    let Some(chosen) = picker::pick(
+        Pick::File { name: "Vault import", exts: &["crestvault", "json", "csv", "txt"], dir: export_dir(&app) },
+        &window,
+    )
+    .await
+    else {
+        return Ok(None);
+    };
+
+    let text = tauri::async_runtime::spawn_blocking(move || read_import_file(Path::new(&chosen)))
+        .await
+        .map_err(|_| "import-unreadable".to_string())??;
+
+    let outcome = vault_port::parse_import(&text, None)?;
+    match outcome {
+        ParseOutcome::NeedsPassphrase => {
+            *state.pending_import.lock().unwrap() = Some(text);
+            Ok(Some(ImportResult { needs_passphrase: true, added_passwords: 0, added_totp: 0, skipped: 0, not_imported: 0, plaintext: false }))
+        }
+        ParseOutcome::Parsed(parsed) => {
+            let _guard = state.lock.lock().unwrap();
+            require(&state, true)?;
+            let mut data = load_full(&app, &state)?;
+            let summary = vault_port::merge_items(&mut data.items, parsed.entries, now_nanos(), now_secs());
+            if summary.added_passwords > 0 || summary.added_totp > 0 {
+                save(&app, &data)?;
+            }
+            Ok(Some(ImportResult {
+                needs_passphrase: false,
+                added_passwords: summary.added_passwords,
+                added_totp: summary.added_totp,
+                skipped: summary.skipped,
+                not_imported: parsed.not_imported,
+                plaintext: parsed.plaintext,
+            }))
+        }
+    }
+}
+
+/// Decrypts the pending encrypted backup with `passphrase` and merges its entries into the vault.
+#[tauri::command]
+pub async fn vault_import_decrypt(
+    passphrase: String,
+    app: AppHandle,
+    state: State<'_, VaultState>,
+) -> Result<ImportResult, String> {
+    let raw = state.pending_import.lock().unwrap().clone().ok_or("no-import")?;
+    let parsed = tauri::async_runtime::spawn_blocking(move || vault_port::decrypt_backup(&raw, &passphrase))
+        .await
+        .map_err(|_| "import-unreadable".to_string())??;
+
+    let _guard = state.lock.lock().unwrap();
+    require(&state, true)?;
+    let mut data = load_full(&app, &state)?;
+    let summary = vault_port::merge_items(&mut data.items, parsed.entries, now_nanos(), now_secs());
+    if summary.added_passwords > 0 || summary.added_totp > 0 {
+        save(&app, &data)?;
+    }
+    *state.pending_import.lock().unwrap() = None;
+    Ok(ImportResult {
+        needs_passphrase: false,
+        added_passwords: summary.added_passwords,
+        added_totp: summary.added_totp,
+        skipped: summary.skipped,
+        not_imported: parsed.not_imported,
+        plaintext: parsed.plaintext,
+    })
+}
+
+/// Discards any pending encrypted import when the user cancels the passphrase prompt.
+#[tauri::command(async)]
+pub fn vault_import_cancel(state: State<'_, VaultState>) {
+    *state.pending_import.lock().unwrap() = None;
 }
 
 // ---------- Windows Hello ----------
@@ -821,13 +1034,13 @@ fn base32(input: &str) -> Option<Vec<u8>> {
 
 /// Normalized base32 seed: uppercase without spaces. At least 80 bits (RFC 4226 minimum is 128,
 /// but some services use 80).
-fn normalize_secret(raw: &str) -> Option<String> {
+pub(crate) fn normalize_secret(raw: &str) -> Option<String> {
     let secret: String = raw.chars().filter(|c| !matches!(c, ' ' | '-' | '=')).map(|c| c.to_ascii_uppercase()).collect();
     (base32(&secret)?.len() >= 10).then_some(secret)
 }
 
 /// Typed input: a base32 key or a full otpauth:// link.
-fn parse_input(text: &str) -> Result<(String, Otp, String), String> {
+pub(crate) fn parse_input(text: &str) -> Result<(String, Otp, String), String> {
     let text = text.trim();
     if text.starts_with("otpauth://") {
         let (secret, otp, _, account) = parse_otpauth(text).ok_or("not-otp")?;
@@ -837,7 +1050,7 @@ fn parse_input(text: &str) -> Result<(String, Otp, String), String> {
 }
 
 /// otpauth://totp/Issuer:account?secret=â€¦&issuer=â€¦&algorithm=SHA1&digits=6&period=30
-fn parse_otpauth(url: &str) -> Option<(String, Otp, String, String)> {
+pub(crate) fn parse_otpauth(url: &str) -> Option<(String, Otp, String, String)> {
     let rest = url.trim().strip_prefix("otpauth://")?;
     let (kind, rest) = rest.split_once('/')?;
     if !kind.eq_ignore_ascii_case("totp") {
@@ -1035,6 +1248,33 @@ mod tests {
         assert_eq!(open_sealed(&key, &sealed).unwrap()["a"], "secret");
         assert!(open_sealed(&[8u8; 32], &sealed).is_err());
         assert!(open_sealed(&key, "").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_lock_keeps_the_backup_that_waits_for_its_passphrase() {
+        let state = VaultState::default();
+        *state.unlocked_until.lock().unwrap() = Some(Instant::now() + UNLOCK_IDLE);
+        *state.hello_key.lock().unwrap() = Some([7; 32]);
+        *state.pending_import.lock().unwrap() = Some("backup".into());
+        lock(&state);
+        assert!(state.unlocked_until.lock().unwrap().is_none() && state.hello_key.lock().unwrap().is_none());
+        assert_eq!(state.pending_import.lock().unwrap().as_deref(), Some("backup"));
+    }
+
+    #[test]
+    fn a_saved_backup_leaves_the_other_files_of_its_folder_alone() {
+        let dir = std::env::temp_dir().join(format!("crest-vault-backup-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("taken.crestvault").join("full")).unwrap();
+        std::fs::write(dir.join("name.tmp"), "mine").unwrap();
+        write_backup(&dir.join("name.crestvault"), b"backup").unwrap();
+        // A folder has that name: the save fails and its temp file goes.
+        assert!(write_backup(&dir.join("taken.crestvault"), b"backup").is_err());
+        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        let kept = std::fs::read_to_string(dir.join("name.tmp"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names, ["name.crestvault", "name.tmp", "taken.crestvault"]);
+        assert_eq!(kept.unwrap(), "mine");
     }
 
     #[test]

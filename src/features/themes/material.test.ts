@@ -88,6 +88,28 @@ test("Material gives the scheme's tertiary role to drawing outside CSS and to --
   }
 });
 
+test("Material gives plugin pages the scheme's other roles, each ink readable on its container", () => {
+  // [variable, Dark's seed, Light's seed] at contrast 0.
+  const table: [string, string, string][] = [
+    ["--color-primary-container", "#274777", "#d7e3ff"],
+    ["--color-on-primary-container", "#d6e3ff", "#284777"],
+    ["--color-secondary", "#bec7dc", "#565e71"],
+    ["--color-tertiary-container", "#563e5c", "#fad8fd"],
+    ["--color-on-tertiary-container", "#f9d8fd", "#573e5c"],
+    ["--color-surface-container", "#1d2024", "#ededf4"],
+    ["--color-outline", "#8e9099", "#74777f"],
+  ];
+  for (const [i, t] of [dark, light].entries()) {
+    assert.deepEqual(resolveMaterial(t).roles, Object.fromEntries(table.map(([name, ...seeds]) => [name, seeds[i]])), t.id);
+  }
+  for (const { t, level, name } of CASES) {
+    const { vars, roles } = resolveMaterial(t, { contrast: level });
+    const c = (n: string) => parseColor(roles[n] ?? vars[n])!;
+    for (const role of ["primary", "tertiary"]) assert.ok(contrast(c(`--color-on-${role}-container`), c(`--color-${role}-container`)) >= TEXT, `${name} ${role}`);
+    assert.ok(contrast(c("--color-label"), c("--color-surface-container")) >= TEXT, `${name} label on surface-container`);
+  }
+});
+
 test("the primary and the tertiary read at 3:1 on a tile over the surface, for the weather's big temperature and the hardware's rings", () => {
   for (const { t, level, name } of CASES) {
     const c = (n: string) => parseColor(resolveMaterial(t, { contrast: level }).vars[n])!;

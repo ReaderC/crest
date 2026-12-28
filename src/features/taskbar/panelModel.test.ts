@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BAR_TOOLS, PANEL_TOOLS, PASSWORD_ROW, QUICK_PAGE_SIZE, QUICK_SIZE, quickChips, TRASH_ARM_MS, TRAY_SIZE, FOLDER_SIZE, folderCols, WIDGETS_SIZE, dragThreshold, dropSlot, fitPanel, gridSlot, opensInBar, pageAfter, panelKey, sameAnchor, sameContent, toolPanelSize, trashArmed, trashRest, withPanel, type PanelContent, CRYPTO_SIZE, DISKS_SIZE, CLOCK_CALENDAR, SEARCH_SIZE, fitClock, reportedTool, RECYCLE_SIZE, sysPanel, closes } from "./panelModel.ts";
+import { BAR_TOOLS, PANEL_TOOLS, PASSWORD_ROW, QUICK_PAGE_SIZE, QUICK_SIZE, quickChips, TRASH_ARM_MS, TRAY_SIZE, FOLDER_SIZE, folderCols, scrollFade, WIDGETS_SIZE, dragThreshold, dropSlot, fitPanel, gridSlot, opensInBar, pageAfter, panelKey, sameAnchor, sameContent, toolPanelSize, trashArmed, trashRest, withPanel, type PanelContent, CRYPTO_SIZE, DISKS_SIZE, CLOCK_CALENDAR, SEARCH_SIZE, fitClock, reportedTool, RECYCLE_SIZE, sysPanel, closes } from "./panelModel.ts";
 
 const tool = (id: string): PanelContent => ({ kind: "tool", tool: id });
 
@@ -33,13 +33,15 @@ test("the apps behind … open in the bar's panel, apart from the tray and any t
   assert.equal(sameContent({ kind: "apps" }, { kind: "tool", tool: "apps" }), false);
 });
 
-test("the tray panel grows a row for every five icons, up to four rows, then scrolls", () => {
+test("the tray panel grows a row for every five icons, up to four rows, then scrolls with half the next row in sight", () => {
   // Five buttons as wide as the bar's (icon + 16) and 12 px round them; one row for the line it shows without icons.
   assert.deepEqual(TRAY_SIZE(24, 0), { w: 224, h: 64 });
   assert.deepEqual(TRAY_SIZE(24, 5), { w: 224, h: 64 });
   assert.deepEqual(TRAY_SIZE(24, 6), { w: 224, h: 104 });
-  assert.deepEqual(TRAY_SIZE(24, 40), { w: 224, h: 184 });
-  assert.deepEqual(TRAY_SIZE(16, 40), { w: 184, h: 152 });
+  assert.deepEqual(TRAY_SIZE(24, 20), { w: 224, h: 184 });
+  assert.deepEqual(TRAY_SIZE(24, 21), { w: 224, h: 204 });
+  assert.deepEqual(TRAY_SIZE(24, 40), { w: 224, h: 204 });
+  assert.deepEqual(TRAY_SIZE(16, 40), { w: 184, h: 168 });
 });
 
 test("the hidden items' panel puts them in rows as wide as fit, as wide as its widest row, up to four rows, then scrolls", () => {
@@ -255,14 +257,20 @@ test("the trash arms once the pointer has rested on it 300 ms, and leaving it st
   assert.equal(trashArmed(since, 2300), true);
 });
 
-test("a folder's panel is three to five apps wide and 200 px at least, its name over up to four rows, past which it scrolls", () => {
+test("a folder's panel is three to five apps wide and 200 px at least, its name over up to four rows, past which it scrolls with half the next one in sight", () => {
   // A cell is the icon and 16 px: 40 at 24.
   assert.deepEqual(FOLDER_SIZE(24, 1), { w: 200, h: 36 + 40 + 24 });
   assert.deepEqual(FOLDER_SIZE(24, 3), { w: 200, h: 100 });
   assert.deepEqual(FOLDER_SIZE(24, 5), { w: 224, h: 100 });
   assert.deepEqual(FOLDER_SIZE(24, 12), { w: 224, h: 36 + 3 * 40 + 24 });
-  assert.deepEqual(FOLDER_SIZE(24, 30), { w: 224, h: 36 + 4 * 40 + 24 });
+  assert.deepEqual(FOLDER_SIZE(24, 20), { w: 224, h: 36 + 4 * 40 + 24 });
+  assert.deepEqual(FOLDER_SIZE(24, 30), { w: 224, h: 36 + 4.5 * 40 + 24 });
   assert.deepEqual([1, 3, 4, 5, 30].map(folderCols), [3, 3, 4, 5, 5]);
+});
+
+test("only a grid that scrolls fades into its lower edge", () => {
+  assert.equal(scrollFade(20), "");
+  assert.match(scrollFade(21), /mask-image/);
 });
 
 test("each folder is a content of its own, which the notch never hears of", () => {

@@ -1,5 +1,38 @@
 [
   {
+    "version": "1.5.1",
+    "date": "2026-12-28",
+    "items": [
+      {
+        "en": "Faster: the notch and the taskbar start with almost a third less code, and settings, panels and the Wi-Fi page fill at once"
+      },
+      {
+        "en": "Notes holds several notes, the Calendar takes events of your own, songs take your own lyrics, Weather other cities, and Translate knows Persian"
+      },
+      {
+        "en": "The Vault exports an encrypted backup and imports from Bitwarden, Aegis and CSV files"
+      },
+      {
+        "en": "The closed notch shows who is speaking on Discord and the battery's time left, and the eyes can follow the cover or stay white"
+      },
+      {
+        "en": "In Overview, sleep, restart or shut down after a delay or at a time"
+      },
+      {
+        "en": "On the taskbar, an icon of your own for any app, the music on the mouse's buttons, and minimized windows in the previews"
+      },
+      {
+        "en": "A sound for breaks, for water and for each app's notices, and room at the screen's edges around maximized windows"
+      },
+      {
+        "en": "Plugins can show a short text in the closed notch and on the taskbar, and follow the theme's colours"
+      },
+      {
+        "en": "Fixes for recordings that froze after a jump, Behind other windows, the keyboard after a paste, Start with Windows, alerts on a side edge and more"
+      }
+    ]
+  },
+  {
     "version": "1.5.0",
     "date": "2026-12-19",
     "items": [

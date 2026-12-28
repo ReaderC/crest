@@ -135,6 +135,7 @@ function Grid({ favorites, status, onAdd }: { favorites: Favorite[]; status: Slo
   // The icon size and the names, from Settings, Tools, Launcher (#87).
   const { iconSize, names } = settings.use().launcher;
   const cell = launcherCell(iconSize, names);
+  const tile = `pressable flex flex-col items-center gap-1 rounded-[12px] px-1 pt-2 hover:bg-fill-2 ${names ? "pb-1.5" : "pb-2"}`;
 
   /** An app already open comes forward; Shift or the middle button starts a new copy, as on Windows' taskbar (#64). */
   const start = (f: Favorite, fresh: boolean) => {
@@ -154,7 +155,7 @@ function Grid({ favorites, status, onAdd }: { favorites: Favorite[]; status: Slo
             onMouseDown={(e) => e.button === 1 && e.preventDefault()}
             title={f.name}
             aria-label={names ? undefined : f.name}
-            className="pressable flex flex-col items-center gap-1 rounded-[12px] px-1 pt-2 pb-1.5 hover:bg-fill-2"
+            className={tile}
             style={{ width: cell.width }}
             initial={{ opacity: 0, transform: "translateY(4px)" }}
             animate={{ opacity: 1, transform: "translateY(0px)" }}
@@ -162,14 +163,14 @@ function Grid({ favorites, status, onAdd }: { favorites: Favorite[]; status: Slo
           >
             <AppIcon src={icons[f.id]} size={cell.icon} />
             {names && <span className="w-full truncate text-center text-caption text-label">{f.name}</span>}
-            <ShortcutBadge status={status[i]} />
+            {(names || status[i]?.label) && <ShortcutBadge status={status[i]} />}
           </motion.button>
         ))}
         <button
           onClick={onAdd}
           aria-label={t("Apps hinzufügen")}
           title={t("Apps hinzufügen")}
-          className="pressable flex flex-col items-center gap-1 rounded-[12px] px-1 pt-2 pb-1.5 text-label-3 hover:bg-fill-2 hover:text-label-2"
+          className={`${tile} text-label-3 hover:text-label-2`}
           style={{ width: cell.width }}
         >
           <span className="flex items-center justify-center rounded-[9px] border border-dashed border-current" style={{ width: cell.icon, height: cell.icon }}>
@@ -183,7 +184,7 @@ function Grid({ favorites, status, onAdd }: { favorites: Favorite[]; status: Slo
   );
 }
 
-/** "Alt+1"; red with an explanation when another app holds the key. Keeps its height when there is none. */
+/** "Alt+1"; red with an explanation when another app holds the key. Keeps its height when there is none; without the names the tile leaves it out instead (#150). */
 function ShortcutBadge({ status }: { status: SlotStatus | undefined }) {
   if (!status?.label) return <span className="h-4" />;
   return (

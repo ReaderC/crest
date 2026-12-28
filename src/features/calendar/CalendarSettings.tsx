@@ -56,7 +56,7 @@ export function CalendarSettings() {
       {draft ? (
         <SourceForm draft={draft} onChange={setDraft} onDone={() => setDraft(null)} />
       ) : (
-        <Row icon="add" label={c.sources.length ? "" : t("Noch kein Kalender")} hint={c.sources.length ? undefined : t("Nur lesen: Crest ändert keine Termine")}>
+        <Row icon="add" label={c.sources.length ? "" : t("Noch kein Kalender")} hint={c.sources.length ? undefined : t("Verbundene Kalender liest Crest nur, eigene Termine bleiben in Crest")}>
           <Button icon={Plus} disabled={c.sources.length >= MAX_SOURCES} onClick={() => setDraft({ id: null, kind: "ics", name: "", color: nextColor(c.sources), url: "", user: "", secret: "" })}>
             {t("Kalender hinzufügen")}
           </Button>

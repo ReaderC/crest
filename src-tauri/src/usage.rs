@@ -9,9 +9,9 @@
 //!   on disk so a restart doesn't query right away and never shows an empty error.
 //! - ChatGPT (Codex CLI): live `chatgpt.com/backend-api/wham/usage` with `~/.codex/auth.json`,
 //!   fallback: last `rate_limits` entry in `~/.codex/sessions/**.jsonl`.
-//! - Antigravity (`agy` CLI): asks the CLI itself (`agy -p /usage --output-format json`,
-//!   tested with agy 1.3.3), so its login is never read here. Starting the CLI takes a
-//!   few seconds → 5 min cache.
+//! - Antigravity (`agy` CLI): asks the running Antigravity app first, or the installed `agy`
+//!   CLI (`agy -p /usage --output-format json`, tested with agy 1.3.3), so its login is never
+//!   read here. Starting the CLI takes a few seconds → 5 min cache.
 //! - Cursor: monthly requests via `cursor.com/api/usage` with the Cursor app's login.
 //! - OpenRouter, DeepSeek, Z.ai: credits, balance and coding-plan limits with an API key the
 //!   user saved in Credential Manager (see secrets.rs).
@@ -23,6 +23,9 @@
 mod backoff;
 #[path = "usage_logs.rs"]
 mod logs;
+#[cfg(windows)]
+#[path = "usage_antigravity.rs"]
+pub mod antigravity;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -620,8 +623,10 @@ fn window_kind(minutes: u64) -> &'static str {
 /// The CLI is the fallback when the app is closed.
 async fn fetch_gemini() -> Result<Provider, Fail> {
     if let Some(app) = tauri::async_runtime::spawn_blocking(antigravity_app).await.ok().flatten() {
-        if let Ok(provider) = fetch_antigravity_app(&app).await {
-            return Ok(provider);
+        match fetch_antigravity_app(&app).await {
+            Ok(provider) => return Ok(provider),
+            Err(e) if e.code == "rate-limited" => return Err(e),
+            Err(_) => {}
         }
     }
     let stdout = tauri::async_runtime::spawn_blocking(run_agy).await.map_err(|_| Fail::new("failed"))??;
@@ -672,8 +677,8 @@ fn logged_http_port(log: &str) -> Option<u16> {
 }
 
 async fn fetch_antigravity_app(app: &AntigravityApp) -> Result<Provider, Fail> {
-    // Local only: no system proxy in between.
-    static LOCAL: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(5)).no_proxy());
+    // Local only: no system proxy and no redirects in between.
+    static LOCAL: Shared = Shared::new(|| reqwest::Client::builder().timeout(Duration::from_secs(5)).no_proxy().redirect(reqwest::redirect::Policy::none()));
     let client = LOCAL.get().map_err(|_| Fail::new("failed"))?;
     let call = |rpc: &str| {
         client
@@ -714,14 +719,13 @@ fn winget_agy(local: &Path) -> Option<PathBuf> {
         .find(|exe| exe.parent().and_then(Path::file_name).is_some_and(|n| n.to_string_lossy().starts_with("Google.AntigravityCLI_")) && exe.is_file())
 }
 
-/// The CLI's `/usage`, console hidden. Its updater stays off (`AGY_CLI_DISABLE_AUTO_UPDATE`, the CLI's own switch): it runs
-/// `agy --version` in a console of its own, which Windows Terminal showed for half a second over the screen; agy started by
-/// hand still updates itself.
+/// Builds an `agy` command with its console hidden and its updater turned off (`AGY_CLI_DISABLE_AUTO_UPDATE`, the
+/// CLI's own switch): the updater runs `agy --version` in a console of its own, which Windows Terminal showed for half
+/// a second over the screen; agy started by hand still updates itself.
 fn agy_command(exe: &Path) -> std::process::Command {
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(["-p", "/usage", "--output-format", "json", "--print-timeout", "30s"])
-        // agy treats the working directory as its workspace; keep it out of ours.
-        .current_dir(std::env::temp_dir())
+    // agy treats the working directory as its workspace; keep it out of ours.
+    cmd.current_dir(std::env::temp_dir())
         // Only "true" counts: with "1" agy still started the updater.
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .stdin(std::process::Stdio::null());
@@ -730,52 +734,103 @@ fn agy_command(exe: &Path) -> std::process::Command {
     cmd
 }
 
-/// Runs the CLI's own `/usage` and returns what it prints. `agy` from PATH, otherwise
-/// from its default install folder.
-fn run_agy() -> Result<String, Fail> {
-    use std::io::Read;
-    use std::process::Stdio;
-
+/// Locations where an installed `agy` CLI can live, in lookup order: PATH, default install folder, winget's package
+/// folder on Windows, and Homebrew / ~/.local/bin on macOS.
+fn agy_candidates() -> Vec<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let installed = local.as_ref().map(|dir| dir.join("agy").join("bin").join("agy.exe"));
     // winget's install adds its folder to PATH, which a Crest started before it does not have yet.
     let winget = local.as_deref().filter(|_| cfg!(windows)).and_then(winget_agy);
     // A Mac app opened from the Finder has no shell PATH: also where Homebrew and installers put the CLI.
     let mac: &[&str] = if cfg!(target_os = "macos") { &["/opt/homebrew/bin/agy", "/usr/local/bin/agy"] } else { &[] };
-    let mut child = [Some(PathBuf::from("agy")), installed, winget]
+    [Some(PathBuf::from("agy")), installed, winget]
         .into_iter()
         .flatten()
         .chain(mac.iter().map(PathBuf::from))
         .chain(cfg!(target_os = "macos").then(|| home().join(".local").join("bin").join("agy")))
-        .find_map(|exe| agy_command(&exe).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok())
-        .ok_or("not-found")?;
+        .collect()
+}
 
-    // Read while waiting, so a full pipe can't block the CLI.
-    let mut pipe = child.stdout.take().ok_or("failed")?;
-    let reader = std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = pipe.read_to_string(&mut text);
-        text
-    });
-    let deadline = Instant::now() + AGY_TIMEOUT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => break,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
-            Ok(None) => {
-                let _ = child.kill();
-                return Err("failed".into());
+/// Spawns the first reachable `agy` executable with `args`, returning the executable path and child handle. `stderr` makes
+/// a new `Stdio` for each try.
+fn spawn_agy(args: &[&str], stderr: fn() -> std::process::Stdio) -> Option<(PathBuf, std::process::Child)> {
+    agy_candidates().into_iter().find_map(|exe| {
+        let child = agy_command(&exe).args(args).stdout(std::process::Stdio::piped()).stderr(stderr()).spawn().ok()?;
+        Some((exe, child))
+    })
+}
+
+/// Runs the CLI's own `/usage` and returns what it prints. Shared lookup with Settings > Connections.
+fn run_agy() -> Result<String, Fail> {
+    #[cfg(windows)]
+    let child = {
+        let (status, _, exe) = antigravity::probe_cli_exe(false);
+        match status {
+            "missing" => return Err(Fail::new("not-found")),
+            "ready" => return Err(Fail::new("not-signed-in")),
+            // Signed in, but the CLI could not check it: `/usage` would open Google's sign-in.
+            "failed" => return Err(Fail::new("failed")),
+            _ => {
+                let exe = exe.ok_or("not-found")?;
+                agy_command(&exe)
+                    .args(["-p", "/usage", "--output-format", "json", "--print-timeout", "30s"])
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .map_err(|_| Fail::new("not-found"))?
             }
-            _ => return Err("failed".into()),
+        }
+    };
+    #[cfg(not(windows))]
+    let (_, child) = spawn_agy(&["-p", "/usage", "--output-format", "json", "--print-timeout", "30s"], std::process::Stdio::null).ok_or("not-found")?;
+    agy_output(child, AGY_TIMEOUT)
+}
+
+/// What a child process prints to stdout, up to 1 MiB, if it ends well within `timeout`.
+fn agy_output(child: std::process::Child, timeout: Duration) -> Result<String, Fail> {
+    match agy_exit(child, timeout) {
+        Some((0, Some(text))) => Ok(text),
+        _ => Err("failed".into()),
+    }
+}
+
+/// A child process's exit code and what it prints to stderr, or to stdout when stderr is not piped (None past 1 MiB).
+/// None past `timeout` or on error, with the child killed and reaped.
+fn agy_exit(mut child: std::process::Child, timeout: Duration) -> Option<(i32, Option<String>)> {
+    use std::io::Read;
+    // Read while waiting, so a full pipe can't block the CLI.
+    let pipe: Box<dyn Read + Send> = match child.stderr.take() {
+        Some(stderr) => Box::new(stderr),
+        None => Box::new(child.stdout.take()?),
+    };
+    // A child process can inherit the pipe and keep it open after agy exits.
+    let (send, recv) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let limit = 1024 * 1024;
+        let read = pipe.take(limit + 1).read_to_string(&mut text);
+        let _ = send.send(read.ok().filter(|&n| n <= limit as usize).map(|_| text));
+    });
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let text = recv.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok().flatten();
+                return Some((status.code()?, text));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(_) => break,
         }
     }
-    reader.join().map_err(|_| Fail::new("failed"))
+    let _ = child.kill();
+    let _ = child.wait();
+    None
 }
 
 /// Output of `agy -p /usage --output-format json` → limit windows.
 fn parse_agy_usage(stdout: &str) -> Result<Vec<Window>, Fail> {
     let body: Value = serde_json::from_str(stdout.trim()).map_err(|_| Fail::new("failed"))?;
-    if body["status"] != "SUCCESS" {
+    if body["status"] != "SUCCESS" || body["command"].get("name").is_some_and(|name| name != "usage") {
         return Err("failed".into());
     }
     quota_windows(&body["command"]["data"]["groups"])
@@ -794,7 +849,10 @@ fn quota_windows(groups: &Value) -> Result<Vec<Window>, Fail> {
         .filter_map(|bucket| {
             let resets_at = field(bucket, "reset_time", "resetTime").as_str().and_then(parse_iso_ms);
             // The app's JSON leaves out a fraction of 0 (an exhausted limit), which still has its reset time.
-            let remaining = field(bucket, "remaining_fraction", "remainingFraction").as_f64().or(resets_at.map(|_| 0.0))?;
+            let remaining = match bucket.get("remaining_fraction").or_else(|| bucket.get("remainingFraction")) {
+                Some(value) if !value.is_null() => value.as_f64()?,
+                _ => resets_at.map(|_| 0.0)?,
+            };
             let (kind, secs) = match bucket["window"].as_str()? {
                 "5h" => ("session", 5 * 3600),
                 "weekly" => ("weekly", 7 * 86_400),
@@ -1323,8 +1381,22 @@ mod tests {
     }
 
     #[test]
+    fn agy_output_obeys_the_deadline_and_exit_status() {
+        use std::process::Stdio;
+        use std::time::Duration;
+        let child = |arg: &str| agy_command(&std::env::current_exe().unwrap())
+            .arg(arg).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        assert!(super::agy_output(child("--list"), Duration::from_secs(10)).is_ok_and(|s| s.contains("agy_usage_errors")));
+        assert!(super::agy_output(child("--invalid-test-argument"), Duration::from_secs(10)).is_err());
+        assert!(super::agy_output(child("--list"), Duration::ZERO).is_err());
+    }
+
+    #[test]
     fn agy_usage_errors() {
         let code = |s: &str| parse_agy_usage(s).map(|w| w.len()).map_err(|e| e.code);
+        assert!(code(&AGY_USAGE.replace("\"usage\",\"data\"", "\"other\",\"data\"")).is_err());
+        assert_eq!(code(&AGY_USAGE.replace("\"name\":\"usage\",", "")), Ok(4));
+        assert_eq!(code(&AGY_USAGE.replace("\"remaining_fraction\":0.5", "\"remaining_fraction\":\"bad\"")), Ok(3));
         assert_eq!(code("not json"), Err("failed".into()));
         assert_eq!(code(r#"{"conversation_id":"","status":"ERROR","response":"not signed in"}"#), Err("failed".into()));
         assert_eq!(code(r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[]}}}"#), Err("failed".into()));

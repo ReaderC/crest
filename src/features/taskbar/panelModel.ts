@@ -91,22 +91,27 @@ export const PANEL_GAP = 8;
 /** The least room between the panel and the window's edges, CSS px, as placeMenu keeps for the menus. */
 export const PANEL_EDGE = 8;
 
+/** How many rows tall a panel's grid is: one at least, four at most, past which it scrolls with half the next row in sight, so it is seen to go on (#252). */
+const gridRows = (rows: number) => (rows > 4 ? 4.5 : Math.max(rows, 1));
+/** What a panel's grid (p-3) wears once it scrolls: it fades into its lower edge, with as much room under its last row, which stays whole. */
+export const scrollFade = (count: number, cols = 5) =>
+  count > 4 * cols ? "scroll-pt-3 scroll-pb-5 pb-5 [mask-image:linear-gradient(180deg,#000_calc(100%-20px),transparent)]" : "";
+
 /**
  * The tray panel's size at 100% for `count` hidden icons of `icon` px: five to a row, each in a button as wide as the bar's (icon + 16)
- * with 12 px round them; one row at least, for the line it shows without icons, and four at most, past which it scrolls.
+ * with 12 px round them; one row at least, for the line it shows without icons (gridRows).
  */
-export const TRAY_SIZE = (icon: number, count: number) => ({ w: 5 * (icon + 16) + 24, h: Math.min(Math.max(Math.ceil(count / 5), 1), 4) * (icon + 16) + 24 });
+export const TRAY_SIZE = (icon: number, count: number) => ({ w: 5 * (icon + 16) + 24, h: gridRows(Math.ceil(count / 5)) * (icon + 16) + 24 });
 
 /** A folder's panel's columns for `count` apps: three to five. */
 export const folderCols = (count: number) => Math.min(5, Math.max(3, count));
 /**
  * A folder's panel at 100 % for `count` apps of `icon` px: its name's row (36), then cells as the tray panel's, folderCols to a row,
- * with 12 px round them, four rows at most, past which they scroll; 200 px wide at least, for the name.
+ * with 12 px round them, as many rows as gridRows gives; 200 px wide at least, for the name.
  */
 export function FOLDER_SIZE(icon: number, count: number): { w: number; h: number } {
   const cols = folderCols(count);
-  const rows = Math.min(4, Math.max(1, Math.ceil(count / cols)));
-  return { w: Math.max(200, cols * (icon + 16) + 24), h: 36 + rows * (icon + 16) + 24 };
+  return { w: Math.max(200, cols * (icon + 16) + 24), h: 36 + gridRows(Math.ceil(count / cols)) * (icon + 16) + 24 };
 }
 
 /**

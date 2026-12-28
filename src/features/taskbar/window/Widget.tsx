@@ -13,7 +13,7 @@ import { LeetcodePart, leetcodeWidth } from "../../../notch/row/parts/LeetcodePa
 import { NextEventPart, nextEventWidth } from "../../../notch/row/parts/NextEventPart";
 import { READING_GAP, ReadingView, readingWidth } from "../../../notch/row/parts/Readings";
 import { RING, RING_GAP, Ring } from "../../../notch/row/parts/Rings";
-import { ScriptParts, scriptPartsWidth } from "../../../notch/row/parts/ScriptPart";
+import { ScriptParts, scriptPartAt, scriptPartsWidth } from "../../../notch/row/parts/ScriptPart";
 import { TimerPart, timerWidth } from "../../../notch/row/parts/TimerPart";
 import { WeatherPart, weatherWidth } from "../../../notch/row/parts/WeatherPart";
 import { settings } from "../../../settings/store";
@@ -185,10 +185,12 @@ function part(id: PartId, ctx: WidgetContext): Body | null {
       const list = barDisks(f.disks, variantOf(variants, "disk"));
       return list.length ? { node: <DiskFace list={list} />, width: disksWidth(list) } : null;
     }
-    case "script": {
-      // No button inside the widget's own: a click anywhere on the widget opens the tool.
-      const parts = f.script.map((p) => ({ ...p, open: null }));
-      return parts.length ? { node: <ScriptParts parts={parts} />, width: scriptPartsWidth(parts) } : null;
+    case "script":
+    case "plugin": {
+      // No button inside the widget's own: a click anywhere on the widget opens the tool, on a plugin's text that plugin (WidgetItem).
+      const parts = f[id].map((p) => ({ ...p, open: null }));
+      // The label above the bar names the plugins, as the text alone could pass for Crest's.
+      return parts.length ? { node: <ScriptParts parts={parts} />, width: scriptPartsWidth(parts), tip: id === "plugin" ? parts.map((p) => p.source).join(", ") : undefined } : null;
     }
     case "processes":
     case "battery":
@@ -263,6 +265,7 @@ const SLICES: Record<PartId, (keyof BarFeed)[]> = {
   github: ["github", "githubOverview"],
   leetcode: ["leetcode"],
   script: ["script"],
+  plugin: ["plugin"],
   disk: ["disks"],
   processes: ["topApps"],
   battery: ["power"],
@@ -307,7 +310,7 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
   id: PartId;
   item: Pick<ItemProps, "name" | "label" | "failed" | "hover" | "hoverLabel" | "size" | "markAt" | "plus" | "tile" | "expanded" | "kind" | "onEnter" | "onLeave">;
   paused: boolean;
-  /** `key`: the key on the face the click landed on (faceKeys.ts widgetKey), null for none; `slot`: the app under the pointer on Unread's version with each app (unread.ts unreadSlot). */
+  /** `key`: the key on the face the click landed on (faceKeys.ts widgetKey), null for none; `slot`: the app under the pointer on Unread's version with each app (unread.ts unreadSlot), or the plugin's part on Plugins. */
   onClick: (e: MouseEvent<HTMLButtonElement>, key: FaceKey | null, slot: number | null) => void;
   onContextMenu: MouseEventHandler<HTMLButtonElement>;
   onPointerDown: ItemProps["onPointerDown"];
@@ -370,7 +373,7 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
         if (e.target instanceof Element && e.target.closest("[data-badge]")) return onClick(e, null, null);
         // The face's own direction, not the page's: the bar's zones are left to right in every language.
         const rtl = !!cell && getComputedStyle(cell).direction === "rtl";
-        const slot = id === "unread" && variantOf(taskbar.variants, "unread") === "each" ? unreadSlot(x, feed.unread?.length ?? 0, rtl) : null;
+        const slot = id === "plugin" ? scriptPartAt(feed.plugin, x, rtl) : id === "unread" && variantOf(taskbar.variants, "unread") === "each" ? unreadSlot(x, feed.unread?.length ?? 0, rtl) : null;
         onClick(e, cell && onWeather(x, weatherFrom, width, rtl) ? "weather" : widgetKey(id, taskbar.variants, x), slot);
       }}
       onContextMenu={onContextMenu}

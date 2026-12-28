@@ -13,7 +13,9 @@ import { convertMoney } from "../../convert/fx";
 import { AppIcon } from "../../launcher/AppIcon";
 import { mergeApps, type LauncherApp } from "../../launcher/apps";
 import { launcherIcons } from "../../launcher/store";
+import { partNames } from "../../notices/pluginParts";
 import { barEngine } from "../../overview/search";
+import { plugins } from "../../plugins/store";
 import { allThemes } from "../../themes/store";
 import { effectiveBase } from "../../trading/base";
 import type { Rates } from "../../trading/portfolio";
@@ -25,6 +27,7 @@ import { askIntent, askReadyNow } from "../search/askIntent";
 import { AI_SETTINGS, aiSetupHit, arrange, keepSelected, settingsSearchHit, understandHit, webOrPathHit, type Hit, type HitIcon, type SearchAction } from "../search/model";
 import { RECENT_KEY, readRecent, remember, type Recent } from "../search/recent";
 import { runAction, type RunOutcome } from "../search/run";
+import { offeredWidgets } from "../widgets";
 import { SearchGlow } from "./SearchGlow";
 import { COLOUR_KEYS, SETTINGS, settingHits } from "../search/settingsTable";
 import { barWindows } from "../store";
@@ -68,6 +71,7 @@ function loadRecent(): Recent[] {
 export function SearchPanel() {
   const s = settings.use();
   const engine = barEngine(s.productivity.search);
+  const hasPlugins = plugins.use(partNames) !== "";
   const [query, setQuery] = useState("");
   const [apps, setApps] = useState<LauncherApp[]>([]);
   const [rates, setRates] = useState<Rates | null>(null);
@@ -153,7 +157,7 @@ export function SearchPanel() {
       const label = toolLabel(x.id, toolInfo);
       return label ? [{ id: x.id, label }] : [];
     });
-    const widgets = PART_IDS.map((id) => ({ id, label: partInfo[id].label }));
+    const widgets = offeredWidgets(s.taskbar.zones, hasPlugins).map((id) => ({ id, label: partInfo[id].label }));
     const themes = allThemes().map((th) => ({ id: th.id, name: th.name }));
     return arrange(
       [
@@ -168,7 +172,7 @@ export function SearchPanel() {
         webOrPathHit(query, t),
       ].filter((h): h is Hit => h !== null),
     );
-  }, [query, apps, rates, s, engine, zones, files, askOn, everyLanguage]);
+  }, [query, apps, rates, s, engine, zones, files, askOn, everyLanguage, hasPlugins]);
 
   // A new list starts on its best row, unless a row was picked with the arrows or the pointer and is still there (files arrive
   // late: Enter must run what was picked). The selected row stays in view.

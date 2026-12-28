@@ -1,20 +1,291 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { content } from "../../design/motion";
+import { content, springs } from "../../design/motion";
 import { locale, t } from "../../i18n";
-import { isMac } from "../../platform/native";
+import { HeaderActions, HeaderButton } from "../../notch/header";
+import { isLinux, isMac, keyboardFocus } from "../../platform/native";
 import { settings } from "../../settings/store";
-import { ListBullets, ListChecks, ListNumbers } from "../../ui/iconset";
+import { ListBullets, ListChecks, ListNumbers, Plus, Trash, X } from "../../ui/iconset";
 import { useToolText } from "../window/panel";
 import { listEdit } from "./list";
 import { lineStart, toHtml, toText, unmarked } from "./listHtml";
-import { note } from "./store";
+import {
+  MAX_NOTES,
+  TITLE_LIMIT,
+  activeNote,
+  isEmptyNote,
+  notePreview,
+  remainingBodyLimit,
+  sortNotes,
+  type NoteItem,
+} from "./model";
+import { noteActions, notes } from "./store";
 
-const LIMIT = 1_000_000;
-
-/** A single note that saves itself, no save button. Ctrl + and Ctrl - change the size of its text. Plain text, or with its lists drawn where Settings → Tools → Note says so. */
+/**
+ * Several notes with titles, saved as you type. Ctrl + and Ctrl - change the size of the text.
+ * Plain text by default, or with lists and checkboxes drawn where Settings -> Tools -> Note says so.
+ */
 export function NotesView() {
-  return settings.use().noteLists === true ? <ListNote /> : <PlainNote />;
+  const state = notes.use();
+  const noteLists = settings.use((s) => s.noteLists === true);
+  const [saved, flash] = useSaved();
+  const [draftId, setDraftId] = useState(() => crypto.randomUUID());
+  const [focusTitleId, setFocusTitleId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLElement | null>(null);
+
+  const ordered = useMemo(() => sortNotes(state.notes), [state.notes]);
+  const current = useMemo(() => activeNote(state), [state]);
+  const editorId = current?.id ?? draftId;
+  const title = current?.title ?? "";
+  const body = current?.body ?? "";
+  const limit = useMemo(() => remainingBodyLimit(state, current?.id ?? null), [state, current?.id]);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [current?.id]);
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const id = window.setTimeout(() => setConfirmDelete(false), 3000);
+    return () => window.clearTimeout(id);
+  }, [confirmDelete]);
+
+  useEffect(() => {
+    if (!focusTitleId || editorId !== focusTitleId) return;
+    titleRef.current?.focus();
+    setFocusTitleId(null);
+  }, [focusTitleId, editorId]);
+
+  const handleCreate = () => {
+    if (isLinux) keyboardFocus(true); // The notch's window takes no keyboard there until it is asked to (Notch.tsx).
+    if (!current) {
+      titleRef.current?.focus();
+      return;
+    }
+    const id = noteActions.create();
+    if (id) setFocusTitleId(id);
+  };
+
+  const handleRemove = (id: string) => {
+    const removingLast = state.notes.length === 1 && state.notes[0].id === id;
+    noteActions.remove(id);
+    // An x pressed by keyboard goes with its row, and the caret goes back to the open note; a click left it where it was.
+    if (id !== current?.id && document.activeElement !== titleRef.current) bodyRef.current?.focus();
+    if (removingLast) {
+      setConfirmDelete(false);
+      setDraftId(crypto.randomUUID());
+    }
+  };
+
+  const handleDeleteCurrent = () => {
+    if (!current) return;
+    if (isEmptyNote(current) || confirmDelete) {
+      setConfirmDelete(false);
+      handleRemove(current.id);
+    } else {
+      setConfirmDelete(true);
+    }
+  };
+
+  const onBodyChange = (next: string) => {
+    noteActions.setBody(editorId, next);
+    flash();
+  };
+
+  const autoFocusBody = focusTitleId !== editorId;
+
+  return (
+    <div className="flex h-full gap-3 px-4 pt-1 pb-1">
+      <HeaderActions>
+        <HeaderButton label={t("Neue Notiz")} onClick={handleCreate} disabled={state.notes.length >= MAX_NOTES}>
+          <Plus size={14} weight="bold" />
+        </HeaderButton>
+      </HeaderActions>
+
+      <NoteSidebar
+        items={ordered}
+        activeId={current?.id ?? null}
+        onSelect={(id) => {
+          if (isLinux) keyboardFocus(true);
+          noteActions.select(id);
+          // Another note's field takes the caret as it mounts; the open one's is already there.
+          bodyRef.current?.focus();
+        }}
+        onCreate={handleCreate}
+        onRemove={handleRemove}
+      />
+
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] bg-fill-1">
+          <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-separator/60 px-3">
+            <input
+              ref={titleRef}
+              value={title}
+              maxLength={TITLE_LIMIT}
+              dir="auto"
+              placeholder={t("Titel")}
+              aria-label={t("Titel")}
+              onChange={(e) => {
+                noteActions.setTitle(editorId, e.target.value);
+                flash();
+              }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  bodyRef.current?.focus();
+                }
+              }}
+              className="min-w-0 flex-1 bg-transparent text-body font-medium text-label outline-none placeholder:font-normal placeholder:text-label-4"
+            />
+            {current && (
+              <button
+                type="button"
+                // Neither Tab from the title nor a click brings the keyboard here: the next space typed would delete the note.
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
+                aria-label={confirmDelete ? t("Löschen?") : t("Notiz löschen")}
+                title={confirmDelete ? t("Löschen?") : t("Notiz löschen")}
+                // The second press of a double-click confirms nothing.
+                onClick={(e) => e.detail < 2 && handleDeleteCurrent()}
+                className={`pressable flex h-6 shrink-0 items-center justify-center rounded-full text-caption transition-colors duration-150 outline-none ${
+                  confirmDelete
+                    ? "border border-red/25 bg-red/15 px-2.5 font-medium text-red hover:bg-red/25 focus-visible:ring-1 focus-visible:ring-red/50"
+                    : "w-6 text-label-4 hover:bg-fill-2 hover:text-label-2 focus-visible:ring-1 focus-visible:ring-label-3/50"
+                }`}
+              >
+                {confirmDelete ? t("Löschen?") : <Trash size={13} weight="bold" />}
+              </button>
+            )}
+          </div>
+          {noteLists ? (
+            <ListNote
+              key={`list-${editorId}`}
+              value={body}
+              limit={limit}
+              autoFocus={autoFocusBody}
+              bodyRef={bodyRef}
+              saved={saved}
+              onChange={onBodyChange}
+            />
+          ) : (
+            <PlainNote
+              key={`plain-${editorId}`}
+              value={body}
+              limit={limit}
+              autoFocus={autoFocusBody}
+              bodyRef={bodyRef}
+              saved={saved}
+              onChange={onBodyChange}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Left column showing all saved notes with title, first-line preview, two-click delete, and "+ New note" footer. */
+function NoteSidebar({
+  items,
+  activeId,
+  onSelect,
+  onCreate,
+  onRemove,
+}: {
+  items: NoteItem[];
+  activeId: string | null;
+  onSelect: (id: string) => void;
+  onCreate: () => void;
+  onRemove: (id: string) => void;
+}) {
+  return (
+    <nav className="-ms-1 flex w-[150px] shrink-0 flex-col">
+      <div className="flex-1 overflow-y-auto [scrollbar-width:none]">
+        {items.length === 0 ? (
+          <p className="px-2 py-1.5 text-caption text-label-4">{t("Keine Notizen")}</p>
+        ) : (
+          items.map((item) => (
+            <NoteRow
+              key={item.id}
+              item={item}
+              active={item.id === activeId}
+              onSelect={() => onSelect(item.id)}
+              onRemove={() => onRemove(item.id)}
+            />
+          ))
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={onCreate}
+        disabled={items.length >= MAX_NOTES}
+        className="pressable flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] px-2 text-footnote text-label-3 outline-none hover:text-label-2 focus-visible:ring-1 focus-visible:ring-label-3/50 disabled:opacity-30"
+      >
+        <Plus size={12} weight="bold" /> {t("Neue Notiz")}
+      </button>
+    </nav>
+  );
+}
+
+function NoteRow({ item, active, onSelect, onRemove }: { item: NoteItem; active: boolean; onSelect: () => void; onRemove: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    if (!confirm) return;
+    const id = window.setTimeout(() => setConfirm(false), 3000);
+    return () => window.clearTimeout(id);
+  }, [confirm]);
+
+  const title = item.title.trim();
+  const preview = notePreview(item);
+  const empty = isEmptyNote(item);
+
+  return (
+    <motion.div layout="position" transition={springs.snappy} className="group relative">
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-current={active ? "true" : undefined}
+        className={`pressable relative flex w-full flex-col rounded-[8px] px-2 py-1.5 text-start outline-none focus-visible:ring-1 focus-visible:ring-label-3/50 ${
+          active ? "text-label" : "text-label-3 hover:text-label-2"
+        }`}
+      >
+        {active && <motion.span layoutId="active-note" className="absolute inset-0 rounded-[8px] bg-fill-2" transition={springs.snappy} />}
+        {/* The room for the x is the row's, not the title's: that reads the other way round when the two languages do. */}
+        <span className="relative w-full pe-5">
+          <span dir="auto" className={`block truncate text-body font-medium ${title ? "" : "text-label-3"}`}>
+            {title || t("Ohne Titel")}
+          </span>
+        </span>
+        {preview && (
+          <span dir="auto" className="relative w-full truncate text-caption text-label-3">
+            {preview}
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
+        // As on the open note's: a click leaves the caret in the note.
+        onMouseDown={(e) => e.preventDefault()}
+        aria-label={confirm ? t("Löschen?") : t("Notiz löschen")}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.detail > 1) return;
+          if (empty || confirm) onRemove();
+          else setConfirm(true);
+        }}
+        className={`pressable absolute top-1.5 end-1 flex h-[18px] items-center justify-center rounded-full text-caption transition-colors duration-150 outline-none ${
+          confirm
+            ? "bg-red px-1.5 font-medium text-black opacity-100 focus-visible:ring-1 focus-visible:ring-label"
+            : "w-[18px] text-label-4 opacity-0 group-hover:opacity-100 hover:bg-fill-2 hover:text-label-2 focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-label-3/50"
+        }`}
+      >
+        {confirm ? t("Löschen?") : <X size={11} weight="bold" />}
+      </button>
+    </motion.div>
+  );
 }
 
 /** "Saved", shown for a moment after each change. */
@@ -37,7 +308,7 @@ function Foot({ text, saved, children }: { text: string; saved: boolean; childre
   // Segmenter, not a split on spaces: Japanese and Chinese have none.
   const words = useMemo(() => [...new Intl.Segmenter(locale(), { granularity: "word" }).segment(text)].filter((s) => s.isWordLike).length, [text]);
   return (
-    <div className="mt-1.5 flex h-4 items-center gap-3 px-1 text-caption text-label-3">
+    <div className="flex h-7 shrink-0 items-center gap-3 border-t border-separator/40 px-3 text-caption text-label-3">
       <span className="tabular">{words} {words === 1 ? t("Wort") : t("Wörter")}</span>
       {children}
       <AnimatePresence>
@@ -57,17 +328,37 @@ function Foot({ text, saved, children }: { text: string; saved: boolean; childre
 }
 
 /** The note as a plain text field. Lines that start with "- " or "1. " continue and indent as lists (list.ts). */
-function PlainNote() {
-  const value = note.use();
+function PlainNote({
+  value,
+  limit,
+  autoFocus,
+  bodyRef,
+  saved,
+  onChange,
+}: {
+  value: string;
+  limit: number;
+  autoFocus: boolean;
+  bodyRef: RefObject<HTMLElement | null>;
+  saved: boolean;
+  onChange: (value: string) => void;
+}) {
   const scale = useToolText("notes");
-  const [saved, flash] = useSaved();
+  const area = useRef<HTMLTextAreaElement>(null);
+
+  useLayoutEffect(() => {
+    if (autoFocus) area.current?.focus();
+  }, []);
 
   return (
-    <div className="flex h-full flex-col px-4 pt-1 pb-1">
+    <>
       <textarea
+        ref={(el) => {
+          area.current = el;
+          bodyRef.current = el;
+        }}
         value={value}
-        maxLength={LIMIT}
-        autoFocus
+        maxLength={limit}
         dir="auto"
         placeholder={t("Schnelle Notiz …")}
         onKeyDown={(e) => {
@@ -77,23 +368,22 @@ function PlainNote() {
           const edit = listEdit(field.value, field.selectionStart, field.selectionEnd, e.key, e.shiftKey);
           if (!edit) return;
           e.preventDefault();
+          // Past the limit the field would cut the end of what goes back in, so the text stays as it is.
+          if (edit.insert && field.value.length - (edit.to - edit.from) + edit.insert.length > limit) return;
           field.setSelectionRange(edit.from, edit.to);
           // Through the field's own editing, which keeps Ctrl+Z and fires onChange. Setting the value would empty the undo history.
           if (!document.execCommand(edit.insert ? "insertText" : "delete", false, edit.insert)) {
             field.setRangeText(edit.insert, edit.from, edit.to);
-            note.set(field.value);
+            onChange(field.value);
           }
           field.setSelectionRange(edit.start, edit.end);
         }}
-        onChange={(e) => {
-          note.set(e.target.value);
-          flash();
-        }}
+        onChange={(e) => onChange(e.target.value)}
         style={{ fontSize: `calc(var(--text-body) * ${scale})`, lineHeight: `calc(var(--text-body--line-height) * ${scale})` }}
-        className="flex-1 resize-none rounded-[12px] bg-fill-1 px-3 py-2.5 text-body text-label outline-none [scrollbar-width:none] placeholder:text-label-4"
+        className="min-h-0 flex-1 resize-none bg-transparent px-3 py-2 text-body text-label outline-none [scrollbar-width:none] placeholder:text-label-4"
       />
       <Foot text={value} saved={saved} />
-    </div>
+    </>
   );
 }
 
@@ -111,22 +401,40 @@ const inside = (selector: string) => {
  * backup. A marker and a space at the start of a line start a list, Tab and Shift+Tab indent an item, Enter on an empty item ends
  * the list. The field edits through the web view's own commands, which keeps Ctrl+Z.
  */
-function ListNote() {
-  const value = note.use();
+function ListNote({
+  value,
+  limit,
+  autoFocus,
+  bodyRef,
+  saved,
+  onChange,
+}: {
+  value: string;
+  limit: number;
+  autoFocus: boolean;
+  bodyRef: RefObject<HTMLElement | null>;
+  saved: boolean;
+  onChange: (value: string) => void;
+}) {
   const scale = useToolText("notes");
-  const [saved, flash] = useSaved();
   /** The list the caret is in, by the command that makes it, for the pressed button. */
   const [on, setOn] = useState<string | null>(null);
   const field = useRef<HTMLDivElement>(null);
+  const limitRef = useRef(limit);
+  limitRef.current = limit;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   const look = () => {
     const list = inside("ul, ol");
     setOn(!list || !field.current?.contains(list) ? null : list.tagName === "OL" ? "insertOrderedList" : list.hasAttribute("data-check") ? "check" : "insertUnorderedList");
   };
+  /** The text the field was last filled with or last saved. */
+  const held = useRef<string | null>(null);
   const save = () => {
-    note.set(toText(field.current!.innerHTML));
+    held.current = toText(field.current!.innerHTML);
+    onChangeRef.current(held.current);
     look();
-    flash();
   };
   const run = (command: string) => {
     const list = inside("ul, ol");
@@ -164,17 +472,22 @@ function ListNote() {
     return true;
   };
 
-  // ponytail: the field is filled once, when the tool opens. A note typed in another Crest window while this one shows it arrives
-  // at the next opening; follow `note` here if two windows ever edit at once.
+  // Filled as the note opens, and again when another Crest window (the notch, a bar's panel) saved this note: the next key here
+  // would write the old text over it.
+  useLayoutEffect(() => {
+    if (value === held.current) return;
+    held.current = value;
+    field.current!.innerHTML = toHtml(value);
+  }, [value]);
+
   useLayoutEffect(() => {
     const el = field.current!;
-    el.innerHTML = toHtml(note.get());
-    el.focus();
+    if (autoFocus) el.focus();
     const typed = (e: InputEvent) => {
       // Bold, italic and the like, which the web view offers on its own keys: the note is plain text.
       if (e.inputType.startsWith("format") && e.inputType !== "formatIndent" && e.inputType !== "formatOutdent") return e.preventDefault();
       // The field has no maxLength of its own.
-      if (e.inputType.startsWith("insert") && el.innerText.length >= LIMIT) return e.preventDefault();
+      if (e.inputType.startsWith("insert") && el.innerText.length >= limitRef.current) return e.preventDefault();
       // The space after "-", "1." or "[]" at the start of a paragraph starts a list. Here and not on the key, so an IME's space counts too.
       const sel = getSelection();
       if (e.inputType !== "insertText" || e.data !== " " || !sel?.isCollapsed || inside("li")) return;
@@ -202,10 +515,13 @@ function ListNote() {
   ];
 
   return (
-    <div className="flex h-full flex-col px-4 pt-1 pb-1">
+    <>
       <div className="relative flex min-h-0 flex-1">
         <div
-          ref={field}
+          ref={(el) => {
+            field.current = el;
+            bodyRef.current = el;
+          }}
           contentEditable
           suppressContentEditableWarning
           role="textbox"
@@ -254,18 +570,18 @@ function ListNote() {
           onPaste={(e) => {
             // As text: what a page or another app puts on the clipboard brings its own fonts, colours and pictures.
             e.preventDefault();
-            const room = LIMIT - e.currentTarget.innerText.length;
+            const room = limitRef.current - e.currentTarget.innerText.length;
             if (room > 0) exec("insertText", e.clipboardData.getData("text/plain").slice(0, room));
           }}
           onDrop={(e) => e.preventDefault()}
           style={{ fontSize: `calc(var(--text-body) * ${scale})`, lineHeight: `calc(var(--text-body--line-height) * ${scale})` }}
-          className="note-text min-w-0 flex-1 overflow-y-auto rounded-[12px] bg-fill-1 px-3 py-2.5 text-body break-words whitespace-pre-wrap text-label outline-none [scrollbar-width:none]"
+          className="note-text min-w-0 flex-1 overflow-y-auto bg-transparent px-3 py-2 text-body break-words whitespace-pre-wrap text-label outline-none [scrollbar-width:none]"
         />
         {value === "" && (
           <span
             aria-hidden
             style={{ fontSize: `calc(var(--text-body) * ${scale})`, lineHeight: `calc(var(--text-body--line-height) * ${scale})` }}
-            className="pointer-events-none absolute start-3 top-2.5 text-body text-label-4"
+            className="pointer-events-none absolute start-3 top-2 text-body text-label-4"
           >
             {t("Schnelle Notiz …")}
           </span>
@@ -290,6 +606,6 @@ function ListNote() {
           ))}
         </span>
       </Foot>
-    </div>
+    </>
   );
 }

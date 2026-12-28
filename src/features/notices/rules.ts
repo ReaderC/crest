@@ -1,7 +1,7 @@
 // Which notices pop up in the closed notch, which only go to the history, which are dropped. Pure.
 import { noticeSounds, type NoticeSound } from "../../lib/sound.ts";
 
-/** Crest's own sound for a notice that pops up: off, one of its sounds, or the user's file. */
+/** Crest's own sound for a notice that pops up, a break or a water reminder: off, one of its sounds, or the user's file. */
 export type NoticeSoundSetting = "off" | NoticeSound | "file";
 
 /** show: pops up; mute: history only; hide: dropped. */
@@ -20,12 +20,14 @@ export interface NoticeSettings {
   copyCodes: boolean;
   /** Crest's own sound when a notice pops up; Windows' sound is muted for those apps meanwhile (banners.rs). */
   sound: NoticeSoundSetting;
-  /** The picked file's own name, for the settings; the copy is in Crest's data folder (notice_sound.rs). */
+  /** The picked file's own name, for the settings; the copy is in Crest's data folder (notice_sound.rs), one for reminders too. */
   soundFile: string;
   /** A daily window ("HH:MM", may cross midnight) in which notices only go to the history, as in presentation mode. */
   quiet: { on: boolean; from: string; to: string };
   /** Keyed by lower-case app id. */
   rules: Record<string, NoticeRule>;
+  /** The apps with a sound of their own instead of `sound`, keyed as `rules`; "off" leaves the app Windows' sound. */
+  sounds: Record<string, NoticeSoundSetting>;
   /** Apps seen so far (lower-case id → name), so a rule can be set before the app's next notice. */
   apps: Record<string, string>;
 }
@@ -40,6 +42,7 @@ export const NOTICE_DEFAULTS: NoticeSettings = {
   soundFile: "",
   quiet: { on: false, from: "22:00", to: "07:00" },
   rules: {},
+  sounds: {},
   apps: {},
 };
 
@@ -48,6 +51,8 @@ export const MAX_APPS = 100;
 
 const RULES: readonly NoticeRule[] = ["show", "mute", "hide"];
 const SOUNDS: readonly string[] = ["off", ...noticeSounds.map((s) => s.value), "file"];
+/** A saved sound, or `d` for anything else. */
+export const soundOr = (v: unknown, d: NoticeSoundSetting) => (SOUNDS.includes(v as string) ? (v as NoticeSoundSetting) : d);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 
@@ -66,6 +71,8 @@ export function normalizeNotices(saved: unknown): NoticeSettings {
   const q = isObj(s.quiet) ? s.quiet : {};
   const rules: Record<string, NoticeRule> = {};
   if (isObj(s.rules)) for (const [k, v] of Object.entries(s.rules)) if (RULES.includes(v as NoticeRule) && v !== "show") rules[k.toLowerCase()] = v as NoticeRule;
+  const sounds: Record<string, NoticeSoundSetting> = {};
+  if (isObj(s.sounds)) for (const [k, v] of Object.entries(s.sounds)) if (SOUNDS.includes(v as string)) sounds[k.toLowerCase()] = v as NoticeSoundSetting;
   const apps: Record<string, string> = {};
   if (isObj(s.apps)) for (const [k, v] of Object.entries(s.apps).slice(-MAX_APPS)) if (typeof v === "string") apps[k.toLowerCase()] = v;
   return {
@@ -74,16 +81,22 @@ export function normalizeNotices(saved: unknown): NoticeSettings {
     cli: bool(s.cli, d.cli),
     hideBanners: bool(s.hideBanners, d.hideBanners),
     copyCodes: bool(s.copyCodes, d.copyCodes),
-    sound: SOUNDS.includes(s.sound as string) ? (s.sound as NoticeSoundSetting) : d.sound,
+    sound: soundOr(s.sound, d.sound),
     soundFile: typeof s.soundFile === "string" ? s.soundFile.slice(0, 260) : d.soundFile,
     quiet: { on: bool(q.on, d.quiet.on), from: time(q.from, d.quiet.from), to: time(q.to, d.quiet.to) },
     rules,
+    sounds,
     apps,
   };
 }
 
 export function ruleFor(rules: Record<string, NoticeRule>, appId: string): NoticeRule {
   return rules[appId.toLowerCase()] ?? "show";
+}
+
+/** The sound of an app's notice as it pops up: its own, or the one for every app. */
+export function soundFor(s: Pick<NoticeSettings, "sound" | "sounds">, appId: string): NoticeSoundSetting {
+  return s.sounds[appId.toLowerCase()] ?? s.sound;
 }
 
 /** Whether `now` (minutes after midnight) falls in [from, to). A window that crosses midnight wraps; from = to is empty. */
@@ -93,14 +106,22 @@ export function inQuiet(now: number, from: string, to: string): boolean {
   return a < b ? now >= a && now < b : now >= a || now < b;
 }
 
-/** `fullscreen`: an app fills the notch's screen; `focus`: Windows focus or Do Not Disturb is on. Both keep notices quiet. */
-/** `focus` is Windows' Do not disturb or focus session, `focusMode` Crest's own (the notch put aside shows no app notice). */
-export function route(appId: string, s: NoticeSettings, ctx: { presenting: boolean; now: number; fullscreen?: boolean; focus?: boolean; focusMode?: boolean }): Route {
+/**
+ * The moment a notice comes in. `fullscreen`: an app fills the notch's screen; `focus` is Windows' Do not disturb or focus session,
+ * `focusMode` Crest's own (the notch put aside shows no app notice).
+ */
+export interface Moment { presenting: boolean; now: number; fullscreen?: boolean; focus?: boolean; focusMode?: boolean }
+
+/** Whether the moment keeps every notice quiet, whatever its app. */
+export function quietNow(quiet: NoticeSettings["quiet"], m: Moment): boolean {
+  return m.presenting || !!m.fullscreen || !!m.focus || !!m.focusMode || (quiet.on && inQuiet(m.now, quiet.from, quiet.to));
+}
+
+export function route(appId: string, s: NoticeSettings, m: Moment): Route {
   if (!s.enabled) return "drop";
   const rule = ruleFor(s.rules, appId);
   if (rule === "hide") return "drop";
-  if (rule === "mute" || ctx.presenting || ctx.fullscreen || ctx.focus || ctx.focusMode || (s.quiet.on && inQuiet(ctx.now, s.quiet.from, s.quiet.to))) return "history";
-  return "pop";
+  return rule === "mute" || quietNow(s.quiet, m) ? "history" : "pop";
 }
 
 /** Records an app as seen; returns the same object when nothing changed, so settings are not written for every notice. */
@@ -116,4 +137,10 @@ export function rememberApp(apps: Record<string, string>, appId: string, name: s
 export function setRule(rules: Record<string, NoticeRule>, appId: string, rule: NoticeRule): Record<string, NoticeRule> {
   const { [appId.toLowerCase()]: _, ...rest } = rules;
   return rule === "show" ? rest : { ...rest, [appId.toLowerCase()]: rule };
+}
+
+/** Sets an app's own sound; null, the one for every app, is stored as no entry. */
+export function setSound(sounds: Record<string, NoticeSoundSetting>, appId: string, sound: NoticeSoundSetting | null): Record<string, NoticeSoundSetting> {
+  const { [appId.toLowerCase()]: _, ...rest } = sounds;
+  return sound === null ? rest : { ...rest, [appId.toLowerCase()]: sound };
 }

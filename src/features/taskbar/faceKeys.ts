@@ -66,6 +66,9 @@ export function widgetKey(id: PartId, variants: unknown, x: number | null): Face
   return hit ? hit[2] : id === "mic" ? "mic" : null;
 }
 
+/** What a mouse button (a pointer event's number) does beside the bar's buttons with `emptyMedia` on: the middle one, a mouse's back and its forward one; null for the rest. */
+export const emptyKey = (button: number) => (button === 1 ? "toggle" : button === 3 ? "previous" : button === 4 ? "next" : null);
+
 /**
  * Whether a click lands on the weather a face draws at its end (the clock's Time and weather, the date's week): `x` as widgetKey takes
  * it, `from` where the weather starts in px from the face's start edge (undefined: no weather), `width` the face's. The padding beyond

@@ -64,6 +64,15 @@ export function resolveMaterial(file: ThemeFile, { contrast = 0, black = false }
       "--color-on-secondary-container": role(M.onSecondaryContainer),
       "--color-tertiary": role(M.tertiary),
     },
+    roles: {
+      "--color-primary-container": role(M.primaryContainer),
+      "--color-on-primary-container": role(M.onPrimaryContainer),
+      "--color-secondary": role(M.secondary),
+      "--color-tertiary-container": role(M.tertiaryContainer),
+      "--color-on-tertiary-container": role(M.onTertiaryContainer),
+      "--color-surface-container": role(M.surfaceContainer),
+      "--color-outline": role(M.outline),
+    },
   };
 }
 

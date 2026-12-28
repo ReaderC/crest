@@ -98,6 +98,8 @@ export interface TaskbarSettings {
   combine: Combine;
   /** A double click on the bar beside its buttons, or in the gap under it. */
   emptyDouble: EmptyDouble;
+  /** The other buttons there drive the music: the middle one plays or pauses, a mouse's side ones go to the previous and the next track (#160). */
+  emptyMedia: boolean;
   /** An app asking for attention pulses and holds the bar up, as Windows' "Show flashing on taskbar apps". */
   flashing: boolean;
   /** The middle button on an app with windows: a new instance (Windows' default) or close them all. */
@@ -201,6 +203,7 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   endTask: false,
   combine: "always",
   emptyDouble: "none",
+  emptyMedia: false,
   flashing: true,
   middleClick: "new",
   windowCount: false,
@@ -370,6 +373,7 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     endTask: s.endTask === true,
     combine: COMBINES.includes(s.combine as Combine) ? (s.combine as Combine) : d.combine,
     emptyDouble: EMPTY_DOUBLES.includes(s.emptyDouble as EmptyDouble) ? (s.emptyDouble as EmptyDouble) : d.emptyDouble,
+    emptyMedia: s.emptyMedia === true,
     flashing: s.flashing !== false,
     middleClick: s.middleClick === "close" || s.middleClick === "none" ? s.middleClick : "new",
     windowCount: s.windowCount === true,
@@ -730,8 +734,72 @@ export const labelSpan = (size: number) => ({ min: size * 4, max: size * 7 });
 /** The entry that starts the app, or null for a program Crest cannot start. */
 export const launchId = (b: BarButton): string | null => b.pin?.id ?? b.pins[0]?.id ?? null;
 
-/** A button's icon: its entry's, and until that is there the one drawn from its exe (an open app gets its entries once the Start list is read). */
-export const buttonIcon = (b: BarButton, entries: AppIcons, own: AppIcons): string | null | undefined => entries[launchId(b) ?? ""] ?? own[appKey(b)];
+/** Maximum number and total character budget of custom app icons stored in localStorage (#255). */
+export const CUSTOM_ICONS_MAX = 100;
+export const CUSTOM_ICONS_MAX_TOTAL_CHARS = 1_000_000;
+/** Custom taskbar app icons (PNG data URLs) keyed by lower-cased `customIconKey(b)`. */
+export type CustomIcons = Record<string, string>;
+
+const ICON_DATA_PREFIX = "data:image/png;base64,";
+
+/** Lower-cased stable key for a button's custom icon: its Start/pin id when known so pinning/unpinning keeps the icon, else its group key. */
+export const customIconKey = (b: BarButton): string => (launchId(b) ?? appKey(b)).toLowerCase();
+
+/** Keeps the most recent valid entries within both CUSTOM_ICONS_MAX and CUSTOM_ICONS_MAX_TOTAL_CHARS (LRU order). */
+function capCustomIcons(entries: readonly (readonly [string, string])[]): CustomIcons {
+  const seen = new Set<string>();
+  const kept: (readonly [string, string])[] = [];
+  let total = 0;
+  for (let i = entries.length - 1; i >= 0 && kept.length < CUSTOM_ICONS_MAX; i--) {
+    const [rawKey, src] = entries[i];
+    const key = rawKey.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    const size = key.length + src.length;
+    if (total + size > CUSTOM_ICONS_MAX_TOTAL_CHARS) continue;
+    seen.add(key);
+    total += size;
+    kept.push([key, src]);
+  }
+  kept.reverse();
+  return Object.fromEntries(kept);
+}
+
+/** Validates saved custom app icons from storage or backup, keeping at most CUSTOM_ICONS_MAX and CUSTOM_ICONS_MAX_TOTAL_CHARS. */
+export function normalizeCustomIcons(saved: unknown): CustomIcons {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
+  const entries = Object.entries(saved as Record<string, unknown>).filter(
+    (entry): entry is [string, string] => entry[0].trim() !== "" && typeof entry[1] === "string" && entry[1].startsWith(ICON_DATA_PREFIX),
+  );
+  return capCustomIcons(entries);
+}
+
+/** Sets or clears one custom icon entry in LRU order (case-insensitive key), ignoring non-PNG data URLs and enforcing total size. */
+export function setCustomIconEntry(map: CustomIcons, key: string, src: string | null): CustomIcons {
+  const norm = key.trim().toLowerCase();
+  if (!norm) return map;
+  if (!src) {
+    if (!(norm in map)) return map;
+    const next = { ...map };
+    delete next[norm];
+    return next;
+  }
+  if (!src.startsWith(ICON_DATA_PREFIX)) return map;
+  if (norm.length + src.length > CUSTOM_ICONS_MAX_TOTAL_CHARS) return map;
+  const rest = Object.entries(map).filter(([k]) => k.toLowerCase() !== norm);
+  rest.push([norm, src]);
+  return capCustomIcons(rest);
+}
+
+/** `b`'s custom icon moved to `id`, the pin it just got. Its old entries go first, so with the list full no other app loses its icon. */
+export function moveCustomIcon(map: CustomIcons, b: BarButton, id: string): CustomIcons {
+  const { [customIconKey(b)]: own, [appKey(b).toLowerCase()]: fallback, ...rest } = map;
+  const src = own ?? fallback;
+  return src ? setCustomIconEntry(rest, id, src) : map;
+}
+
+/** A button's icon: its custom override first, else its entry's, and until that is there the one drawn from its exe. */
+export const buttonIcon = (b: BarButton, entries: AppIcons, own: AppIcons, custom: CustomIcons = {}): string | null | undefined =>
+  custom[customIconKey(b)] ?? custom[appKey(b).toLowerCase()] ?? entries[launchId(b) ?? ""] ?? own[appKey(b)];
 
 /**
  * What a click on an app does: start an entry (as administrator with `admin`), start a new instance from listed window `id`
@@ -851,18 +919,22 @@ export const countBadge = (n: number | null): string | null => (!n ? null : n > 
 export const DRAG_REST = 600;
 
 /** The right-click menu's entries, in order. */
-export type MenuEntry = "launch" | "pin" | "unpin" | "move" | "out" | "reveal" | "endTask" | "close" | "closeAll";
+export type MenuEntry = "launch" | "pin" | "unpin" | "move" | "out" | "icon" | "resetIcon" | "reveal" | "endTask" | "close" | "closeAll";
 
 /**
  * Windows' order: the app's name (a new instance) when newInstance has one; Unpin for a pinned app, then Move to folder, and Remove
- * from folder for one in a folder; Pin with an entry or a pinnable window; Open file location for an open app Rust can start from its
- * window; End task with the switch on and a window open; Close for one window, Close all for more.
+ * from folder for one in a folder; Pin with an entry or a pinnable window; Change icon (and Reset icon when one is set); Open file
+ * location for an open app Rust can start from its window; End task with the switch on and a window open; Close for one window, Close all for more.
  */
-export function menuFor(b: BarButton, o: { endTask: boolean } = { endTask: false }): MenuEntry[] {
+export function menuFor(b: BarButton, o: { endTask: boolean; customIcon?: boolean } = { endTask: false }): MenuEntry[] {
   const entries: MenuEntry[] = [];
   if (newInstance(b).kind !== "none") entries.push("launch");
   if (b.pin) entries.push("unpin", "move", ...(b.inFolder ? (["out"] as const) : []));
   else if (b.pins.length || b.pinnable) entries.push("pin");
+  if (!b.folder) {
+    entries.push("icon");
+    if (o.customIcon) entries.push("resetIcon");
+  }
   if (b.windows.length && b.spawnable) entries.push("reveal");
   if (b.windows.length && o.endTask) entries.push("endTask");
   if (b.windows.length === 1) entries.push("close");

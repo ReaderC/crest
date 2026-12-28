@@ -11,7 +11,7 @@ import { inQuiet } from "../notices/rules";
 import { screen } from "../window/store";
 import { recording } from "../capture/store";
 import { timer } from "../timer/store";
-import { asks } from "../notices/store";
+import { asks, playNoticeSound } from "../notices/store";
 import { calendarDue } from "../calendar/store";
 import { dueTasks } from "../todos/store";
 import { reveal } from "../../notch/revealer";
@@ -109,7 +109,9 @@ async function tick(ask: boolean) {
   const now = Date.now();
   // Anything may have changed while Do Not Disturb was being read.
   if (away || held() || !breaksConfig.get().on) return;
+  const { rung } = state;
   apply(start(state, now, breaksConfig.get(), false));
+  if (state.rung !== rung) playNoticeSound(breaksConfig.get().sound);
 }
 
 function configure() {

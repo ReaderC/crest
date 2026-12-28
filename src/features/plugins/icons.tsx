@@ -38,6 +38,7 @@ import {
   UploadSimple,
   User,
   Warning,
+  Waves,
   WifiHigh,
   type Icon,
 } from "../../ui/iconset";
@@ -85,6 +86,7 @@ export const PLUGIN_ICONS: Record<IconName, Icon> = {
   user: User,
   home: House,
   leaf: Leaf,
+  waves: Waves,
 };
 
 export const iconFor = (name: string | null | undefined): Icon | null => (name && Object.hasOwn(PLUGIN_ICONS, name) ? PLUGIN_ICONS[name as IconName] : null);

@@ -7,6 +7,7 @@ import { AppIcon } from "../../launcher/AppIcon";
 import { folderGrid, gridKey } from "../folderModel";
 import { marks } from "../itemLook";
 import type { BarButton, ClickMods, Indicator } from "../model";
+import { scrollFade } from "../panelModel";
 import { Mark } from "./Item";
 import { pressDragged } from "./press";
 
@@ -36,7 +37,7 @@ export function AppsPanel(props: {
   const cols = props.cols ?? 5;
   return (
     <div
-      className="grid h-full content-start overflow-y-auto p-3 [scrollbar-width:none]"
+      className={`grid h-full content-start overflow-y-auto p-3 [scrollbar-width:none] ${scrollFade(props.apps.length, cols)}`}
       style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: props.size + 16 }}
       onKeyDown={(e) => {
         const cells = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-app-cell]")];
@@ -45,6 +46,8 @@ export function AppsPanel(props: {
         if (to === undefined) return;
         e.preventDefault();
         cells[to].focus({ preventScroll: true });
+        // Only the list follows, clear of its faded edge (scrollFade).
+        cells[to].scrollIntoView({ block: "nearest" });
       }}
     >
       {props.apps.map(({ b, icon, minis, mark }) => (

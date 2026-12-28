@@ -4,6 +4,8 @@
 // 20 minutes, look 20 feet away for 20 seconds); every `longEveryMin` a long break of `longMin` minutes takes its place.
 // No input for IDLE_BREAK_SEC counts as a break taken, and so does a computer that slept: everything starts over.
 
+import { soundOr, type NoticeSoundSetting } from "../notices/rules.ts";
+
 export type BreakKind = "micro" | "long";
 
 export interface BreaksConfig {
@@ -17,9 +19,11 @@ export interface BreaksConfig {
   longMin: number;
   /** Breaks show over a fullscreen app too, the notch coming out for them (#177); off, a fullscreen app holds them back. */
   fullscreen: boolean;
+  /** Plays as a break shows, with the notices' choices (#276). */
+  sound: NoticeSoundSetting;
 }
 
-export const BREAKS_DEFAULTS: BreaksConfig = { on: false, microEveryMin: 20, longEveryMin: 60, longMin: 5, fullscreen: false };
+export const BREAKS_DEFAULTS: BreaksConfig = { on: false, microEveryMin: 20, longEveryMin: 60, longMin: 5, fullscreen: false, sound: "off" };
 export const LIMITS = { micro: [5, 60], long: [15, 240], longLength: [1, 30] } as const;
 
 /** How long an eye break lasts. */
@@ -43,6 +47,7 @@ export function normalizeBreaks(saved: unknown): BreaksConfig {
     longEveryMin: clampInt(s.longEveryMin, LIMITS.long, d.longEveryMin),
     longMin: clampInt(s.longMin, LIMITS.longLength, d.longMin),
     fullscreen: typeof s.fullscreen === "boolean" ? s.fullscreen : d.fullscreen,
+    sound: soundOr(s.sound, d.sound),
   };
 }
 
@@ -75,13 +80,15 @@ export interface BreakState {
   snoozed: { until: number } | null;
   /** Long breaks started so far. */
   longs: number;
+  /** The kind of the due break that has made its sound: put aside (`suspend`) and shown again, it makes no second one. */
+  rung: BreakKind | null;
 }
 
-export const fresh = (longs = 0): BreakState => ({ last: null, sinceBreak: 0, sinceLong: 0, shown: null, snoozed: null, longs });
+export const fresh = (longs = 0): BreakState => ({ last: null, sinceBreak: 0, sinceLong: 0, shown: null, snoozed: null, longs, rung: null });
 
 /** The break on screen is over, by itself or skipped: the counters it covers start again. An eye break leaves the long one running. */
 function done(s: BreakState): BreakState {
-  return { ...s, shown: null, snoozed: null, sinceBreak: 0, sinceLong: s.shown?.kind === "long" ? 0 : s.sinceLong };
+  return { ...s, shown: null, snoozed: null, rung: null, sinceBreak: 0, sinceLong: s.shown?.kind === "long" ? 0 : s.sinceLong };
 }
 
 /**
@@ -117,14 +124,14 @@ export function start(s: BreakState, now: number, cfg: BreaksConfig, blocked: bo
   const kind = dueKind(s, cfg);
   if (!kind || blocked || !canStart(s, now, cfg)) return s;
   const length = kind === "micro" ? MICRO_SEC * 1000 : cfg.longMin * 60_000;
-  return { ...s, snoozed: null, shown: { kind, startedAt: now, endsAt: now + length, tip: s.longs }, longs: kind === "long" ? s.longs + 1 : s.longs };
+  return { ...s, snoozed: null, rung: kind, shown: { kind, startedAt: now, endsAt: now + length, tip: s.longs }, longs: kind === "long" ? s.longs + 1 : s.longs };
 }
 
 /** Skip: counts as taken. */
 export const skip = (s: BreakState): BreakState => (s.shown ? done(s) : s);
 
 /** Snooze: the break goes away and comes back after SNOOZE_MIN; the work keeps adding up meanwhile. */
-export const snooze = (s: BreakState, now: number): BreakState => (s.shown ? { ...s, shown: null, snoozed: { until: now + SNOOZE_MIN * 60_000 } } : s);
+export const snooze = (s: BreakState, now: number): BreakState => (s.shown ? { ...s, shown: null, rung: null, snoozed: { until: now + SNOOZE_MIN * 60_000 } } : s);
 
 /** Something now holds the break back (a presentation began): it goes off the screen but stays due, and shows when that ends. */
 export const suspend = (s: BreakState): BreakState => (s.shown ? { ...s, shown: null } : s);

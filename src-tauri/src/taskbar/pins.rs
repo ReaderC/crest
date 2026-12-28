@@ -5,7 +5,8 @@
 //!   searches it, read-only, for the ids of Start entries as whole strings (`find_whole`).
 //! - The `User Pinned\TaskBar` folder (the documented known folder `FOLDERID_UserPinned`): each shortcut names its Start entry by
 //!   its AppUserModelID or by the exe it starts, as an open window does (`launcher::entries_for`). A shortcut without an entry
-//!   (a site pinned from Edge, a portable exe) is a pin of its own, by its path (ownpins.rs).
+//!   (a site pinned from Edge, a portable exe) is a pin of its own, by its path (ownpins.rs). One with an entry that passes
+//!   arguments of its own (a browser profile) is the entry's pin, which the bar starts from the shortcut (`shortcut_of`).
 //!
 //! The apps come in the value's order, then those only the folder has, by file name. Without the value (missing, or changed by a
 //! Windows update) the folder alone remains.
@@ -117,20 +118,60 @@ pub(super) fn shortcut(apps: &[App], path: &Path) -> Option<(String, Option<OwnP
     Some((id, pin))
 }
 
+/// Windows' pinned shortcuts that have a Start entry and pass arguments of their own, by the entry's id, as the folder was last read.
+static STARTED: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
+
+/// The shortcut a bar starts Start entry `id` from, as Windows' taskbar does: the one pinned there, when it passes arguments of its own.
+/// The first profile of a browser has the browser's id, and its entry opens without the profile (#258). None once it is gone.
+pub(crate) fn shortcut_of(id: &str) -> Option<String> {
+    let started = STARTED.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, path) = started.iter().find(|(entry, _)| entry == id)?;
+    path.is_file().then(|| path.to_string_lossy().into_owned())
+}
+
+/// The arguments a shortcut passes, empty without any. Needs COM.
+fn arguments(path: &Path) -> String {
+    let item = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(path), None) };
+    let args = item.and_then(|item| unsafe { item.GetString(&launcher::LINK_ARGUMENTS) }).ok().and_then(|p| unsafe { crate::controls::take(p) });
+    args.unwrap_or_default().trim().to_string()
+}
+
+/// Whether a shortcut opens a browser in one of its profiles (`names_profile`). Needs COM.
+pub(super) fn opens_profile(path: &Path) -> bool {
+    names_profile(&arguments(path))
+}
+
+/// Whether a browser's arguments name a profile and no web app, which has a Start entry of its own.
+fn names_profile(args: &str) -> bool {
+    args.contains("--profile-directory=") && !args.contains("--app-id=") && !args.contains("--app=")
+}
+
 /// The shortcuts in `User Pinned\TaskBar` by file name, as ids (`link_or_entry`), and those without a Start entry as pins, named
 /// as File Explorer names them, which go to ownpins.rs at each read (`set_links`). None when the folder cannot be read.
 fn folder(apps: &[App]) -> Option<(Vec<String>, Vec<OwnPin>)> {
     let Some(Ok(files)) = taskbar_folder().map(std::fs::read_dir) else { return None };
     let mut paths: Vec<PathBuf> = files.flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"))).collect();
     paths.sort();
-    let (mut ids, mut links) = (Vec::new(), Vec::new());
-    for path in &paths {
+    let (ids, links, started) = pins_in(apps, &paths);
+    ownpins::set_links(links.clone());
+    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = started;
+    Some((ids, links))
+}
+
+/// These shortcuts as `folder` gives them, then the ones for `STARTED`. An app pinned twice is not among those: its one button starts its
+/// entry.
+fn pins_in(apps: &[App], paths: &[PathBuf]) -> (Vec<String>, Vec<OwnPin>, Vec<(String, PathBuf)>) {
+    let (mut ids, mut links, mut started) = (Vec::new(), Vec::new(), Vec::new());
+    for path in paths {
         let Some((id, link)) = shortcut(apps, path) else { continue };
+        if link.is_none() && !arguments(path).is_empty() {
+            started.push((id.clone(), path.clone()));
+        }
         links.extend(link);
         ids.push(id);
     }
-    ownpins::set_links(links.clone());
-    Some((ids, links))
+    started.retain(|(id, _)| ids.iter().filter(|i| *i == id).count() == 1);
+    (ids, links, started)
 }
 
 /// The entry of a pinned id: the Start list's, else the folder's shortcut as one of the bar's own pins.
@@ -366,6 +407,23 @@ fn changes(app: &AppHandle, key: HKEY, stop: HANDLE) -> bool {
     stopped
 }
 
+/// Writes a shortcut to notepad.exe with AppUserModelID `Crest.Browser` and these arguments, for the tests. Needs COM.
+#[cfg(test)]
+pub(super) fn write_link(path: &Path, args: &str) {
+    use windows::core::Interface;
+    use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, StructuredStorage::PROPVARIANT, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::Shell::{IShellLinkW, PropertiesSystem::IPropertyStore, ShellLink};
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+        link.SetPath(w!(r"C:\Windows\notepad.exe")).unwrap();
+        link.SetArguments(&HSTRING::from(args)).unwrap();
+        let store: IPropertyStore = link.cast().unwrap();
+        store.SetValue(&APP_USER_MODEL_ID, &PROPVARIANT::from("Crest.Browser")).unwrap();
+        store.Commit().unwrap();
+        link.cast::<IPersistFile>().unwrap().Save(&HSTRING::from(path), true).unwrap();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,6 +513,41 @@ mod tests {
         assert_eq!(link_or_entry(&apps, link, site.clone(), edge.clone()).1, Some(Target::Link { path: link.into(), aumid: site, exe: edge }));
         // A shortcut with arguments and no AppUserModelID still starts from itself.
         assert_eq!(link_or_entry(&apps, link, None, None).0, link);
+    }
+
+    #[test]
+    fn a_browser_profile_is_told_from_the_browser_and_from_a_web_app() {
+        assert!(names_profile(r#"--profile-directory="Default""#));
+        assert!(names_profile("--source-shortcut-location=desktop --profile-directory=Default"));
+        // A web app's own Start entry opens it in its profile.
+        assert!(!names_profile("--profile-directory=Default --app-id=abc"));
+        assert!(!names_profile("--profile-directory=Default --app=https://example.com"));
+        assert!(!names_profile("--source-shortcut-location=taskbar") && !names_profile(""));
+    }
+
+    #[test]
+    fn an_app_pinned_with_arguments_keeps_its_entry_and_starts_from_the_shortcut() {
+        // #258: the first Chrome profile's shortcut has Chrome's own id, and as the Start entry it lost its profile.
+        let dir = std::env::temp_dir().join(format!("crest-pins-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (plain, profile) = (dir.join("Browser.lnk"), dir.join("Ada - Browser.lnk"));
+        let browser = r"shell:AppsFolder\Crest.Browser";
+        let (one, only, both) = (profile.clone(), plain.clone(), [profile.clone(), plain.clone()]);
+        let (alone, without, twice) = launcher::on_sta(move || {
+            write_link(&one, r#"--profile-directory="Default""#);
+            write_link(&only, "");
+            let apps = [launcher::fixture(browser, None)];
+            (pins_in(&apps, &[one]), pins_in(&apps, &[only]), pins_in(&apps, &both))
+        })
+        .unwrap();
+        assert_eq!(alone, (vec![browser.to_string()], vec![], vec![(browser.to_string(), profile.clone())]));
+        assert_eq!(without, (vec![browser.to_string()], vec![], vec![]), "no arguments: the entry starts it");
+        assert!(twice.2.is_empty(), "pinned twice, its one button starts the entry");
+        *STARTED.lock().unwrap() = alone.2;
+        assert_eq!(shortcut_of(browser).as_deref(), profile.to_str());
+        assert_eq!(shortcut_of(r"shell:AppsFolder\Other"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(shortcut_of(browser), None, "gone: the entry again");
     }
 
     #[test]

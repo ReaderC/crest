@@ -23,7 +23,7 @@ import { activeTheme, darkInk } from "../themes/store";
 import { GlassFps, GlassSlider, WindowsBlockNote, useWindowsBlock } from "../themes/ThemeSettings";
 import { barLook, barVeil, themeVeils } from "./look";
 import { fitIcon, HEIGHT, ICON, moveItem, START_ICONS, stepFocus, stepItem, taskbarShown, TOOL_BUTTONS, TRANSPARENCY, WIDGET_SIZE, STATUS_STYLES, type BarItem, type AppsOn, type BarEdge, type BarShape, type Combine, type EmptyDouble, type MarkStyle, type StartIcon, type StatusIcons, type StatusStyle, type SysItem, type ToolItem, type Zone } from "./model";
-import { demoBarOffered, setTaskbar } from "./store";
+import { clearCustomAppIcons, customAppIcons, demoBarOffered, setTaskbar } from "./store";
 import { AddSys, AddTool, AddWidget, WidgetOptions } from "./WidgetRows";
 import { toolInfo } from "./toolInfo";
 import { addWidget, isSys, isTool, isWidget, removeWidget, shownZones, sysOf, toolOf } from "./widgets";
@@ -83,9 +83,9 @@ export function TaskbarSwitch() {
   );
 }
 
-/** Taskbar → General: the bar on or off, whether it slides away when a window touches it, what a double click beside its buttons does, and where the system icons it leaves out are. */
+/** Taskbar → General: the bar on or off, whether it slides away when a window touches it, what a double click and the other mouse buttons beside its buttons do, and where the system icons it leaves out are. */
 export function TaskbarGeneral() {
-  const { enabled, autoHide, activeScreenOnly, hideAlways, hideMotion, windowAnimation, shape, emptyDouble, flashing, wheelVolume, batteryPercent, statusIcons, allScreens, appsOn, clockAll, winKeys } = settings.use().taskbar;
+  const { enabled, autoHide, activeScreenOnly, hideAlways, hideMotion, windowAnimation, shape, emptyDouble, emptyMedia, flashing, wheelVolume, batteryPercent, statusIcons, allScreens, appsOn, clockAll, winKeys } = settings.use().taskbar;
   // The Store package cannot hand the Windows keys to the bar (Rust keys.rs): no switch there.
   const store = update.use().store;
   // Bars that stay up with auto-hide on (Rust front.rs `stays_up`), read as the page opens and when the switch changes.
@@ -218,6 +218,13 @@ export function TaskbarGeneral() {
       </Row>
       <Row icon="volume_up" label={<span className="whitespace-normal">{t("Mausrad ändert die Lautstärke")}</span>} hint={t("Über einer App ihre eigene, sonst die von Windows. Über Status immer")}>
         <Switch label={t("Mausrad ändert die Lautstärke")} checked={wheelVolume} onChange={(on) => setTaskbar({ wheelVolume: on })} />
+      </Row>
+      <Row
+        icon="music_note"
+        label={<span className="whitespace-normal">{t("Maustasten steuern die Musik")}</span>}
+        hint={t("Auf einer freien Stelle: Die mittlere Taste spielt ab oder pausiert, die Seitentasten gehen zum vorherigen und nächsten Titel")}
+      >
+        <Switch label={t("Maustasten steuern die Musik")} checked={emptyMedia} onChange={(on) => setTaskbar({ emptyMedia: on })} />
       </Row>
       <Row icon="battery_full" label={t("Akkustand in Prozent")} hint={t("Neben dem Akku in Status und in der Version Klassisch des Akku-Widgets")}>
         <Switch label={t("Akkustand in Prozent")} checked={batteryPercent} onChange={(on) => setTaskbar({ batteryPercent: on })} />
@@ -492,6 +499,7 @@ export function TaskbarLook() {
   const veils = themeVeils((surface === "notch" && !theme.closedNotch) || plus ? darkInk() : theme.vars);
   const seen = Math.round((1 - barVeil({ transparency, glass: glass && live, reduced: false, ...veils })) * 100);
   const blocked = useWindowsBlock() !== null;
+  const customIconCount = Object.keys(customAppIcons.use()).length;
   return (
     <Group id="settings-taskbar-look">
       <Row icon="style" label={t("Stil")} hint={t("Gilt für die ganze App; ändern unter Themen")}>
@@ -551,6 +559,19 @@ export function TaskbarLook() {
           />
         </div>
       </div>
+      {customIconCount > 0 && (
+        <Row
+          icon="image"
+          label={t("Eigene App-Symbole")}
+          hint={
+            customIconCount === 1
+              ? t("1 App mit eigenem Symbol auf der Taskleiste")
+              : t("{n} Apps mit eigenem Symbol auf der Taskleiste", { n: customIconCount })
+          }
+        >
+          <Button onClick={clearCustomAppIcons}>{t("Alle zurücksetzen")}</Button>
+        </Row>
+      )}
       {/* A reserving bar's height moves its strip and resizes maximized windows: written once, on release. */}
       <PxRow icon="height" label={t("Höhe")} value={height} min={HEIGHT[0]} max={HEIGHT[1]} live={!(reserving && !autoHide)} onChange={(height) => setTaskbar({ height })} />
       {/* The size the bar draws: a lower bar keeps the saved one and a taller bar gives it back (fitIcon). */}

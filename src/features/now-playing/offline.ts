@@ -1,5 +1,6 @@
 // Offline translation of lyrics, the pure part: which language a song is in, which models take it to Crest's language,
 // and the answer as LRC for the lyrics cache. The engine runs in public/translate/worker.js (offlineEngine.ts).
+import { idHash } from "../system/hero.ts";
 import type { LyricLine } from "./lrc.ts";
 
 /** Languages offered for download in Settings: the ones lyrics come in most (English itself goes straight to the target). */
@@ -91,6 +92,9 @@ export function translationLrc(lines: LyricLine[], translated: (string | null)[]
   const out = lines.map((l, i) => (translated[i] ? `[${stamp(l.time)}]${translated[i]}\n` : "")).join("");
   return out || null;
 }
+
+/** Cache key of a song's translation; a typed text adds its hash, so no window shows the old translation under a corrected one. */
+export const translationKey = (target: string, song: string, typed = "") => `offline:${target}\n${song}${typed && `\n${idHash(typed)}`}`;
 
 /** Has a pair the translator loaded ("ja-en") been removed since? Only then does it need closing; a download leaves it be. */
 export function lostPair(loaded: Iterable<string>, downloaded: [string, number, boolean][]): boolean {

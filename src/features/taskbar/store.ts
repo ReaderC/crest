@@ -7,7 +7,7 @@ import { islandOff } from "../window/model";
 import { settings, updateSettings } from "../../settings/store";
 import { normalizeFavorites, type AppIcons } from "../launcher/apps";
 import { feedStores, panelStores } from "./barStores";
-import { applyWindowsPins, keptPinIds, keysWanted, micWanted, statusWanted, trayOnBar, type TaskbarSettings, type WindowList } from "./model";
+import { applyWindowsPins, keptPinIds, keysWanted, micWanted, normalizeCustomIcons, setCustomIconEntry, statusWanted, trayOnBar, type CustomIcons, type TaskbarSettings, type WindowList } from "./model";
 
 /** In the bar's window: the open windows grouped by app, as Rust last sent them. */
 export const barWindows = createStore<WindowList>({ groups: [], active: null });
@@ -19,6 +19,19 @@ export const barShown = createStore(true);
 export const demoBarOffered = createStore(false);
 /** In the primary bar's window, while its Recycle Bin button shows: the bin's count as Rust last sent it. */
 export const recycleBin = createStore<RecycleBin | null>(null);
+/** User-chosen custom app icons on the taskbar, synced across all bar windows and included in backups (#255). */
+export const customAppIcons = createStore<CustomIcons>({}, { persist: "taskbar-icons" });
+customAppIcons.set((cur) => normalizeCustomIcons(cur));
+
+/** Saves or removes one custom taskbar app icon. */
+export function setCustomAppIcon(key: string, src: string | null) {
+  customAppIcons.set((cur) => setCustomIconEntry(cur, key, src));
+}
+
+/** Clears every custom taskbar app icon. */
+export function clearCustomAppIcons() {
+  customAppIcons.set({});
+}
 
 /** A change to the bar's settings, from the Taskbar pages and their widget rows; the notch applies on/off and the height to Rust (startTaskbar), the bar reads the rest itself. */
 export function setTaskbar(patch: Partial<TaskbarSettings> | ((cur: TaskbarSettings) => Partial<TaskbarSettings>)) {

@@ -273,10 +273,33 @@ test("changing the intervals is read at once", () => {
   assert.equal(dueKind(s, { ...on, microEveryMin: 20 }), null);
 });
 
+test("a break sounds once: back after something covered it, it stays quiet; snoozed, or a long one in its place, it sounds again (#276)", () => {
+  // The store plays the sound when `start` changes `rung`.
+  let s = run(fresh(), 0, 20 * MIN);
+  assert.equal(s.rung, "micro");
+  s = suspend(s);
+  assert.equal(s.rung, "micro");
+  s = run(s, 20 * MIN + 15 * SEC, 20 * MIN + 15 * SEC);
+  assert.equal(s.shown?.kind, "micro");
+  assert.equal(s.rung, "micro", "back on screen, no second sound");
+
+  assert.equal(snooze(s, 20 * MIN + 16 * SEC).rung, null);
+  assert.equal(skip(s).rung, null);
+  assert.equal(advance(s, s.shown!.endsAt, 0, on).rung, null, "over by itself");
+  assert.equal(advance(suspend(s), 21 * MIN, IDLE_BREAK_SEC, on).rung, null, "away: that was the break");
+
+  // Held back until the long one is due.
+  s = run(suspend(s), 20 * MIN + 30 * SEC, 60 * MIN + 15 * SEC, { blocked: true });
+  assert.equal(s.rung, "micro");
+  s = run(s, 60 * MIN + 30 * SEC, 60 * MIN + 30 * SEC);
+  assert.equal(s.shown?.kind, "long");
+  assert.equal(s.rung, "long");
+});
+
 test("a saved config becomes a valid one", () => {
   assert.deepEqual(normalizeBreaks(undefined), BREAKS_DEFAULTS);
   assert.deepEqual(normalizeBreaks("x"), BREAKS_DEFAULTS);
-  assert.deepEqual(normalizeBreaks({ on: true, microEveryMin: 15, longEveryMin: 90, longMin: 10, fullscreen: true }), { on: true, microEveryMin: 15, longEveryMin: 90, longMin: 10, fullscreen: true });
+  assert.deepEqual(normalizeBreaks({ on: true, microEveryMin: 15, longEveryMin: 90, longMin: 10, fullscreen: true, sound: "chirp" }), { on: true, microEveryMin: 15, longEveryMin: 90, longMin: 10, fullscreen: true, sound: "chirp" });
   assert.equal(BREAKS_DEFAULTS.fullscreen, false);
   const wild = normalizeBreaks({ on: "yes", microEveryMin: 0, longEveryMin: 1e9, longMin: Number.NaN });
   assert.equal(wild.on, false);
@@ -284,6 +307,9 @@ test("a saved config becomes a valid one", () => {
   assert.equal(wild.longEveryMin, 240);
   assert.equal(wild.longMin, BREAKS_DEFAULTS.longMin);
   assert.equal(normalizeBreaks({ fullscreen: "yes" }).fullscreen, false);
+  // No sound unless one was chosen (#276).
+  assert.equal(normalizeBreaks({ on: true }).sound, "off");
+  assert.equal(normalizeBreaks({ sound: "loud" }).sound, "off");
 });
 
 test("a fullscreen app holds breaks back unless they may show over it; a window rule still does (#177)", () => {

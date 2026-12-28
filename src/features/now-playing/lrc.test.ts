@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SHORT_GAP, cacheKey, closedIndex, closedLine, closedLinePair, foundOf, lineAt, lookupAllowed, lyricsOf, parseLrc, pickRecord, searchTerms, untilNext, withExtra } from "./lrc.ts";
+import { MANUAL_LYRICS_MAX_CHARS, MANUAL_LYRICS_MAX_SONGS, MANUAL_LYRICS_MAX_TOTAL_CHARS, SHORT_GAP, cacheKey, closedIndex, closedLine, closedLinePair, draftShows, foundOf, lineAt, lookupAllowed, lyricsOf, manualEntryKey, normalizeManualLyrics, parseLrc, parseManualLyrics, pickRecord, searchTerms, setManualLyricsEntry, sungIndex, untilNext, withExtra } from "./lrc.ts";
 
 test("parses stamps, repeats, offset and tags", () => {
   const lines = parseLrc("[ar:Someone]\n[ti:Song]\n[00:12.50]First\r\n[00:05.00][01:02.3]Chorus  again\n[00:20.000]\nno stamp\n[1:03:5]x");
@@ -192,4 +192,110 @@ test("a short pause keeps the line sung before it in the closed notch, a long on
   // A pause of exactly SHORT_GAP is a long one.
   assert.equal(closedIndex([{ time: 0, text: "A" }, { time: 1, text: "" }, { time: 1 + SHORT_GAP, text: "B" }], 1), 1);
   assert.equal(closedIndex([{ time: 0, text: "A" }, { time: 1, text: "" }, { time: SHORT_GAP, text: "B" }], 1), 0);
+});
+
+test("manual lyrics accept synced LRC and plain text, and normalize storage safely (#255)", () => {
+  assert.equal(parseManualLyrics("   \n\t "), null);
+  assert.deepEqual(parseManualLyrics("[00:05.00]First\n[00:10.00]Second"), {
+    kind: "synced",
+    lines: [{ time: 5, text: "First" }, { time: 10, text: "Second" }],
+    manual: true,
+  });
+  assert.deepEqual(parseManualLyrics("\n  Line one  \n\n\n  Line two\n\n"), {
+    kind: "plain",
+    lines: ["Line one", "", "Line two"],
+    manual: true,
+  });
+  // Normalize drops non-string or blank values and caps length and song count.
+  assert.deepEqual(normalizeManualLyrics(null), {});
+  assert.deepEqual(normalizeManualLyrics(["bad"]), {});
+  assert.deepEqual(normalizeManualLyrics({ a: "  ok  ", b: "   ", c: 42 }), { a: "ok" });
+  const long = "x".repeat(MANUAL_LYRICS_MAX_CHARS + 50);
+  assert.equal(normalizeManualLyrics({ a: long }).a.length, MANUAL_LYRICS_MAX_CHARS);
+
+  // Setting, updating LRU order, deleting and capping entries.
+  let map = setManualLyricsEntry({}, "k1", "first");
+  map = setManualLyricsEntry(map, "k2", "second");
+  map = setManualLyricsEntry(map, "k1", "updated");
+  assert.deepEqual(Object.keys(map), ["k2", "k1"]);
+  assert.equal(map.k1, "updated");
+  assert.equal(setManualLyricsEntry(map, "missing", ""), map);
+  assert.deepEqual(setManualLyricsEntry(map, "k1", "   "), { k2: "second" });
+
+  let full: Record<string, string> = {};
+  for (let i = 0; i < MANUAL_LYRICS_MAX_SONGS + 5; i++) full = setManualLyricsEntry(full, `s${i}`, `line ${i}`);
+  assert.equal(Object.keys(full).length, MANUAL_LYRICS_MAX_SONGS);
+  assert.equal("s0" in full, false);
+  assert.equal(`s${MANUAL_LYRICS_MAX_SONGS + 4}` in full, true);
+
+  // Total character budget caps storage at 1 million characters even with max-length tracks.
+  const big = "a".repeat(MANUAL_LYRICS_MAX_CHARS);
+  let heavy: Record<string, string> = {};
+  for (let i = 0; i < 60; i++) heavy = setManualLyricsEntry(heavy, `t${i}`, big);
+  const totalChars = Object.entries(heavy).reduce((n, [k, v]) => n + k.length + v.length, 0);
+  assert.ok(totalChars <= MANUAL_LYRICS_MAX_TOTAL_CHARS);
+  assert.equal("t0" in heavy, false);
+  assert.equal("t59" in heavy, true);
+  const normalized = normalizeManualLyrics(Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`n${i}`, big])));
+  const normChars = Object.entries(normalized).reduce((n, [k, v]) => n + k.length + v.length, 0);
+  assert.ok(normChars <= MANUAL_LYRICS_MAX_TOTAL_CHARS);
+  assert.equal("n59" in normalized, true);
+});
+
+test("a typed line without a stamp goes on with the stamped one above it (#255)", () => {
+  const rows = (raw: string) => {
+    const lyrics = parseManualLyrics(raw);
+    return lyrics?.kind === "synced" ? lyrics.lines.map((l) => [l.time, l.text]) : lyrics;
+  };
+  assert.deepEqual(rows("[00:05.00]First half\r\nsecond half\r\n\r\n[00:10.00]Next"), [[5, "First half second half"], [10, "Next"]]);
+  // The offset still moves the lines when a credit follows it, and a section name does not take the line under it along.
+  assert.deepEqual(rows("[offset:2000]\nWords by someone\n[00:05.00]First\n[Chorus]\nand on\n[Both] again"), [[3, "First and on [Both] again"]]);
+});
+
+test("typed lyrics are found again when a crossfade changes the length, either way (#255)", () => {
+  const key = (duration: number) => cacheKey("Foto kita blur", "Someone", duration);
+  assert.equal(manualEntryKey({ [key(271)]: "a" }, key(264)), key(271));
+  assert.equal(manualEntryKey({ [key(264)]: "a" }, key(271)), key(264));
+  // Its own text first, then the closest one, at most 14 s away; never another song's.
+  assert.equal(manualEntryKey({ [key(264)]: "a", [key(265)]: "b" }, key(264)), key(264));
+  assert.equal(manualEntryKey({ [key(268)]: "a", [key(276)]: "b" }, key(264)), key(268));
+  assert.equal(manualEntryKey({ [key(264)]: "a" }, key(250)), key(264));
+  assert.equal(manualEntryKey({ [key(264)]: "a" }, key(249)), key(249));
+  assert.equal(manualEntryKey({ [cacheKey("Bintang 5", "Someone", 264)]: "a" }, key(265)), key(265));
+});
+
+test("lyrics typed before the player tells the song's length are found once it does, and the other way round (#255)", () => {
+  const key = (duration: number) => cacheKey("Foto kita blur", "Someone", duration);
+  assert.equal(manualEntryKey({ [key(0)]: "a" }, key(264)), key(0));
+  assert.equal(manualEntryKey({ [key(264)]: "a" }, key(0)), key(264));
+  // A text whose length is known and fits goes first, in any order.
+  assert.equal(manualEntryKey({ [key(0)]: "a", [key(268)]: "b" }, key(264)), key(268));
+  assert.equal(manualEntryKey({ [key(268)]: "b", [key(0)]: "a" }, key(264)), key(268));
+  // The empty editor stays while the length arrives.
+  assert.equal(draftShows({ key: key(0), opened: "", text: "" }, key(264)), true);
+  assert.equal(draftShows({ key: key(0), opened: "", text: "" }, cacheKey("Bintang 5", "Someone", 264)), false);
+});
+
+test("the sung line is never looked up with another song's index (#255)", () => {
+  const long = parseLrc(Array.from({ length: 60 }, (_, i) => `[${String(Math.floor((i * 3) / 60)).padStart(2, "0")}:${String((i * 3) % 60).padStart(2, "0")}]a${i}`).join("\n"));
+  const short = parseLrc("[00:01]b0\n[00:04]b1");
+  assert.equal(sungIndex({ lines: long, index: 56 }, long, 0), 56);
+  // The draw that brings the next song's typed text still has the index of the last one's.
+  assert.equal(sungIndex({ lines: long, index: 56 }, short, 5), 1);
+  assert.equal(sungIndex({ lines: long, index: 56 }, short, 0), -1);
+  assert.equal(sungIndex(null, short, 2), 0);
+  assert.equal(sungIndex({ lines: long, index: 56 }, null, 5), -1);
+});
+
+test("an editor with nothing new to save shows only over its own song (#255)", () => {
+  // A saved text cut at the limit can end in a space.
+  const empty = { key: "a", opened: "", text: "" }, edit = { key: "a", opened: "Saved ", text: "Saved " };
+  assert.equal(draftShows(empty, "a"), true);
+  assert.equal(draftShows(empty, "b"), false);
+  assert.equal(draftShows(edit, "b"), false);
+  assert.equal(draftShows({ ...empty, text: "Typed" }, "b"), true);
+  assert.equal(draftShows({ ...edit, text: "Saved, and more" }, "b"), true);
+  // A stray space, or a saved text cleared and left: neither can be saved.
+  assert.equal(draftShows({ ...empty, text: " \n" }, "b"), false);
+  assert.equal(draftShows({ ...edit, text: "" }, "b"), false);
 });

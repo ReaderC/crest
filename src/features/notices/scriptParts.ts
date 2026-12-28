@@ -53,6 +53,15 @@ export function applyPart(list: ScriptPart[], m: PartMessage, now: number): Scri
   return out;
 }
 
+/** The part `x` px into a row of parts `widths` wide and `gap` apart, split halfway between two; right to left the first is at the right end. Null for no pointer or no part. */
+export function partAt(x: number | null, widths: number[], gap: number, rtl: boolean): number | null {
+  if (x === null || !widths.length) return null;
+  const from = rtl ? widths.reduce((sum, w) => sum + w + gap, -gap) - x : x;
+  let end = -gap / 2;
+  const i = widths.findIndex((w) => from < (end += w + gap));
+  return i < 0 ? widths.length - 1 : i;
+}
+
 /** When the next part expires, null when none does. */
 export const nextExpiry = (list: ScriptPart[]): number | null =>
   list.reduce<number | null>((t, p) => (p.expires !== null && (t === null || p.expires < t) ? p.expires : t), null);

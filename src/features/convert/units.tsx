@@ -1,8 +1,8 @@
-import { useState } from "react";
 import { createStore } from "../../lib/store";
 import { ArrowsLeftRight } from "../../ui/iconset";
 import { Segmented, Select } from "../../ui/controls";
 import { locale, t } from "../../i18n";
+import { useAmount } from "./amount";
 import { parseAmount } from "./parse";
 
 /*
@@ -100,7 +100,7 @@ export function UnitsPanel() {
   const [from, to] = Array.isArray(pair) && pair.length === 2 && pair.every((id) => units[cat].some((u) => u.id === id)) ? pair : defaults[cat];
   const setCat = (c: Category) => last.set((s) => ({ ...s, cat: c }));
   const setPair = (p: [string, string]) => last.set((s) => ({ cat, pairs: { ...s?.pairs, [cat]: p } }));
-  const [input, setInput] = useState("100");
+  const [input, setInput] = useAmount("units");
 
   const value = parseAmount(input, locale());
   const result = value === null ? null : convertUnit(cat, value, from, to);
