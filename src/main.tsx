@@ -42,6 +42,7 @@ import { startBarPanels } from "./features/taskbar/barPanels";
 import { WidgetSources, startBarShare } from "./features/taskbar/feed";
 import { startWallpaperShow } from "./features/wallpapers/store";
 import { startSettingsBridge } from "./features/settings/window/shared";
+import { startSettingsNews } from "./features/settings/newsStore";
 import { startPomeloWheel } from "./features/pomelo/store";
 import { demo, showcase } from "./dev/showcase-data";
 import { startShowcase } from "./dev/showcase";
@@ -86,6 +87,7 @@ startTaskbar();
 startBarPanels();
 startBarShare();
 startSettingsBridge();
+startSettingsNews();
 startWallpaperShow();
 
 // Send display settings (monitor, fullscreen, offset, window top, gaming) to Rust on start and on every change.
@@ -94,7 +96,7 @@ let lastDisplay = "";
 let lastScale = 100;
 const syncDisplay = () => {
   const { display, gaming, behavior } = settings.get();
-  const rules = JSON.stringify([behavior.rules, behavior.apps, behavior.scale, behavior.behind]);
+  const rules = JSON.stringify([behavior.rules, behavior.apps, behavior.scale, behavior.behind, behavior.edgePadding]);
   const key = `${rules}|${display.monitor}|${display.monitorMode}|${display.monitorBehavior}|${display.offset}|${placementKey()}|${gaming.mode}|${gaming.monitor}|${JSON.stringify(roomStrips())}`;
   if (key === lastDisplay) return;
   lastDisplay = key;
