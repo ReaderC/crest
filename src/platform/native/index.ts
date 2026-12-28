@@ -239,11 +239,11 @@ export function onTrayOpen(handler: (tab: string | null) => void): () => void {
 
 /**
  * true: the window takes keyboard focus (after opening via shortcut).
- * false: focus goes back to the previous app if we still have it.
+ * false: focus goes back to the previous app if we still have it: the notch closed, or `kept` open with Behind on goes back under the windows.
  */
-export function keyboardFocus(focus: boolean) {
+export function keyboardFocus(focus: boolean, kept = false) {
   // The notch's focus only: another window (the Vault's PIN entry in the settings) already has the keyboard.
-  if (isNative && isNotchWindow) void invoke("keyboard_focus", { focus });
+  if (isNative && isNotchWindow) void invoke("keyboard_focus", { focus, kept });
 }
 
 /** WebView2 memory target: low while the notch sits closed, normal otherwise. */

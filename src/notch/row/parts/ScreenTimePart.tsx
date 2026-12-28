@@ -5,7 +5,7 @@ import { locale, t } from "../../../i18n";
 import { settings } from "../../../settings/store";
 import { Hourglass } from "../../../ui/iconset";
 import { addDays, startOfDay } from "../../../features/calendar/model";
-import { calendar } from "../../../features/calendar/store";
+import { useCalendarData } from "../../../features/calendar/store";
 import { TIMELINE_W, TimelineFace } from "../../../features/screentime/DayStrip";
 import { dayEvents } from "../../../features/screentime/day";
 import {
@@ -93,7 +93,7 @@ export function useDayPart(on: boolean): Part {
   const running = runningSpan(timer.use(), now);
   const place = settings.use((s) => s.weather);
   const recording = settings.use((s) => s.screenTime.on);
-  const data = calendar.use((c) => c.data);
+  const data = useCalendarData();
   const today = screenToday.use();
   if (!on) return null;
   const day = startOfDay(now);

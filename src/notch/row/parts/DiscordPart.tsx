@@ -3,34 +3,58 @@ import { MicrophoneSlash, SpeakerSimpleSlash } from "../../../ui/iconset";
 import type { DiscordCall } from "../../../platform/services";
 import { Equalizer, RELEASE_CAPTURE_MS } from "../../../features/now-playing/Equalizer";
 import { GuildIcon } from "../../../features/discord/DiscordView";
-import { discordEqualizer, speakerView, type SpeakerView } from "../../../features/discord/speakers";
-import { CAPTION_FONT, measureText } from "../measure";
+import { DISCORD_WIDTH, discordEqualizer, discordPartWidth, speakerView, type ExtraHold, type SpeakerView } from "../../../features/discord/speakers";
+import { CAPTION_FONT, measureTabular } from "../measure";
 
-/** Server icon, gap, and a 16 px box for the state. Also the side edge's width with Speakers on. */
-export const DISCORD_WIDTH = 20 + 4 + 16;
+export { DISCORD_WIDTH };
 
-/** Reserve both faces and a two-digit badge for the whole call, including the gaps and badge padding. */
-export function discordWidth(showSpeakers: boolean): number {
-  return showSpeakers ? DISCORD_WIDTH + 24 + 4 + measureText("+99", CAPTION_FONT) + 8 : DISCORD_WIDTH;
+const EMPTY_VIEW: SpeakerView = { slots: [], extra: 0, extras: [], next: null };
+
+function sameView(a: SpeakerView, b: SpeakerView): boolean {
+  if (a.extra !== b.extra || a.slots.length !== b.slots.length) return false;
+  for (let i = 0; i < a.slots.length; i++) {
+    if (a.slots[i]?.member.id !== b.slots[i]?.member.id || a.slots[i]?.member.avatar !== b.slots[i]?.member.avatar) return false;
+  }
+  return true;
 }
 
-function SpeakerFaces({ call, side }: { call: DiscordCall; side: boolean }) {
-  const { members } = call;
-  const slots = useRef<SpeakerView["slots"]>([]);
-  const [view, setView] = useState<SpeakerView>({ slots: [], extra: 0, next: null });
+/** Width for the Discord part: reserves room for two faces while Speakers is on, adding the held "+N" badge only when present. */
+export function discordWidth(showSpeakers: boolean, view?: Pick<SpeakerView, "slots" | "extra"> | null): number {
+  return discordPartWidth(showSpeakers, view ?? null, (text) => measureTabular(text, CAPTION_FONT));
+}
+
+/** Tracks active and recently held speakers (including overflow count) for the current voice channel. */
+export function useSpeakerView(call: DiscordCall | null, active: boolean, side = false): SpeakerView {
+  const channelId = active && call ? call.channelId : null;
+  const members = active && call ? call.members : null;
+  const state = useRef<{ channelId: string | null; slots: SpeakerView["slots"]; extras: ExtraHold[] }>({ channelId: null, slots: [], extras: [] });
+  const [view, setView] = useState<SpeakerView>(EMPTY_VIEW);
+
   useLayoutEffect(() => {
+    if (!channelId || !members) {
+      state.current = { channelId: null, slots: [], extras: [] };
+      setView((prev) => (prev === EMPTY_VIEW ? prev : EMPTY_VIEW));
+      return;
+    }
+    if (state.current.channelId !== channelId) {
+      state.current = { channelId, slots: [], extras: [] };
+    }
     let timer: number | undefined;
     function update() {
       const now = Date.now();
-      const current = speakerView(slots.current, members, now, RELEASE_CAPTURE_MS, side);
-      slots.current = current.slots;
-      setView(current);
-      if (current.next !== null) timer = window.setTimeout(update, current.next - now);
+      const current = speakerView(state.current.slots, members!, now, RELEASE_CAPTURE_MS, side, state.current.extras);
+      state.current = { channelId, slots: current.slots, extras: current.extras };
+      setView((prev) => (sameView(prev, current) ? prev : current));
+      if (current.next !== null) timer = window.setTimeout(update, Math.max(0, current.next - now));
     }
     update();
     return () => window.clearTimeout(timer);
-  }, [members, side]);
+  }, [channelId, members, side]);
 
+  return active && call ? view : EMPTY_VIEW;
+}
+
+function SpeakerFaces({ call, view }: { call: DiscordCall; view: SpeakerView }) {
   if (!view.slots.some(Boolean)) return <GuildIcon call={call} size={20} />;
   return (
     <span className="flex min-w-0 items-center gap-1">
@@ -40,7 +64,7 @@ function SpeakerFaces({ call, side }: { call: DiscordCall; side: boolean }) {
         </span>
       ))}
       {view.extra > 0 && (
-        <span className="truncate rounded-full bg-green/20 px-1 text-caption font-medium leading-4 text-green" title={`+${view.extra}`}>
+        <span className="shrink-0 rounded-full bg-green/20 px-1 text-caption font-medium leading-4 text-green tabular" title={`+${view.extra}`}>
           +{view.extra}
         </span>
       )}
@@ -48,11 +72,25 @@ function SpeakerFaces({ call, side }: { call: DiscordCall; side: boolean }) {
   );
 }
 
-export function DiscordPart({ call, paused, showSpeakers = false, side = false }: { call: DiscordCall; paused: boolean; showSpeakers?: boolean; side?: boolean }) {
+export function DiscordPart({
+  call,
+  paused,
+  showSpeakers = false,
+  side = false,
+  view,
+}: {
+  call: DiscordCall;
+  paused: boolean;
+  showSpeakers?: boolean;
+  side?: boolean;
+  view?: SpeakerView;
+}) {
+  const internal = useSpeakerView(call, showSpeakers && !view, side);
+  const activeView = view ?? internal;
   const eq = discordEqualizer(call, paused, showSpeakers);
   return (
     <span className={showSpeakers && !side ? "flex w-full shrink-0 items-center justify-between gap-1" : "flex shrink-0 items-center gap-1"}>
-      {showSpeakers ? <SpeakerFaces key={call.channelId} call={call} side={side} /> : <GuildIcon call={call} size={20} />}
+      {showSpeakers ? <SpeakerFaces call={call} view={activeView} /> : <GuildIcon call={call} size={20} />}
       <span className="flex w-4 shrink-0 items-center justify-center">
         {call.deaf ? (
           <SpeakerSimpleSlash size={15} weight="fill" className="text-red" />

@@ -14,7 +14,7 @@ import { useGamingLive } from "../../features/system/gaming";
 import { usage } from "../../features/usage/store";
 import { Dots, dotsWidth, usePrivacyDots } from "../../features/privacy/PrivacyDots";
 import { naturalWidth, planVisible, type PlacedPart, type RowItem } from "./layout";
-import { besideLyric, closedLyricsActive, lyricsButtonAllows, partTool, pausedMusicVisibility, shownWhileMusicOnly, trackCaption } from "./parts";
+import { besideLyric, closedLyricsActive, eyesWhite, lyricsButtonAllows, partTool, pausedMusicVisibility, shownWhileMusicOnly, trackCaption } from "./parts";
 import { useRowVisible } from "./visibility";
 import { CAPTION_FONT, fontEpoch, measureText } from "./measure";
 import { Carousel } from "./Carousel";
@@ -23,13 +23,14 @@ import { RING, RING_GAP, Ring, ringProps, ringProviders } from "./parts/Rings";
 import { READING_GAP, ReadingView, readingWidth, useReadings } from "./parts/Readings";
 import { Clock, clockWidth } from "./parts/Clock";
 import { TimerPart, timerWidth } from "./parts/TimerPart";
-import { DiscordPart, discordWidth } from "./parts/DiscordPart";
+import { DiscordPart, discordWidth, useSpeakerView } from "./parts/DiscordPart";
 import { GithubPart, githubWidth, useGithubToday } from "./parts/GithubPart";
 import { LeetcodePart, leetcodeWidth, useLeetcodeToday } from "./parts/LeetcodePart";
 import { WeatherPart, useWeatherNow, weatherWidth } from "./parts/WeatherPart";
 import { NextEventPart, nextEventWidth, useNextEvent } from "./parts/NextEventPart";
 import { ScriptParts, scriptPartsWidth } from "./parts/ScriptPart";
 import { scriptParts } from "../../features/notices/store";
+import { usePluginParts } from "../../features/plugins/store";
 import { Coffee } from "../../ui/iconset";
 import { t } from "../../i18n";
 import { awake, powerTimer } from "../../features/overview/store";
@@ -87,6 +88,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const playing = useHeld(!!np?.isPlaying, RELEASE_CAPTURE_MS);
   const running = timer.use().endsAt !== null;
   const call = useDiscordCall();
+  const discordSpeakers = useSpeakerView(call, speakers && !!call && closed.parts.discord, false);
   const rings = ringProviders(usage.use().providers);
   const gaming = useGamingLive();
   const readings = useReadings(closed, gaming);
@@ -98,6 +100,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const weather = useWeatherNow(closed.parts.weather);
   const next = useNextEvent();
   const scripted = scriptParts.use();
+  const plugged = usePluginParts(closed.parts.plugin);
   const dl = downloads.use();
   const screen = useScreenTimePart(closed.parts.screentime);
   const day = useDayPart(closed.parts.timeline);
@@ -123,7 +126,7 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
   const fixed = (id: string, width: number, draw: () => ReactNode) => parts.push({ item: { id, kind: "fixed", width }, draw });
   if (np && shown.cover) fixed("cover", 20, () => <LiveArtwork artwork={np.artwork} />);
   // The eyes stand beside the cover, and are the first to make room (layout.ts DROP_ORDER); a sung line or music-only mode takes the row alone.
-  if (closed.eyes && !lyricOnly && !musicOnly) fixed("eyes", EYES_WIDTH, () => <Eyes paused={covered} />);
+  if (closed.eyes && !lyricOnly && !musicOnly) fixed("eyes", EYES_WIDTH, () => <Eyes paused={covered} white={eyesWhite(closed.eyesColor, !!np && playing)} />);
   if (lyricOnly) {
     const text = measureText(lyricOnly.main);
     const subText = lyricOnly.sub ? measureText(lyricOnly.sub, CAPTION_FONT) : 0;
@@ -136,13 +139,14 @@ export function CompactRow({ room, scale, covered, onWidth }: { room: number; sc
     if (lyricOnly && !besideLyric(id, gaming)) continue;
     if (!lyricOnly && musicOnly && !shownWhileMusicOnly(id, gaming, !!titleLyric)) continue;
     if (id === "timer" && running) fixed(id, timerWidth(timer.get().duration), () => <TimerPart paused={covered} />);
-    else if (id === "discord" && call) fixed(id, discordWidth(speakers), () => <DiscordPart call={call} paused={covered} showSpeakers={speakers} />);
+    else if (id === "discord" && call) fixed(id, discordWidth(speakers, discordSpeakers), () => <DiscordPart call={call} paused={covered} showSpeakers={speakers} view={discordSpeakers} />);
     else if (id === "equalizer" && np && playing) fixed(id, 16, () => <Equalizer playing={np.isPlaying && !covered} />);
     else if (id === "github" && gh) fixed(id, githubWidth(gh.count), () => <GithubPart count={gh.count} level={gh.level} />);
     else if (id === "leetcode" && lc) fixed(id, leetcodeWidth(lc.count), () => <LeetcodePart count={lc.count} level={lc.level} />);
     else if (id === "weather" && weather) fixed(id, weatherWidth(), () => <WeatherPart now={weather} />);
     else if (id === "calendar" && next) fixed(id, nextEventWidth(next.text), () => <NextEventPart text={next.text} color={next.color} />);
     else if (id === "script" && scripted.length) fixed(id, scriptPartsWidth(scripted), () => <ScriptParts parts={scripted} />);
+    else if (id === "plugin" && plugged.length) fixed(id, scriptPartsWidth(plugged), () => <ScriptParts parts={plugged} />);
     else if (id === "screentime" && screen) fixed(id, screen.width, screen.draw);
     else if (id === "timeline" && day) fixed(id, day.width, day.draw);
     else if (id === "bluetooth" && bt) fixed(id, bt.width, bt.draw);

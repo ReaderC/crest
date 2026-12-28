@@ -1,6 +1,6 @@
 import {
   AppWindow, ArrowsLeftRight, BatteryFull, Bluetooth, CalendarBlank, ChartDonut, ChartLineUp, ChatCircle, CheckCircle, Clock, ClockClockwise, CloudSun, Coffee, Cloud, Cpu, CurrencyDollar, DownloadSimple, Gauge,
-  GlobeHemisphereWest, HardDrives, GithubLogo, Hourglass, ImageSquare, Microphone, MusicNote, NotePencil, NumberSquareOne, SunHorizon, TerminalWindow, Thermometer, Timer, Waveform,
+  GlobeHemisphereWest, HardDrives, GithubLogo, Hourglass, ImageSquare, Microphone, MusicNote, NotePencil, NumberSquareOne, PuzzlePiece, SunHorizon, TerminalWindow, Thermometer, Timer, Waveform,
   type Icon,
 } from "../../ui/iconset";
 import type { Hue } from "../../features/themes/hues";
@@ -43,4 +43,5 @@ export const partInfo: Record<PartId, { label: string; icon: Icon; hue: Hue }> =
   wallpaper: { label: "Hintergrundbild", icon: ImageSquare, hue: "sky" },
   revenue: { label: "Umsatz", icon: CurrencyDollar, hue: "green" },
   cloudflare: { label: "Cloudflare", icon: Cloud, hue: "orange" },
+  plugin: { label: "Plugins", icon: PuzzlePiece, hue: "green" },
 };

@@ -239,8 +239,8 @@ export const osdArmed = (alerts: OsdAlerts): boolean => alerts.hideOsd && alerts
  * Whether the Windows indicator is hidden now: the option is in force and Crest's HUD can show, so not in focus mode nor over a fullscreen
  * app, where status alerts are dropped, and not while a window rule or the hide shortcut hides Crest, which would leave no indicator at all
  * (#50). With `everywhere` on Crest's HUD shows over a fullscreen app and a hidden Crest, so the Windows indicator stays hidden there;
- * focus mode drops the HUD all the same.
+ * focus mode drops the HUD all the same, and a notch `kept` open with its pin has none, as only the closed one draws it.
  */
-export function osdHidden(alerts: OsdAlerts, now: { focus: boolean; fullscreen: boolean; hidden: boolean }): boolean {
-  return osdArmed(alerts) && !now.focus && (alerts.everywhere === true || (!now.fullscreen && !now.hidden));
+export function osdHidden(alerts: OsdAlerts, now: { focus: boolean; fullscreen: boolean; hidden: boolean; kept: boolean }): boolean {
+  return osdArmed(alerts) && !now.focus && !now.kept && (alerts.everywhere === true || (!now.fullscreen && !now.hidden));
 }

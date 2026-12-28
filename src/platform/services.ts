@@ -103,6 +103,11 @@ export interface UsageProvider {
   retryAt?: number | null;
 }
 
+export type AntigravityStatus = "missing" | "ready" | "connected" | "legacy" | "failed";
+export function antigravityConnection(action: "status" | "connect" | "refresh"): Promise<AntigravityStatus> {
+  return invoke<AntigravityStatus>("antigravity_connection", { action });
+}
+
 export function fetchUsage(providers: string[]): Promise<UsageProvider[]> {
   if (isNative) return invoke<UsageProvider[]>("usage_fetch", { providers });
   const now = Date.now();
@@ -555,6 +560,8 @@ export const display = {
     behind?: boolean;
     /** Keep room for the notch (Windows, src/notch/room.ts): the monitors that keep a strip, how far the closed notch reaches in (CSS px), and on which edge. */
     strips?: { monitor: string; reach: number; top: boolean }[];
+    /** Outer screen-edge padding (Windows, #263): 0 to 24 px reserved on all four edges without a bar or notch strip. */
+    edgePadding?: number;
   }) => {
     if (isNative) void invoke("display_apply", { config });
   },
@@ -1618,13 +1625,15 @@ export const taskbar = {
   appVolume: (id: number, step: number): Promise<number | null> => (isNative ? invoke<number | null>("taskbar_app_volume", { id, step }) : Promise.resolve(null)),
   /** Icons of the groups without an entry, by group key (PNG data URL, null = none). */
   icons: (keys: string[]): Promise<Record<string, string | null>> => (isNative ? invoke("taskbar_icons", { keys }) : Promise.resolve({})),
+  /** Opens a file picker to choose a custom icon for a taskbar app (PNG data URL, null when cancelled, #255). */
+  pickIcon: (): Promise<string | null> => (isNative ? invoke<string | null>("taskbar_pick_icon") : Promise.resolve(null)),
   /** Those that Rust had kept from an earlier start, drew again a few seconds after it gave them and found changed; Rust sends them to every bar. */
   onIcons(handler: (icons: Record<string, string | null>) => void): () => void {
     if (!isNative) return () => {};
     const off = getCurrentWebviewWindow().listen<Record<string, string | null>>("taskbar://icons", (e) => handler(e.payload));
     return () => void off.then((f) => f());
   },
-  /** The jump list of the app behind button `key` (a listed group's key or a Start entry's id); "none" for an app Windows keeps none for under an id Crest knows. */
+  /** The jump list of the app behind button `key` (a listed group's key or a pinned app's id); "none" for an app Windows keeps none for under an id Crest knows. */
   jumpList: (key: string): Promise<JumpList> => (isNative ? invoke<JumpList>("taskbar_jump_list", { key }) : Promise.reject("none")),
   /** Opens row `id` of the list `token` with its app. */
   jumpOpen: (token: number, id: number): Promise<void> => (isNative ? invoke("taskbar_jump_open", { token, id }) : Promise.resolve()),
@@ -1923,6 +1932,8 @@ export interface CalendarEvent {
   start: number;
   end: number;
   allDay: boolean;
+  /** Optional per-event `#rrggbb` colour; empty or omitted uses the calendar's colour. */
+  color?: string;
 }
 
 export interface CalendarData {
@@ -2124,8 +2135,8 @@ export function mockPart(p: Partial<PartMessage> & { id: string }) {
 export interface StagedPlugin {
   token: string;
   manifest: PluginManifest;
-  /** The installed version this one replaces. */
-  replaces: string | null;
+  /** The installed plugin this one replaces. */
+  replaces: PluginManifest | null;
 }
 
 export type StorageOp = { op: "get" | "remove"; key: string } | { op: "set"; key: string; value: unknown } | { op: "keys" };

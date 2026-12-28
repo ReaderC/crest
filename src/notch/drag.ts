@@ -109,6 +109,7 @@ export function applyDisplay(offset = pageCss(settings.get().display.offset), y?
     along: windowLength(dock, stale),
     behind: b.behind,
     strips: roomStrips(s),
+    edgePadding: noWinApis ? 0 : b.edgePadding,
   });
 }
 

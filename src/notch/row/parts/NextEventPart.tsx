@@ -11,7 +11,7 @@ export function useNextEvent(): { event: CalendarEvent; color: string; text: str
   const event = calendarNext.use();
   const data = calendar.use((c) => c.data);
   if (!event) return null;
-  const color = data?.calendars.find((c) => c.id === event.calendar)?.color || "var(--color-link)";
+  const color = event.color || data?.calendars.find((c) => c.id === event.calendar)?.color || "var(--color-link)";
   return { event, color, text: `${formatTime(event.start)} ${event.title || t("(Ohne Titel)")}` };
 }
 

@@ -38,8 +38,8 @@ interface ClipboardSource {
   openQr(id: number): Promise<void>;
   subscribe(listener: () => void): () => void;
   copy(id: number): Promise<void>;
-  /** Copies, then pastes into the app that had the keyboard before the notch (or the bar's panel) opened. False: there was none (or a Mac has not allowed Crest to press keys), so it is only copied. */
-  paste(id: number): Promise<boolean>;
+  /** Copies, then pastes into the app that had the keyboard before the notch (or the bar's panel) opened. False: there was none (or a Mac has not allowed Crest to press keys), so it is only copied. `again`: a double click's second click, which copies and pastes nothing and gives that app the keyboard back. */
+  paste(id: number, again: boolean): Promise<boolean>;
   remove(id: number): void;
   clear(): void;
   /** What gets recorded (from the enabled tools); drops entries the mode doesn't keep. */
@@ -73,7 +73,7 @@ function createNative(): ClipboardSource {
       return () => listeners.delete(listener);
     },
     copy: (id) => invoke("clipboard_copy", { id }),
-    paste: (id) => invoke<boolean>("clipboard_paste", { id }),
+    paste: (id, again) => invoke<boolean>("clipboard_paste", { id, again }),
     preview: (id) => invoke<ClipPreview | null>("clipboard_preview", { id }),
     text: (id) => invoke<string | null>("clipboard_text", { id }),
     read: (id, what) => invoke<string | null>("clipboard_read", { id, what }),
@@ -122,7 +122,10 @@ function createMock(): ClipboardSource {
     },
     copy,
     // Nowhere to paste in the browser: only copied.
-    paste: (id) => copy(id).then(() => false),
+    paste: async (id, again) => {
+      if (!again) await copy(id);
+      return false;
+    },
     async preview(id) {
       const item = items.find((i) => i.id === id);
       const [w, h] = item?.text.split(" × ").map(Number) ?? [];

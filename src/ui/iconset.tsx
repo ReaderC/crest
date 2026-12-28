@@ -45,7 +45,7 @@ import {
   TerminalWindow as PhTerminalWindow, TextAa as PhTextAa, TextAlignLeft as PhTextAlignLeft, Thermometer as PhThermometer,
   Timer as PhTimer, Translate as PhTranslate, Trash as PhTrash, Tray as PhTray, Umbrella as PhUmbrella,
   UploadSimple as PhUploadSimple, User as PhUser, VideoCamera as PhVideoCamera, VideoCameraSlash as PhVideoCameraSlash,
-  Wallet as PhWallet, Warning as PhWarning, WarningCircle as PhWarningCircle, Watch as PhWatch, Waveform as PhWaveform,
+  Wallet as PhWallet, Warning as PhWarning, WarningCircle as PhWarningCircle, Watch as PhWatch, Waveform as PhWaveform, Waves as PhWaves,
   WifiHigh as PhWifiHigh, WifiSlash as PhWifiSlash, Wind as PhWind, X as PhX,
   IconBase,
   type Icon,
@@ -294,6 +294,7 @@ export const Warning = material(PhWarning, "Warning");
 export const WarningCircle = material(PhWarningCircle, "WarningCircle");
 export const Watch = material(PhWatch, "Watch");
 export const Waveform = material(PhWaveform, "Waveform");
+export const Waves = material(PhWaves, "Waves");
 export const WifiHigh = material(PhWifiHigh, "WifiHigh");
 export const WifiSlash = material(PhWifiSlash, "WifiSlash");
 export const Wind = material(PhWind, "Wind");

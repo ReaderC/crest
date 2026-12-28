@@ -98,11 +98,14 @@ test("plan visible drops a carousel with no whole item and its gap", () => {
   assert.deepEqual(planVisible(items, 700, 1), planRow(items, 700, 1));
 });
 test("plan row drops wide fixed parts until the rest fits, never running past the row", () => {
-  const items: RowItem[] = [
-    { id: "cover", kind: "fixed", width: 20 }, { id: "timer", kind: "fixed", width: 66 }, { id: "script", kind: "fixed", width: 766 }, { id: "privacy", kind: "fixed", width: 30 },
-  ];
-  const plan = planRow(items, 644, 1);
-  assert.deepEqual(plan.dropped, ["cover", "script"]);
-  assert.deepEqual(plan.parts.map((p) => p.id), ["timer", "privacy"]);
-  assert.ok(plan.parts[plan.parts.length - 1].left + plan.parts[plan.parts.length - 1].width <= 644);
+  // Four custom parts of a full text and a progress bar each, from scripts or from plugins.
+  for (const id of ["script", "plugin"]) {
+    const items: RowItem[] = [
+      { id: "cover", kind: "fixed", width: 20 }, { id: "timer", kind: "fixed", width: 66 }, { id, kind: "fixed", width: 766 }, { id: "privacy", kind: "fixed", width: 30 },
+    ];
+    const plan = planRow(items, 644, 1);
+    assert.deepEqual(plan.dropped, ["cover", id]);
+    assert.deepEqual(plan.parts.map((p) => p.id), ["timer", "privacy"]);
+    assert.ok(plan.parts[plan.parts.length - 1].left + plan.parts[plan.parts.length - 1].width <= 644);
+  }
 });

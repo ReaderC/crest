@@ -1,22 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { animate, motion, useMotionValue, useSpring, type MotionValue } from "motion/react";
-import { springs } from "../../design/motion";
+import { AnimatePresence, animate, motion, useMotionValue, useSpring, type MotionValue } from "motion/react";
+import { crossfade, springs } from "../../design/motion";
 import { useStill } from "../../design/still";
 import { isLinux, notchPointer } from "../../platform/native";
 import { windowShell } from "../../platform/services";
-import { BLINK, EYE, POLL_MS, blinkDelay, gaze, pollsPointer } from "./gaze";
+import { BLINK, EYE, EYES_WIDTH, POLL_MS, blinkDelay, gaze, pollsPointer } from "./gaze";
 
-/** A soft glow in the accent: a small shadow on two small pills, drawn once (only transform and opacity move). */
-const GLOW = "0 0 5px 0 color-mix(in srgb, var(--color-accent) 75%, transparent), 0 0 1px 0 var(--color-accent)";
+/** A soft glow in the eye's own colour: a small shadow on two small pills, drawn once (only transform and opacity move). */
+const GLOW = "0 0 5px 0 color-mix(in srgb, currentColor 75%, transparent), 0 0 1px 0 currentColor";
 
 /**
  * Two glowing eyes in the closed row (#91): they blink every few seconds and their pupils look towards the pointer, wherever it is
  * on the desktop. Mounted only while the row shows with the option on (CompactRow); of that time the pointer is read every POLL_MS
  * only while they can follow it (gaze.ts pollsPointer), and not at all otherwise. With motion standing still (design/still.ts) they
  * look straight ahead and do not blink, as the equalizer stands still; on Linux, where the pointer cannot be read, they only blink.
- * `paused`: faded out under a notice.
+ * `paused`: faded out under a notice. `white`: in the closed notch's text colour (parts.ts eyesWhite), so near white on the black
+ * notch and dark where a light theme colours it.
  */
-export function Eyes({ paused }: { paused: boolean }) {
+export function Eyes({ paused, white }: { paused: boolean; white: boolean }) {
   const still = useStill();
   const [hidden, setHidden] = useState(false);
   useEffect(() => windowShell.onHidden(setHidden), []);
@@ -65,17 +66,22 @@ export function Eyes({ paused }: { paused: boolean }) {
     return () => window.clearTimeout(id);
   }, [blinks, lid]);
 
+  const ink = white ? "text-label" : "text-accent";
   return (
-    <div ref={ref} aria-hidden className="flex items-center" style={{ gap: EYE.gap }}>
-      <Eye lid={lid} x={x} y={y} />
-      <Eye lid={lid} x={x} y={y} />
+    <div ref={ref} aria-hidden className="relative" style={{ width: EYES_WIDTH, height: EYE.h }}>
+      <AnimatePresence initial={false}>
+        <motion.div key={ink} className={`absolute inset-0 flex ${ink}`} style={{ gap: EYE.gap }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={crossfade}>
+          <Eye lid={lid} x={x} y={y} />
+          <Eye lid={lid} x={x} y={y} />
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }
 
 function Eye({ lid, x, y }: { lid: MotionValue<number>; x: MotionValue<number>; y: MotionValue<number> }) {
   return (
-    <motion.span className="relative block overflow-hidden rounded-full bg-accent" style={{ width: EYE.w, height: EYE.h, scaleY: lid, boxShadow: GLOW }}>
+    <motion.span className="relative block overflow-hidden rounded-full bg-current" style={{ width: EYE.w, height: EYE.h, scaleY: lid, boxShadow: GLOW }}>
       <motion.span
         className="absolute rounded-full bg-black/70"
         style={{ width: EYE.pupil, height: EYE.pupil, left: (EYE.w - EYE.pupil) / 2, top: (EYE.h - EYE.pupil) / 2, x, y }}

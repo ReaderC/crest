@@ -1,6 +1,6 @@
 // Settings model of the closed notch's row: which parts show and in what order. Pure, so the saved shape can be repaired (and tested) without the app around it.
 
-export const PART_IDS = ["timer", "discord", "rings", "title", "readings", "equalizer", "clock", "github", "leetcode", "calendar", "script", "downloads", "weather", "disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "crypto", "temps", "bluetooth", "keepawake", "unread", "screentime", "timeline", "wallpaper", "revenue", "cloudflare"] as const;
+export const PART_IDS = ["timer", "discord", "rings", "title", "readings", "equalizer", "clock", "github", "leetcode", "calendar", "script", "downloads", "weather", "disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "crypto", "temps", "bluetooth", "keepawake", "unread", "screentime", "timeline", "wallpaper", "revenue", "cloudflare", "plugin"] as const;
 export type PartId = (typeof PART_IDS)[number];
 /** Widgets of Crest's bar alone: the closed row draws nothing for them, and its settings do not list them. */
 export const BAR_ONLY: readonly PartId[] = ["disk", "processes", "battery", "mic", "stopwatch", "todo", "note", "progress", "date", "world", "currency", "crypto", "temps", "keepawake", "unread", "wallpaper", "revenue", "cloudflare"];
@@ -17,8 +17,10 @@ export const PET_SIZE = { min: 32, max: 96, default: 48 } as const;
 export const NEST_GAP = 20;
 /** A click makes the pet this much bigger, until the pointer leaves it. */
 export const NEST_ZOOM = 1.5;
+/** The eyes' colour (#150): the row's accent, which a paused song keeps; the same while music plays and white otherwise; or always white. */
+export type EyesColor = "accent" | "cover" | "white";
 /** `eyes`: two glowing eyes in the closed row that blink and look towards the pointer (#91, src/notch/eyes). */
-export interface ClosedSettings { order: PartId[]; parts: Record<PartId, boolean>; readings: Record<ReadingKey, boolean>; clockSeconds: boolean; clockDate: boolean; batteryTime: boolean; lineProgress: boolean; quotaAlerts: boolean; downloadAlerts: boolean; statusAlerts: StatusAlerts; pet: PetSettings; eyes: boolean }
+export interface ClosedSettings { order: PartId[]; parts: Record<PartId, boolean>; readings: Record<ReadingKey, boolean>; clockSeconds: boolean; clockDate: boolean; batteryTime: boolean; lineProgress: boolean; quotaAlerts: boolean; downloadAlerts: boolean; statusAlerts: StatusAlerts; pet: PetSettings; eyes: boolean; eyesColor: EyesColor }
 /** CPU, RAM and GPU in the closed row: the part's switches choose, in gaming mode too (#178); gaming mode with the part off shows all three. */
 export function shownLoads(closed: ClosedSettings, gaming: boolean): ("cpu" | "ram" | "gpu")[] {
   return (["cpu", "ram", "gpu"] as const).filter((k) => (closed.parts.readings ? closed.readings[k] : gaming));
@@ -35,7 +37,7 @@ export interface StatusAlerts {
 
 export const CLOSED_DEFAULTS: ClosedSettings = {
   order: [...PART_IDS],
-  parts: { timer: true, discord: true, rings: true, title: false, readings: false, equalizer: true, clock: false, github: false, leetcode: false, calendar: false, script: false, downloads: true, weather: false, disk: false, processes: false, battery: false, mic: false, stopwatch: false, todo: false, note: false, progress: false, date: false, world: false, currency: false, crypto: false, temps: false, bluetooth: false, keepawake: false, unread: false, screentime: false, timeline: false, wallpaper: false, revenue: false, cloudflare: false },
+  parts: { timer: true, discord: true, rings: true, title: false, readings: false, equalizer: true, clock: false, github: false, leetcode: false, calendar: false, script: false, downloads: true, weather: false, disk: false, processes: false, battery: false, mic: false, stopwatch: false, todo: false, note: false, progress: false, date: false, world: false, currency: false, crypto: false, temps: false, bluetooth: false, keepawake: false, unread: false, screentime: false, timeline: false, wallpaper: false, revenue: false, cloudflare: false, plugin: false },
   readings: { cpu: true, ram: true, gpu: true, net: false, power: false, battery: false, temp: false },
   clockSeconds: false, clockDate: false, batteryTime: false, lineProgress: true, quotaAlerts: true, downloadAlerts: true,
   statusAlerts: {
@@ -43,7 +45,7 @@ export const CLOSED_DEFAULTS: ClosedSettings = {
     lock: true, insert: false, mic: true, focus: true, clip: false, hideOsd: false, everywhere: false,
   },
   pet: { id: null, size: PET_SIZE.default, side: "right" },
-  eyes: false,
+  eyes: false, eyesColor: "accent",
 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -63,7 +65,7 @@ export function normalizeClosed(saved: unknown): ClosedSettings {
     downloadAlerts: bool(s.downloadAlerts, d.downloadAlerts),
     statusAlerts: Object.fromEntries(Object.entries(d.statusAlerts).map(([k, v]) => [k, bool(alerts[k], v)])) as unknown as StatusAlerts,
     pet: normalizePet(s.pet),
-    eyes: bool(s.eyes, d.eyes),
+    eyes: bool(s.eyes, d.eyes), eyesColor: s.eyesColor === "cover" || s.eyesColor === "white" ? s.eyesColor : d.eyesColor,
   };
 }
 
@@ -112,6 +114,9 @@ export function pausedMusicVisibility(isPlaying: boolean, hide: HideWhenPaused):
   if (isPlaying) return { cover: true, title: true, lyrics: true };
   return { cover: !hide.cover, title: !hide.title, lyrics: !hide.lyrics };
 }
+
+/** Whether the eyes are white: always with White, and with Cover while no music plays (#150). */
+export const eyesWhite = (color: EyesColor, playing: boolean) => color === "white" || (color === "cover" && !playing);
 
 /**
  * The tool a part of the closed row opens, with a click or with the hover that opens the notch over it: the cover, the title,

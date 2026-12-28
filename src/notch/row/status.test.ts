@@ -139,7 +139,7 @@ test("level: brightness and out of range readings", () => {
 });
 test("osd: hidden only while the HUD replaces both and can show", () => {
   const on = { volume: true, brightness: true, hideOsd: true };
-  const shown = { focus: false, fullscreen: false, hidden: false };
+  const shown = { focus: false, fullscreen: false, hidden: false, kept: false };
   assert.equal(osdHidden(on, shown), true);
   assert.equal(osdHidden({ ...on, hideOsd: false }, shown), false);
   assert.equal(osdHidden({ ...on, brightness: false }, shown), false);
@@ -150,6 +150,9 @@ test("osd: hidden only while the HUD replaces both and can show", () => {
   // Focus mode drops Crest's HUD, also with the indicators shown everywhere, so Windows' own comes back.
   assert.equal(osdHidden(on, { ...shown, focus: true }), false);
   assert.equal(osdHidden({ ...on, everywhere: true }, { ...shown, focus: true }), false);
+  // Kept open with the pin the notch draws no HUD either: only the closed one does.
+  assert.equal(osdHidden(on, { ...shown, kept: true }), false);
+  assert.equal(osdHidden({ ...on, everywhere: true }, { ...shown, kept: true }), false);
   // Focus mode or a fullscreen app only pause it: the option stays in force, so the process that restores the indicator stays too.
   assert.equal(osdArmed(on), true);
   assert.equal(osdArmed({ ...on, volume: false }), false);

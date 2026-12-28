@@ -44,6 +44,21 @@ export interface VaultCode {
   period: number;
 }
 
+export interface VaultExportResult {
+  path: string;
+  passwords: number;
+  totp: number;
+}
+
+export interface VaultImportResult {
+  needsPassphrase: boolean;
+  addedPasswords: number;
+  addedTotp: number;
+  skipped: number;
+  notImported: number;
+  plaintext: boolean;
+}
+
 /** Last known status; every change reloads it so all views stay in sync. */
 export const vaultStatus = createStore<VaultStatus | null>(null);
 
@@ -79,6 +94,11 @@ export const vault = {
   helloUnlock: () => withHello(() => call<void>("vault_hello_unlock")),
   helloEnable: () => withHello(() => call<void>("vault_hello_enable")),
   helloDisable: () => withHello(() => call<void>("vault_hello_disable")),
+  exportFile: (passphrase: string) =>
+    withHello(() => call<VaultExportResult | null>("vault_export", { passphrase }, false)),
+  importPick: () => withHello(() => call<VaultImportResult | null>("vault_import_pick")),
+  importDecrypt: (passphrase: string) => call<VaultImportResult>("vault_import_decrypt", { passphrase }),
+  importCancel: () => call<void>("vault_import_cancel", {}, false),
 };
 
 /*
@@ -273,6 +293,17 @@ const mock = (() => {
         case "vault_scan":
           pending = { issuer: "GitHub", account: demo ? "alex@example.com" : "linus@hey.com" };
           return pending as T;
+        case "vault_export":
+          need(true);
+          return null as T;
+        case "vault_import_pick":
+          need(true);
+          return null as T;
+        case "vault_import_decrypt":
+          need(true);
+          return { needsPassphrase: false, addedPasswords: 0, addedTotp: 0, skipped: 0, notImported: 0, plaintext: false } as T;
+        case "vault_import_cancel":
+          return undefined as T;
       }
       return undefined as T;
     },

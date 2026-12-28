@@ -498,7 +498,7 @@ export function Notch() {
     if (powerOut) revealPower(true);
     // With Behind on, the notch stays on top while the pointer is on it, and a panel opened from the card until it closes; one kept open goes back under.
     else if (status === "closed" || windowHidden || kept) revealPower(false);
-    // A panel left open as the window was hidden would come out whole, with buttons no click reaches, and the open shortcut would only close it.
+    // A panel left open as the window was hidden would come out whole, with buttons no click reaches.
     if (powerOut && windowHidden) close();
   }, [powerOut, status, windowHidden, kept, close]);
   // The last ten seconds: the closed notch counts down in its card, with Cancel; the open panel only in Overview.

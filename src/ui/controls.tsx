@@ -1,5 +1,6 @@
 import {
   createContext,
+  isValidElement,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -30,6 +31,17 @@ import { HUE_PILL } from "../features/themes/themes";
 
 /** True inside the settings, whose wider rows Material sizes its controls for (the roomy: variant, with data-roomy on the same root). */
 export const RoomyContext = createContext(false);
+
+/** What is new on the settings page shown, as its rows, small switches and groups are named on screen (features/settings/news.ts): each gets the dot. */
+export const NewsContext = createContext<ReadonlySet<ReactNode>>(new Set());
+
+/**
+ * The red dot of something new. It has a name but no text, which the settings search would read as part of the label beside it. Always
+ * this red: Material's dark one and some themes' are pink.
+ */
+export function NewDot({ className = "" }: { className?: string }) {
+  return <span role="img" aria-label={t("Neu")} className={`size-2 shrink-0 rounded-full bg-[#ff453a] forced-colors:bg-[CanvasText] ${className}`} />;
+}
 
 /** Segmented control with a sliding pill, as a radio group: Tab reaches the chosen segment, arrows move and pick. `id` must be unique per instance. */
 export function Segmented<T extends string>(props: {
@@ -221,9 +233,11 @@ export function Switch({
 
 /** Small labelled switch for an item's own options, inside its row (a closed part's, a bar widget's). */
 export function SubSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  const isNew = useContext(NewsContext).has(label);
   return (
     <span className="flex items-center gap-1.5 text-caption text-label-3 select-none">
       {label}
+      {isNew && <NewDot />}
       <Switch label={label} checked={checked} onChange={onChange} />
     </span>
   );
@@ -244,6 +258,9 @@ export function Row({
 }) {
   // The settings search reads only the label and the hint of its hidden copy: no icon and no control there.
   const indexed = useContext(SearchIndexContext);
+  // A long label comes in a span that lets it wrap.
+  const isNew = useContext(NewsContext).has(isValidElement<{ children?: ReactNode }>(label) ? label.props.children : label);
+  const text = <div data-row-label className="min-w-0 truncate text-body text-label roomy:line-clamp-2 roomy:whitespace-normal">{label}</div>;
   return (
     <div
       data-row
@@ -260,7 +277,14 @@ export function Row({
         </span>
       )}
       <div className="min-w-0 roomy:grow roomy:basis-auto">
-        <div data-row-label className="truncate text-body text-label roomy:line-clamp-2 roomy:whitespace-normal">{label}</div>
+        {isNew ? (
+          <div className="flex items-center gap-2">
+            {text}
+            <NewDot />
+          </div>
+        ) : (
+          text
+        )}
         {/* Width 0 keeps the hint out of the label's own width, so only the label decides when the control drops below it. */}
         {hint && (
           <div data-row-hint className="text-caption text-label-3 [overflow-wrap:anywhere] roomy:mt-0.5 roomy:w-0 roomy:min-w-full roomy:text-label-2">
@@ -284,12 +308,14 @@ export function Group({
   children: ReactNode;
   id?: string;
 }) {
+  const isNew = useContext(NewsContext).has(title);
   return (
     // Only animates when a parent gives the variant labels: never in Crest or in the search's hidden index.
     <motion.section id={id} variants={GROUP_IN} className="scroll-mt-2 roomy:rounded-[24px] roomy:bg-fill-1 roomy:p-2 contours:bg-elevated">
       {title && (
         <h3 className="mb-1 px-3 text-caption font-medium tracking-wide text-label-3 uppercase roomy:mb-0 roomy:px-[14px] roomy:pt-[10px] roomy:pb-[6px] roomy:text-body roomy:font-semibold roomy:tracking-normal roomy:text-primary roomy:normal-case">
           {title}
+          {isNew && <NewDot className="ms-2 inline-block" />}
         </h3>
       )}
       <div className="divide-y divide-separator overflow-hidden rounded-[12px] bg-fill-1 roomy:flex roomy:flex-col roomy:gap-0.5 roomy:divide-y-0 roomy:overflow-visible roomy:rounded-none roomy:bg-transparent">
