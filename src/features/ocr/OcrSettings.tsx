@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, Row, Segmented, Select } from "../../ui/controls";
 import { capture } from "../../platform/services";
 import { lang, locale, t } from "../../i18n";
 import { HotkeyRow } from "../window/WindowSettings";
+import { SearchIndexContext } from "../settings/searchIndex";
 
 /**
  * Settings > Tools: the text recognition tool's shortcut and which OCR reads a screen region.
@@ -81,7 +82,10 @@ let packsCache: string[] | null = null;
 let ocrBusy = false;
 
 function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
-  const [installed, setInstalledState] = useState<string[] | null>(packsCache);
+  // The settings search renders every page hidden for its index: that copy must not query
+  // Windows for the packs again (the visible page already does), or opening Settings pays twice.
+  const inIndex = useContext(SearchIndexContext);
+  const [installed, setInstalledState] = useState<string[] | null>(packsCache ?? (inIndex ? [] : null));
   const setInstalled = (list: string[]) => {
     packsCache = list;
     setInstalledState(list);
@@ -98,7 +102,7 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
     );
   };
   useEffect(() => {
-    void load();
+    if (!inIndex) void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const has = (pack: (typeof OCR_PACKS)[number]) =>
@@ -173,8 +177,17 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
  * mixed-script text in one pass. The Windows/Enhanced switch above is the choice; until the
  * component is downloaded, Windows' OCR reads instead.
  */
+// The last known component state per model, across mounts: ppocr_status hashes the whole
+// component (tens of MB), so reopening Settings must not pay for it again before showing.
+const statusCache = new Map<string, { state: "absent" | "ready"; bytes: number }>();
+
 function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5" | "v6") => void }) {
-  const [status, setStatus] = useState<{ state: "absent" | "ready"; bytes: number } | null>(null);
+  const inIndex = useContext(SearchIndexContext);
+  const [status, setStatusState] = useState<{ state: "absent" | "ready"; bytes: number } | null>(statusCache.get(model) ?? null);
+  const setStatus = (next: { state: "absent" | "ready"; bytes: number } | null) => {
+    if (next) statusCache.set(model, next);
+    setStatusState(next);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [explain, setExplain] = useState(false);
@@ -187,7 +200,8 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
     );
   };
   useEffect(() => {
-    setStatus(null);
+    if (inIndex) return;
+    setStatusState(statusCache.get(model) ?? null);
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model]);

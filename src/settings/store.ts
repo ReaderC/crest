@@ -373,12 +373,22 @@ function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s 
   const known = new Set<string>(TOOL_IDS);
   // Plugin tools stay; src/features/plugins/store.ts drops those no longer installed once it has read the list.
   const tools = (s.tools ?? []).filter((t) => known.has(t.id) || /^plugin:[a-z0-9-]{3,32}$/.test(t.id));
-  for (const id of TOOL_IDS) {
+  for (const [index, id] of TOOL_IDS.entries()) {
     if (tools.some((t) => t.id === id)) continue;
     // Overview is the start page, so put it first for existing installs.
     if (id === "overview") tools.unshift({ id, enabled: true });
-    else tools.push({ id, enabled: !DEFAULT_OFF.has(id) });
+    else {
+      // A new tool goes where TOOL_IDS puts it (Text recognition after Translate), not at the
+      // end behind the plugin tools, where it reads as missing from the list.
+      const next = TOOL_IDS.slice(index + 1).map((later) => tools.findIndex((t) => t.id === later)).find((at) => at >= 0);
+      tools.splice(next ?? tools.length, 0, { id, enabled: !DEFAULT_OFF.has(id) });
+    }
   }
+  // Text recognition first shipped appended at the end (behind Files and the plugin tools);
+  // bring that one saved order back to its place. It has no released order to preserve yet.
+  const ocrAt = tools.findIndex((t) => t.id === "ocr");
+  const filesAt = tools.findIndex((t) => t.id === "files");
+  if (ocrAt >= 0 && filesAt >= 0 && ocrAt > filesAt) tools.splice(filesAt, 0, tools.splice(ocrAt, 1)[0]);
   return besideBar({
     ...defaults,
     ...s,

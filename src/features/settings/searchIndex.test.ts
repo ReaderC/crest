@@ -110,7 +110,7 @@ function mount(component: (props: any) => unknown, props: object = {}, contexts:
 }
 function focus(field: Drawn["props"]) {
   Object.assign(document, { activeElement: field.ref.current });
-  field.onFocus();
+  field.onFocus?.();
 }
 
 // ---------- What they import, and the page ----------
@@ -233,14 +233,14 @@ function openSettings() {
   };
 }
 
-test("the index is there while the field has the focus or a text, not for an empty search left open as the window's shape changes", () => {
+test("the index is there while the field has a text, not for focus alone or an empty search left open as the window's shape changes", () => {
   design.set("material");
   width = 540;
   const s = openSettings();
   assert.ok(!s.index());
   s.openSearch();
-  assert.ok(s.index(), "the opened field takes the focus");
-  assert.equal(s.searched(), false);
+  assert.ok(!s.index(), "the opened field takes the focus, but focus alone builds no index");
+  assert.equal(s.searched(), undefined);
 
   // The rail gives way to the list, whose field is another one.
   resize([{ contentRect: { width: 820 } }]);
@@ -257,10 +257,8 @@ test("results stay on screen while a new style mounts the index anew, and the ro
   design.set("crest");
   width = 820;
   const s = openSettings();
-  focus(s.field());
-  s.view.draw();
-  const index = s.readIndex(), place = s.index()!.place;
   s.type("dunkel");
+  const index = s.readIndex(), place = s.index()!.place;
   assert.ok(s.results());
 
   design.set("material");
