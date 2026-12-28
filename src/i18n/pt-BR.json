@@ -2566,6 +2566,7 @@
  "Erweitert": "Aprimorado",
  "Auswahl lesen": "Ler a seleção",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "Diretamente pela acessibilidade do Windows, sem a área de transferência; se isso falhar, copia e restaura o texto anterior da área de transferência. Copiar duas vezes também aciona a tradução.",
+ "Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.": "Uma cópia assim pode ir para o histórico da área de transferência do Windows (Win+V) ou uma área de transferência na nuvem como qualquer outra; uma imagem, arquivos ou formatação na área de transferência são perdidos e, se a restauração falhar, a seleção permanece nela.",
  "Direkt": "Direct",
  "Zweimal Strg+C": "Ctrl+C duas vezes",
  "Zeichen": "Caracteres",

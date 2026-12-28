@@ -2566,6 +2566,7 @@
  "Erweitert": "拡張",
  "Auswahl lesen": "選択範囲の読み取り",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "Windowsのアクセシビリティで直接読み取り、クリップボードは使いません。失敗した場合はコピーして、元のクリップボードのテキストを復元します。2回コピーしても翻訳が始まります。",
+ "Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.": "このコピーは通常のコピーと同様、Windows のクリップボード履歴（Win+V）やクラウドクリップボードに残ることがあります。クリップボード内の画像、ファイル、書式は失われ、復元に失敗すると選択内容がクリップボードに残ります。",
  "Direkt": "Direct",
  "Zweimal Strg+C": "Ctrl+Cを2回",
  "Zeichen": "文字数",

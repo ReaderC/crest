@@ -2566,6 +2566,7 @@
  "Erweitert": "Enhanced",
  "Auswahl lesen": "Reading the selection",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "Directly through Windows accessibility, without the clipboard; if that fails, it copies and restores the old clipboard text. Copying twice triggers the translation too.",
+ "Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.": "Such a copy can land in Windows' clipboard history (Win+V) or a cloud clipboard like any other; a picture, files or formatting on the clipboard are lost to it, and if restoring fails, the selection stays on the clipboard.",
  "Direkt": "Direct read",
  "Zweimal Strg+C": "Ctrl+C twice",
  "Zeichen": "Characters",

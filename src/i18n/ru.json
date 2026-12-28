@@ -2566,6 +2566,7 @@
  "Erweitert": "Расширенное",
  "Auswahl lesen": "Чтение выделения",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "Напрямую через специальные возможности Windows, без буфера обмена; если не удастся, текст копируется, а прежнее содержимое буфера восстанавливается. Двойное копирование тоже запускает перевод.",
+ "Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.": "Такое копирование, как и любое другое, может попасть в журнал буфера обмена Windows (Win+V) или облачный буфер; картинка, файлы или форматирование в буфере при этом теряются, а если восстановление не удастся, выделение останется в буфере.",
  "Direkt": "Direct",
  "Zweimal Strg+C": "Ctrl+C дважды",
  "Zeichen": "Символы",

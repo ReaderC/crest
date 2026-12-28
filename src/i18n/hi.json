@@ -2566,6 +2566,7 @@
  "Erweitert": "उन्नत",
  "Auswahl lesen": "चयन पढ़ना",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "Windows की एक्सेसिबिलिटी के माध्यम से सीधे, क्लिपबोर्ड के बिना; यदि यह विफल हो, तो कॉपी करके पुराना क्लिपबोर्ड पाठ बहाल किया जाता है। दो बार कॉपी करने से भी अनुवाद शुरू होता है।",
+ "Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.": "ऐसी कॉपी किसी अन्य कॉपी की तरह Windows के क्लिपबोर्ड इतिहास (Win+V) या क्लाउड क्लिपबोर्ड में जा सकती है; क्लिपबोर्ड पर मौजूद तस्वीर, फ़ाइलें या फ़ॉर्मेटिंग खो जाती हैं, और बहाली विफल हो तो चयन क्लिपबोर्ड पर रह जाता है।",
  "Direkt": "Direct",
  "Zweimal Strg+C": "Ctrl+C दो बार",
  "Zeichen": "अक्षर",

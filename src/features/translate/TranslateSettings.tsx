@@ -67,7 +67,7 @@ export function TranslateSettings() {
       )}
       {!noWinApis && <OcrSection nameOf={nameOf} enabled={s.translate.ocrEnhanced} onEnabled={(ocrEnhanced) => set({ ocrEnhanced })} />}
       {!noWinApis && (
-        <Row icon="visibility" label={t("Auswahl lesen")} hint={t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.")}>
+        <Row icon="visibility" label={t("Auswahl lesen")} hint={`${t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.")} ${t("Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.")}`}>
           <div className="flex items-center gap-4">
             <Captioned caption={t("Direkt")}>
               <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />

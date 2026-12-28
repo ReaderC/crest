@@ -2566,6 +2566,7 @@
  "Erweitert": "增强",
  "Auswahl lesen": "读取选中文本",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "通过 Windows 辅助功能直接读取，不使用剪贴板；读取失败时将退回使用复制，并恢复原剪贴板文本。连续复制两次同样会触发翻译。",
+ "Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.": "这样的复制与普通复制一样，可能进入 Windows 剪贴板历史（Win+V）或云剪贴板；剪贴板中的图片、文件或格式会因此丢失，恢复失败时选区会留在剪贴板中。",
  "Direkt": "直接读取",
  "Zweimal Strg+C": "双击 Ctrl+C",
  "Zeichen": "字数",

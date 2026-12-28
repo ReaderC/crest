@@ -2566,6 +2566,7 @@
  "Erweitert": "Avanzato",
  "Auswahl lesen": "Lettura della selezione",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "Direttamente tramite l’accessibilità di Windows, senza gli appunti; se non riesce, copia e ripristina il testo precedente degli appunti. Anche copiare due volte avvia la traduzione.",
+ "Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.": "Una copia del genere può finire nella cronologia degli appunti di Windows (Win+V) o in appunti cloud come qualsiasi altra; un'immagine, file o formattazione negli appunti vanno persi e, se il ripristino fallisce, la selezione resta negli appunti.",
  "Direkt": "Direct",
  "Zweimal Strg+C": "Ctrl+C due volte",
  "Zeichen": "Caratteri",

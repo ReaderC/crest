@@ -2566,6 +2566,7 @@
  "Erweitert": "محسّن",
  "Auswahl lesen": "قراءة التحديد",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "مباشرة عبر إمكانية الوصول في Windows، دون الحافظة؛ وإذا فشل ذلك، يتم النسخ واستعادة نص الحافظة السابق. النسخ مرتين يؤدي أيضًا إلى الترجمة.",
+ "Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.": "قد تصل عملية النسخ هذه، كأي نسخ آخر، إلى سجل الحافظة في Windows (Win+V) أو حافظة سحابية؛ وتفقد الصورة أو الملفات أو التنسيق الموجود في الحافظة، وإذا فشلت الاستعادة بقي التحديد في الحافظة.",
  "Direkt": "Direct",
  "Zweimal Strg+C": "Ctrl+C مرتين",
  "Zeichen": "الأحرف",

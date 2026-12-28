@@ -2566,6 +2566,7 @@
  "Erweitert": "Amélioré",
  "Auswahl lesen": "Lire la sélection",
  "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.": "Directement via l'accessibilité de Windows, sans le presse-papiers ; en cas d'échec, le texte est copié et l'ancien contenu du presse-papiers est restauré. Copier deux fois déclenche aussi la traduction.",
+ "Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.": "Une telle copie peut aboutir dans l'historique du presse-papiers de Windows (Win+V) ou un presse-papiers cloud comme toute autre ; une image, des fichiers ou une mise en forme présents dans le presse-papiers sont perdus, et si la restauration échoue, la sélection y reste.",
  "Direkt": "Direct",
  "Zweimal Strg+C": "Ctrl+C deux fois",
  "Zeichen": "Caractères",

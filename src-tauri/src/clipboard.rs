@@ -716,16 +716,14 @@ fn copy_selection() -> String {
         }
     }
     if !landed {
-        // A slow app may still deliver the copy after this. Watch a little longer off-thread: if the
-        // sequence moves while the same window is in front, that late copy is ours and the old text
-        // goes back, so the selection is not left on the clipboard to be pasted or recorded later.
+        // A slow app may still deliver the copy after this. Watch briefly off-thread: only a
+        // single sequence step within that window, with the same window in front, is taken for
+        // ours and put back. Anything later or larger cannot be told from the user's own copy,
+        // and overwriting that would be worse than leaving a late selection behind.
         thread::spawn(move || {
-            let landed = wait_for(Duration::from_millis(2400), || unsafe { GetClipboardSequenceNumber() } != seq);
-            if landed && unsafe { GetForegroundWindow() }.0 as isize == front {
-                let copied = unsafe { GetClipboardSequenceNumber() };
-                if unsafe { GetClipboardSequenceNumber() } == copied {
-                    let _ = crate::vault::copy_private(before.as_deref().unwrap_or(""), false);
-                }
+            let landed = wait_for(Duration::from_millis(600), || unsafe { GetClipboardSequenceNumber() } != seq);
+            if landed && unsafe { GetForegroundWindow() }.0 as isize == front && unsafe { GetClipboardSequenceNumber() } == seq.wrapping_add(1) {
+                let _ = crate::vault::copy_private(before.as_deref().unwrap_or(""), false);
             }
             CAPTURING.store(false, Ordering::Relaxed);
         });
