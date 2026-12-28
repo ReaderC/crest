@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Crop, Trash, X } from "../../ui/iconset";
+import { Check, Copy, Crop, Translate, Trash, X } from "../../ui/iconset";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { Button } from "../../ui/controls";
 import { BusyDots } from "../../ui/BusyDots";
 import { locale, t } from "../../i18n";
 import { showOwnCopyNotice } from "../status/store";
 import { clearOcr, ocrState, pickOcrRegion, setOcrText } from "./store";
+import { openOn } from "../../notch/nav";
+import { sendOcrToTranslate } from "../translate/selection";
 
 /*
  * Text recognition: pick a region on the screen, read its text with the engine set in
- * Settings, then edit or copy it here. Nothing is translated and nothing leaves this PC:
+ * Settings, then edit or copy it here, or hand it to the Translate tool with its button
+ * (memory only, that tool's draft untouched). Nothing leaves this PC by recognising:
  * the recognition itself is Windows' OCR or the enhanced component (capture/find.rs).
  *
  *   Texterkennung                            [⧉] [🗑]
@@ -63,6 +66,9 @@ export function OcrView() {
           ) : (
             t("Bereich auswählen")
           )}
+        </Button>
+        <Button icon={Translate} disabled={!text.trim() || busy} onClick={() => { sendOcrToTranslate(text, engine); openOn("translate"); }}>
+          {t("Übersetzen")}
         </Button>
       </div>
 

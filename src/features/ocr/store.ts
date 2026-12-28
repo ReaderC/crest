@@ -11,7 +11,8 @@ import { ocrErrorId, type OcrEngine } from "./logic";
  * shortcut, unbound until recorded) read by the engine set in Settings > Tools > Text
  * recognition — Windows' OCR with its language packs, or the enhanced component. The text is
  * this tool's own: it is edited here, copied from here or from its card in the closed notch,
- * and never goes to a translation engine or into the Translate tool's draft. Memory only,
+ * and goes to a translation engine only when the user presses Translate on its card or in
+ * the tool, which hands it to the Translate tool without touching that tool's draft. Memory only,
  * never persisted, like the Translate tool's text.
  */
 
@@ -36,6 +37,8 @@ export interface OcrCard {
   /** The whole text (done) or message (error), for copying. */
   full?: string;
   truncated: boolean;
+  /** Which engine read it, named in the Translate tool when sent there. */
+  engine?: OcrEngine;
   /** How long the card stays, when it goes by itself: its bottom line warns over the last stretch. */
   ms?: number;
   /** When the card went up: with a translation card up too, the newer of the two shows (NoticeLayer). */
@@ -101,10 +104,10 @@ function showBusy(): number {
 }
 
 /** An outcome card: the text capped and timed as a translation's is (the same card settings), the failure whole enough to read and copy. */
-function showOutcome(state: "done" | "error", text: string) {
+function showOutcome(state: "done" | "error", text: string, engine?: OcrEngine) {
   const s = settings.get().translate;
   const capped = cardText(text, state === "done" ? s.cardMax : 320);
-  show({ id: nextId++, state, text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
+  show({ id: nextId++, state, text: capped.text, full: text, truncated: capped.truncated, engine }, cardMs(capped.text, s.cardSpeed));
 }
 
 function clearCard(id?: number) {
@@ -151,13 +154,13 @@ export function clearOcr() {
 function settle(text: string, error: string | undefined, engine: OcrEngine | undefined, card: boolean) {
   if (text.trim()) {
     ocrState.set({ text, engine: engine ?? null, error: null, busy: false });
-    if (card) showOutcome("done", text);
+    if (card) showOutcome("done", text, engine);
     else clearCard();
     return;
   }
   const note = t(ocrErrorId(error ?? "no-text", engine));
   ocrState.set((s) => ({ ...s, engine: engine ?? s.engine, error: note, busy: false }));
-  if (card) showOutcome("error", note);
+  if (card) showOutcome("error", note, engine);
   else clearCard();
 }
 

@@ -15,7 +15,7 @@ import { showOwnCopyNotice } from "../status/store";
 import { secrets } from "../../platform/services";
 import { notchOpen } from "../../notch/useNotchState";
 import { LANGS, MAX_CHARS, joinLines, linesOf, panelCardAction, panelCardOnHide, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
-import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, liveSelection, ocrEngine, onTranslateRunSuperseded, pendingSelection, selectionCard, showTranslateCard } from "./selection";
+import { beginTranslateRun, cancelTranslateRun, clearTranslateCard, failTranslateCard, finishTranslateCard, liveSelection, ocrEngine, ocrSource, onTranslateRunSuperseded, pendingSelection, selectionCard, showTranslateCard } from "./selection";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -101,6 +101,8 @@ const nameOf = (code: string) => {
  *   └──────────────────────────┘ └──────────────────────────┘
  *   status                                  16 / 5000  [Translate]
  */
+let ocrStarted = 0;
+
 export function TranslateView() {
   const { text: draftText, from: pickedFrom, to: pickedTo } = draft.use();
   const s = settings.use();
@@ -115,7 +117,10 @@ export function TranslateView() {
   const live = liveSelection.use();
   const ocr = ocrEngine.use();
   const pending = pendingSelection.use();
-  const text = live?.source ?? pending?.source ?? draftText;
+  // Recognised text sent from the Text recognition tool: the source for now, beside the
+  // draft rather than in it, so clearing it brings the draft back untouched.
+  const ocrSrc = ocrSource.use();
+  const text = live?.source ?? pending?.source ?? ocrSrc?.text ?? draftText;
   const busy = panelBusy || !!live;
   const error = live ? null : pending ? (pending.error ?? null) : errorStateValue;
   const [loading, setLoading] = useState<"busy" | "failed" | null>(null);
@@ -170,7 +175,7 @@ export function TranslateView() {
 
   const to = targetOf(pickedTo, s.translate.target, lang());
   // The selection's language is detected, whatever the tool last picked by hand.
-  const fromPicked = live || pending ? "auto" : pickedFrom;
+  const fromPicked = live || pending ? "auto" : ocrSrc ? ocrSrc.from : pickedFrom;
   const from = sourceOf(fromPicked, text);
   const useDeepl = s.translate.deepl && deeplOn;
   const useProvider = s.translate.provider && askOn;
@@ -256,6 +261,18 @@ export function TranslateView() {
   };
 
   // The local models translate by themselves a moment after typing stops; a provider only on Ctrl+Enter or the button.
+  // Sent from Text recognition: translate it here at once, once an engine is ready to
+  // (the provider's key check lands after the first render); a plan that cannot run
+  // leaves its note under the fields instead.
+  useEffect(() => {
+    if (!ocrSrc || ocrStarted === ocrSrc.id || live) return;
+    if (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl") return;
+    ocrStarted = ocrSrc.id;
+    result.set({ key: "", text: "", via: null });
+    errorState.set(null);
+    void translate(true);
+  }, [ocrSrc, p.kind, live]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (live || p.kind !== "local" || done.key === key) return;
     const timer = window.setTimeout(() => {
@@ -279,7 +296,10 @@ export function TranslateView() {
 
   const swap = () => {
     if (!from) return;
-    draft.set((d) => ({ text: shown || d.text, from: to, to: from }));
+    if (ocrSrc) {
+      ocrSource.set({ ...ocrSrc, text: shown || ocrSrc.text, from: to });
+      draft.set((d) => ({ ...d, to: from }));
+    } else draft.set((d) => ({ text: shown || d.text, from: to, to: from }));
     area.current?.focus();
   };
 
@@ -321,6 +341,13 @@ export function TranslateView() {
     lastOutcome = null;
     result.set({ key: "", text: "", via: null });
     errorState.set(null);
+    // Clearing sent-in recognised text drops only it; the draft behind it was never touched.
+    if (ocrSrc && !live) {
+      ocrSource.set(null);
+      ocrEngine.set(null);
+      area.current?.focus();
+      return;
+    }
     const el = area.current;
     let deleted = false;
     if (el && text) {
@@ -403,7 +430,7 @@ export function TranslateView() {
             { value: "auto", label: fromPicked === "auto" && from ? t("Erkannt: {lang}", { lang: nameOf(from) }) : t("Sprache erkennen") },
             ...LANGS.map((code) => ({ value: code, label: nameOf(code) })),
           ]}
-          onChange={(v) => draft.set((d) => ({ ...d, from: v }))}
+          onChange={(v) => (ocrSrc ? ocrSource.set({ ...ocrSrc, from: v }) : draft.set((d) => ({ ...d, from: v })))}
         />
         <HeaderButton label={t("Sprachen tauschen")} disabled={!!live || !from || from === to} onClick={swap}>
           <ArrowsLeftRight size={14} weight="bold" />
@@ -422,7 +449,8 @@ export function TranslateView() {
             onChange={(e) => {
               errorState.set(null);
               lastOutcome = null;
-              draft.set((d) => ({ ...d, text: e.target.value }));
+              if (ocrSrc) ocrSource.set({ ...ocrSrc, text: e.target.value });
+              else draft.set((d) => ({ ...d, text: e.target.value }));
             }}
             onKeyDown={onKeyDown}
             spellCheck={false}

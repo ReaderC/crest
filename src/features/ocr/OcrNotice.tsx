@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { ArrowsOutSimple, CheckCircle, Copy, Crop, WarningCircle, X } from "../../ui/iconset";
+import { ArrowsOutSimple, CheckCircle, Copy, Crop, Translate, WarningCircle, X } from "../../ui/iconset";
 import { BusyDots } from "../../ui/BusyDots";
 import { NOTICE_BUTTON, NoticeButton, useNoticeHover } from "../../notch/row/NoticeButton";
 import { noticeCard } from "../../notch/row/NoticeCard";
@@ -8,18 +8,20 @@ import { t } from "../../i18n";
 import { settings } from "../../settings/store";
 import { dismissOcrCard, ocrPanel, pauseOcrCard, type OcrCard } from "./store";
 import { showOwnCopyNotice } from "../status/store";
+import { sendOcrToTranslate } from "../translate/selection";
 
 /**
  * Recognised text in the closed notch: the tool's name as the title, the text scrolling
  * through once under it (store.ts times the card to that lap, then it goes). Clicking the
  * card (or expand) opens the tool with the whole text for editing; copy takes the whole
- * text, not the card's capped share, and says so in the notch. The error card opens and
+ * text, not the card's capped share, and says so in the notch; Translate hands the whole
+ * text to the Translate tool (memory only, its draft untouched) and opens it there. The error card opens and
  * copies the same way. Only the busy card does not open: there is nothing whole to show
  * yet, and its close button cancels the read instead.
  */
 export function ocrNotice(card: OcrCard, max: number) {
   const openable = card.state !== "busy";
-  const buttons = openable ? 3 : 1;
+  const buttons = card.state === "done" ? 4 : openable ? 3 : 1;
   return noticeCard(
     {
       key: `ocr:${card.id}:${card.state}`,
@@ -43,6 +45,11 @@ export function ocrNotice(card: OcrCard, max: number) {
             <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(card.full ?? card.text).then(() => showOwnCopyNotice(), () => showOwnCopyNotice(false))}>
               <Copy size={12} weight="bold" />
             </NoticeButton>
+          )}
+          {card.state === "done" && (
+            <ExpandButton label={t("Übersetzen")} onClick={() => { dismissOcrCard(); sendOcrToTranslate(card.full ?? card.text, card.engine); openOn("translate"); }}>
+              <Translate size={12} weight="bold" />
+            </ExpandButton>
           )}
           {openable && <ExpandButton label={card.truncated ? t("Ganzer Text im Werkzeug öffnen") : t("Im Werkzeug öffnen")} onClick={openOcr} />}
           <NoticeButton label={t("Schließen")} onClick={() => dismissOcrCard()}>
@@ -74,7 +81,7 @@ function CardActions({ children }: { children: ReactNode }) {
  * up to it (nav.openOn only names the tool). Hovering it still holds the hover-open back, so the panel does not
  * open on another tool under the pointer before the click lands.
  */
-function ExpandButton({ label, onClick }: { label: string; onClick: () => void }) {
+function ExpandButton({ label, onClick, children }: { label: string; onClick: () => void; children?: ReactNode }) {
   const hover = useNoticeHover();
   return (
     <button
@@ -86,7 +93,7 @@ function ExpandButton({ label, onClick }: { label: string; onClick: () => void }
       onPointerLeave={hover.onPointerLeave}
       onClick={onClick}
     >
-      <ArrowsOutSimple size={12} weight="bold" />
+      {children ?? <ArrowsOutSimple size={12} weight="bold" />}
     </button>
   );
 }

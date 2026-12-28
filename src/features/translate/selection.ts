@@ -58,6 +58,20 @@ export const pendingSelection = createStore<{ id: number; source: string; text: 
 export const liveSelection = createStore<{ id: number; source: string } | null>(null);
 /** Which OCR engine read the current source (null for a plain selection): the tool's bottom line names it, like it names the translation engine. */
 export const ocrEngine = createStore<"enhanced" | "windows" | "fallback" | null>(null);
+/**
+ * Recognised text sent from the Text recognition tool (its card's or panel's Translate
+ * button) into this tool: shown as the source and translated there, memory only. It never
+ * enters the draft — clearing it brings the draft back as it was — and is never persisted.
+ */
+export const ocrSource = createStore<{ id: number; text: string; from: string } | null>(null);
+let ocrSourceId = 0;
+export function sendOcrToTranslate(text: string, engine?: "enhanced" | "windows" | "fallback" | null) {
+  if (!text.trim()) return;
+  ocrEngine.set(engine ?? null);
+  pendingSelection.set(null);
+  ocrSource.set({ id: ++ocrSourceId, text, from: "auto" });
+  selectionPanel.set(true);
+}
 
 function clearLive(id: number) {
   if (liveSelection.get()?.id === id) liveSelection.set(null);
@@ -129,6 +143,7 @@ export function beginTranslateRun(source: string, origin: SelectionCard["origin"
   // mirror goes with the run it showed.
   if (origin === "selection") {
     liveSelection.set({ id, source });
+    ocrSource.set(null);
     // The busy card replaces whatever card was up; its pending text must not outlive it and land in
     // the tool if this run is cancelled.
     pendingSelection.set(null);
@@ -324,6 +339,7 @@ export function startTranslateSelection() {
               ? t("Texterkennung fehlgeschlagen")
               : t("Nichts markiert");
       ocrEngine.set(engine ?? null);
+      ocrSource.set(null);
       pendingSelection.set({ id, source: "", text: "", error: note });
       return show({ id, state: "error", origin: "selection", source: "", text: note, truncated: false }, 4000);
     }
