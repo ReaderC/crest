@@ -250,7 +250,6 @@ fn exclude(app: &AppHandle, on: bool) {
         if label == "settings" && crate::settings_window::kept() {
             continue;
         }
-        }
         let _ = unsafe { SetWindowDisplayAffinity(hwnd, window_affinity(on, hidden, live, bar_live, &label)) };
     }
 }
