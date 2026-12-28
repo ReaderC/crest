@@ -9,13 +9,15 @@ import type { CarouselWindow } from "./layout";
  * animation, of the cycle's own time, so the curve stays the one in cycles.ts. Paused, it freezes where it is and later
  * goes on from there. A new cycle starts from 0. `done` (the title's laps) ends it at its start, or at the cycle's `doneAt`. With reduced motion there is no cycle: it stays at its start.
  */
-export function useCycle(wanted: Cycle | null, paused: boolean, done?: (played: number) => boolean) {
+export function useCycle(wanted: Cycle | null, paused: boolean, done?: (played: number) => boolean, startAt = 0) {
   const cycle = useStill() ? null : wanted;
   const x = useMotionValue(0), opacity = useMotionValue(1), time = useMotionValue(0);
-  const played = useRef(0), last = useRef(cycle);
+  const played = useRef(startAt), last = useRef(cycle);
   if (last.current !== cycle) {
     last.current = cycle;
-    played.current = 0;
+    // A new cycle starts over, unless the caller says how much of it was already shown (a card back
+    // from behind a higher notice): then it resumes there, in step with the time that card has left.
+    played.current = startAt;
   }
   useEffect(() => {
     const show = (t: number) => {
@@ -50,7 +52,7 @@ export function useCycle(wanted: Cycle | null, paused: boolean, done?: (played: 
     return () => {
       window.clearTimeout(id);
       anim?.stop();
-      // A new cycle has already reset the time to 0 during render; only a pause keeps it.
+      // A new cycle has already reset the time during render; only a pause keeps it.
       if (last.current === cycle) played.current = performance.now() / 1000 - origin;
       offTime();
     };

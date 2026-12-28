@@ -1,5 +1,5 @@
 // Translated from BrimDeck (Apache-2.0, github.com/MoFeng2223/BrimDeck), src/BrimDeck/MainWindow.CompactColumn.cs.
-import { useEffect, useLayoutEffect, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { AlarmIcon, CheckCircle, Coffee, Pause, Play, Stop, X } from "../../ui/iconset";
 import { BATTERY_W } from "../../ui/glyphModel";
@@ -17,6 +17,9 @@ import { topNotice } from "./notices";
 import { partTool } from "./parts";
 import { asks, popping } from "../../features/notices/store";
 import { askColumn } from "../../features/notices/AskNotice";
+import { pauseSelectionCard, selectionCard } from "../../features/translate/selection";
+import { usePresenting } from "../../features/privacy/store";
+import { selectionColumn } from "../../features/translate/SelectionNotice";
 import { AppIcon } from "../../features/notices/NoticePop";
 import { dueTasks } from "../../features/todos/store";
 import { colorVar } from "../../features/todos/colors";
@@ -63,7 +66,7 @@ const TONE: Record<StatusAlert["tone"], string> = { normal: "var(--color-label)"
 /**
  * The notice as an icon on its own line (the notice text is too wide for a column), by the same priority as NoticeLayer: a finished
  * timer's alarm, which dismisses it (after a running recording: its dot, time, pause and stop); the status alert's icon; a live notice's app logo; a power action the system refused, in red; a due to-do's alarm, which opens the To-dos.
- * On the idle line and in dimmed focus mode (`urgentOnly`) it shows the same ones as on top, a live notice included. Saved, download, quota, track, calendar and water notices stay off the column.
+ * On the idle line and in dimmed focus mode (`urgentOnly`) it shows the same ones as on top, a live notice included. Saved, download, quota, track, calendar and water notices stay off the column; a translation shows as its state icon, an answer being waited for.
  * `hidden`: the notch is out only for its notice, and no click reaches it. `refusal`: the power action the system refused, while it may show.
  */
 function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | null {
@@ -73,21 +76,36 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
   const status = statusAlert.use();
   const pop = popping.use();
   const ask = asks.use()[0];
+  const translate = selectionCard.use();
   const due = dueTasks.use();
   const rec = recording.use();
   const recRunning = rec.phase === "recording";
   useSecondTick(recRunning, rec.at);
   const scheduledPower = powerTimer.use();
   const powerWarning = usePowerWarning();
+  // The icon's tooltip and label carry the card's text, and a failure's text can echo the selection:
+  // not while presenting, as on the top edge (NoticeLayer.tsx).
+  const presenting = usePresenting();
   const line = (id: string, draw: () => ReactNode): Line => ({ id, w: NOTICE_ICON, h: 20, draw });
   // Marks show the action icon. The final countdown gets a Cancel button (a hidden notch the action's icon) and takes priority over a recording.
   const powerFinal = !!scheduledPower && !!powerWarning?.final;
-  if (scheduledPower && powerWarning && !powerWarning.final && rec.phase === "idle") {
+  const powerMark = !!scheduledPower && !!powerWarning && !powerWarning.final && rec.phase === "idle";
+  // A hidden notch is out only for the notice that brought it out, so the translation waits there too,
+  // unless alerts bring the notch out anyway (NoticeLayer.tsx).
+  const kind = topNotice({ recording: rec.phase !== "idle", power: powerFinal, timer: finished, ask: !!ask, translate: !!translate && !presenting && (!hidden || alertsRevealNow()), saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, refused: !!refusal, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false }, powerFinal, hidden);
+  // The translation's clock runs only while its icon is the line on show, as the card's does on the top
+  // edge; unmounting (the panel opened over it, a fullscreen app hid the notch) holds it too.
+  const translateShown = kind === "translate" && !powerMark;
+  const shownAs = `hidden:${useId()}`;
+  useEffect(() => {
+    pauseSelectionCard(shownAs, !translateShown);
+    return () => pauseSelectionCard(shownAs, true);
+  }, [translateShown, shownAs]);
+  if (powerMark && scheduledPower) {
     const info = powerButtonInfo(scheduledPower.action);
     const Icon = info.icon;
     return line("notice-power-mark", () => <button aria-label={t("Planen: {action}", { action: info.label })} className="pointer-events-auto flex items-center justify-center text-orange" onClick={() => openOn("overview")}><Icon size={NOTICE_ICON} weight="bold" /></button>);
   }
-  const kind = topNotice({ recording: rec.phase !== "idle", power: powerFinal, timer: finished, ask: !!ask, saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, refused: !!refusal, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false }, powerFinal, hidden);
   if (kind === "recording") {
     // Stacked: dot, time, pause or resume, stop. The width is the time's, measured with zeros so it only changes with a new digit.
     const label = formatElapsed(elapsedAt(rec, Date.now()));
@@ -135,6 +153,7 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
     };
   }
   if (kind === "ask" && ask) return { id: `notice-ask-${ask.id}`, ...askColumn(ask) };
+  if (kind === "translate" && translate) return { id: `notice-translate-${translate.id}-${translate.state}`, ...selectionColumn(translate) };
   if (kind === "timer")
     return line("notice-timer", () => (
       <button

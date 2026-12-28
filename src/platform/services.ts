@@ -2197,7 +2197,7 @@ export interface RunningApp {
 /** in-use: another program holds the combination. */
 export type HotkeyState = "unset" | "active" | "in-use" | "invalid";
 /** `tools`: each tool shortcut sent, by tool id (an older backend leaves it out). */
-export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; tools?: Record<string, HotkeyState> };
+export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; translateSelection?: HotkeyState; tools?: Record<string, HotkeyState> };
 export interface HotkeyConfig {
   open: string;
   hide: string;
@@ -2208,6 +2208,10 @@ export interface HotkeyConfig {
   search: string;
   /** Complete the bar's Next to-do objective: only while the bar and Next to-do widget are on. */
   todoDone: string;
+  /** Translate the selected text in the closed notch, also with the Translate tool off; unset by default, clearing it turns it off. */
+  translateSelection: string;
+  /** Read the selection through UI Automation before copying it (clipboard.rs). */
+  translateUia: boolean;
   /** The tools' own shortcuts: each opens the notch on its tool (shell.rs). */
   tools: { id: string; keys: string }[];
   openLabel: string;
@@ -2255,6 +2259,7 @@ export const windowShell = {
           mic: config.mic ? "active" : "unset",
           search: config.search ? "active" : "unset",
           todoDone: config.todoDone ? "active" : "unset",
+          translateSelection: config.translateSelection ? "active" : "unset",
           tools: Object.fromEntries(config.tools.map((x) => [x.id, "active" as const])),
         }),
   /** The Find on screen shortcut. */
@@ -2279,6 +2284,21 @@ export const windowShell = {
   onTodoDoneKey: (handler: () => void): (() => void) => {
     if (!isNative || !isNotchWindow) return () => {};
     const off = listen("notch://todo-done", handler);
+    return () => void off.then((f) => f());
+  },
+  /**
+   * The translate-selection shortcut: the selected text ("" when nothing was read), whether it sits
+   * in a password field, which is refused, and why nothing was read when it was not ("unconfirmed":
+   * the password state could not be told; "terminal": no simulated copy in a terminal; "clipboard":
+   * the clipboard holds an image or files and was not overwritten).
+   */
+  onTranslateSelection: (handler: (text: string, password: boolean, error?: string) => void): (() => void) => {
+    if (!isNative || !isNotchWindow) return () => {};
+    const off = listen<unknown>("notch://translate-selection", (e) => {
+      const p = e.payload as { text?: unknown; password?: unknown; error?: unknown } | null;
+      if (!p || typeof p.text !== "string") return;
+      handler(p.text, p.password === true, typeof p.error === "string" ? p.error : undefined);
+    });
     return () => void off.then((f) => f());
   },
   crashLog: (text: string) => {

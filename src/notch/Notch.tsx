@@ -70,6 +70,8 @@ import { dueTasks } from "../features/todos/store";
 import { asks, popping } from "../features/notices/store";
 import { powerRefused, powerTimer, powerWarning, refusalTold } from "../features/overview/store";
 import { POWER_TIMER_WARN_SHOW_MS } from "../features/overview/powerTimer";
+import { selectionPanelClears } from "../features/translate/logic";
+import { pendingSelection, selectionCard, selectionPanel } from "../features/translate/selection";
 import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedInk, useThemedAccent } from "../features/themes/store";
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL, plusInk } from "../features/themes/themes";
@@ -112,7 +114,9 @@ export function Notch() {
   // Line as the normal closed look: hover and click work as usual, but nothing shows
   // while closed but the song's progress. Only an urgent notice opens it into the notch, until answered or for its time:
   // a finished timer, a due to-do reminder (the user asked to be told at that time), a running recording (its stop button stays in reach), a status alert,
-  // or an app's notice popping up, for its few seconds (issue #31). Do Not Disturb, quiet hours or presenting send that one to the history instead.
+  // a selection translation (the shortcut was pressed just now), or an app's notice popping up, for its few seconds (issue #31).
+  // Do Not Disturb, quiet hours or presenting send that one to the history instead; presenting holds the translation card back too,
+  // and its clock with it, so it neither opens the line nor expires unseen.
   // Each store hook runs on every render: chained with || a finished timer skipped the other two and broke the hook order.
   const timerFinished = timer.use().finished;
   const tasksDue = dueTasks.use().length > 0;
@@ -123,7 +127,9 @@ export function Notch() {
   const powerWarnOn = powerWarningNow !== null;
   // A power action the system refused: the PC is still on, which whoever scheduled it finds out only here.
   const refusal = powerRefused.use(), refused = refusal !== null;
-  const urgent = timerFinished || tasksDue || recordingOn || asking || powerWarnOn || refused;
+  const selCard = selectionCard.use() !== null;
+  const presentingMode = usePresenting();
+  const urgent = timerFinished || tasksDue || recordingOn || asking || powerWarnOn || refused || (selCard && !presentingMode);
   const statusOn = statusAlert.use() !== null;
   const breakOn = breakShown.use() !== null;
   const pop = popping.use(), popped = pop !== null;
@@ -134,7 +140,9 @@ export function Notch() {
   // A scheduled action counts down in Overview and is cancelled there, so the tool stays until then, also when switched off meanwhile.
   // A refused one is told there too.
   const scheduled = powerTimer.use() !== null || refused;
-  const visible = useMemo(() => toolSettings.filter((t) => t.enabled || (scheduled && t.id === "overview")).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t), [toolSettings, installed, scheduled]);
+  // A selection card expanded into Translate keeps the tool for this open, also with the tool itself off (selection.ts).
+  const selPanel = selectionPanel.use();
+  const visible = useMemo(() => toolSettings.filter((t) => t.enabled || (scheduled && t.id === "overview") || (selPanel && t.id === "translate")).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t), [toolSettings, installed, scheduled, selPanel]);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
   const tab = pageTabs.find((t) => t.id === tabId) ?? visible.find((t) => t.id === tabId) ?? visible[0] ?? tabs[0];
@@ -201,6 +209,14 @@ export function Notch() {
   };
   useLayoutEffect(() => {
     if (status !== "open" && prevStatus.current === "open") closedAt.current = Date.now();
+    // The expanded selection's tool and its pending text go with the close; the next open is the tools
+    // that are on, over the saved draft. Only on the status changing (logic.ts selectionPanelClears):
+    // expanding sets both while still closed, and the click that follows opens the panel, whose first
+    // render is already "open" and keeps them.
+    if (selectionPanelClears(status)) {
+      selectionPanel.set(false);
+      pendingSelection.set(null);
+    }
     prevStatus.current = status;
   }, [status]);
 
@@ -226,8 +242,9 @@ export function Notch() {
   const hiddenForFullscreen = screenBehavior === "hide";
   // Content width of the closed row, as it last reported it (kept while open, so closing goes straight to it).
   const [rowWidth, setRowWidth] = useState(0);
-  // Notices cover the row; on the idle line only urgent ones show (timer, reminder, a status alert, an app's notice), in dimmed focus mode only a
-  // finished timer, a due reminder, a question, a refused power action or the recording. While one shows the shape takes its width.
+  // Notices cover the row; on the idle line only urgent ones show (timer, reminder, a status alert, a translation, an app's notice), in dimmed
+  // focus mode only a finished timer, a due reminder, a question, a refused power action, the recording or a translation. While one shows the
+  // shape takes its width. A fullscreen rule still hides the translation with the notch; its clock is held until the notch is back.
   // The capsule snaps with its closed shape, read when a drag moves (closedW and closedH are set below).
   const drag = useDragToMove(status, () => closedGeometry(surface, closedW, closedH));
   // The edge it hangs from (the capsule floats on the top frame); on a side edge the row stands as a column, which shows notices as an icon line.
@@ -249,7 +266,6 @@ export function Notch() {
   // Switched off with a copy on screen, the layer stays until the copy goes: its full veil covers the copy while --shape comes back.
   const armed = (themes.glass || shot.ready) && !noWinApis && !broken;
   // Each store hook runs on every render, as for `urgent` above.
-  const presentingMode = usePresenting();
   const sharing = privacy.use().screen;
   const presenting = presentingMode || sharing;
   const gaming = useGamingLive();
@@ -425,9 +441,11 @@ export function Notch() {
   }, [dismiss]);
 
   // Hover stays off in focus mode (a card there takes the pointer, see below), while a question waits, or the card would vanish under the
-  // pointer, and while a Windows notice shows: a click on its card opens its app (issue #34), and the panel opening on the way there would
-  // take the card away first. Open, the enter still has to run: it cancels the close timer a leave started.
-  const hoverOff = editing || focus || ((asking || pop?.source === "windows") && status !== "open");
+  // pointer, and while a Windows notice or a translation card shows: a click on its card opens its app (issue #34), and the
+  // panel opening on the way to its close button would take the card away first, so it could never be closed by hand.
+  // A translation card held back while presenting shows no button to reach, so it does not hold hover off either.
+  // Open, the enter still has to run: it cancels the close timer a leave started.
+  const hoverOff = editing || focus || ((asking || pop?.source === "windows" || (selCard && !presentingMode)) && status !== "open");
   useNativeBridge(hitRef, topValue, hoverOff ? NOOP : onPointerEnter, onPointerLeave, edge);
   // Focus mode is click-through, except while a card to click shows (a question, a finished timer, a reminder, a refused power action, the recording): it needs the pointer.
   useEffect(() => setPassthrough(focus && !noticeTime), [focus, noticeTime]);

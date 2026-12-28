@@ -104,3 +104,18 @@ export function lostPair(loaded: Iterable<string>, downloaded: [string, number, 
 
 /** Does the translator lack a pair this song needs? Then it starts afresh with only the song's models (offlineEngine.ts). */
 export const lacksPair = (loaded: Set<string>, pairs: [string, string][]) => pairs.some(([from, to]) => !loaded.has(`${from}-${to}`));
+
+/**
+ * What a stuck worker's watchdog does to its queue (offlineEngine.ts): only the task at the head,
+ * the one the worker is actually on, times out. The ones queued behind it are not stuck and are
+ * posted again to the new worker, once each — a task already reposted once and queued behind a
+ * second stuck head is dropped instead of reposted for as long as heads keep sticking.
+ */
+export function afterWorkerTimeout<T extends { retries: number }>(queue: readonly T[]): { timedOut: T | null; repost: T[]; drop: T[] } {
+  const [timedOut, ...queued] = queue;
+  return {
+    timedOut: timedOut ?? null,
+    repost: queued.filter((task) => task.retries === 0),
+    drop: queued.filter((task) => task.retries > 0),
+  };
+}

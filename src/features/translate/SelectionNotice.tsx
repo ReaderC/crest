@@ -1,0 +1,188 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ArrowsOutSimple, CheckCircle, Copy, Translate, WarningCircle, X } from "../../ui/iconset";
+import { BusyDots } from "../../ui/BusyDots";
+import { NOTICE_BUTTON, NoticeButton, useNoticeHover } from "../../notch/row/NoticeButton";
+import { noticeCard } from "../../notch/row/NoticeCard";
+import { t } from "../../i18n";
+import { settings } from "../../settings/store";
+import { openOn } from "../../notch/nav";
+import { SELECTION_TAIL_MS, dismissSelection, pauseSelectionCard, pendingSelection, selectionCard, selectionCardScrollDone, selectionCardScrollMs, selectionCardShownMs, selectionCardTailElapsedMs, selectionCardTailFraction, selectionCardTailStart, selectionPanel, type SelectionCard } from "./selection";
+import { pendingFromCard } from "./logic";
+import { showOwnCopyNotice } from "../status/store";
+
+/**
+ * A selection translation in the closed notch: the source as the title, the translation scrolling
+ * through once under it (selection.ts times the card to that lap, then it goes). Copy takes the
+ * whole translation, not the card's capped share, and says so in the closed notch; expand (or
+ * clicking the card) opens the tool. The error card copies and opens the same way, so a failure
+ * can be read whole and handed to whoever fixes it. Only the busy card does neither: there is
+ * nothing whole yet, and its close button cancels the translation instead.
+ */
+export function selectionNotice(card: SelectionCard, max: number) {
+  const openable = card.state !== "busy";
+  const buttons = openable ? 3 : 1;
+  return noticeCard(
+    {
+      key: `translate:${card.id}:${card.state}`,
+      icon: <Translate size={16} weight="fill" />,
+      // Required by the card spec but never drawn: the colour below replaces it.
+      hue: "cyan",
+      // The theme's accent, not a fixed hue: the card follows the chosen theme (closed-notch ink sets --accent).
+      color: "var(--accent)",
+      title: card.source.replace(/\s+/g, " ").trim() || t("Übersetzen"),
+      // The busy text's own ellipsis gives way to the card's animated dots (NoticeCard.tsx), so a long wait
+      // still reads as working rather than stuck.
+      text: card.state === "busy" ? card.text.replace(/\s*…$/, "") : card.text,
+      busy: card.state === "busy",
+      speed: settings.get().translate.cardSpeed,
+      lifetimeMs: card.ms,
+      // Back from behind a higher notice, the scroll and the bottom line resume where they left off.
+      elapsedMs: selectionCardShownMs(),
+      scrollElapsedMs: selectionCardScrollMs(),
+      // The whole card under the pointer holds its clock, not only its buttons, while the scroll
+      // runs on to its end; then the tail counts down and the card goes (selection.ts).
+      onHover: (hovered, id) => pauseSelectionCard(`hover:${id}`, hovered),
+      hoverScrolls: true,
+      onScrollDone: selectionCardScrollDone,
+      tailMs: SELECTION_TAIL_MS,
+      // The tail stands in selection.ts, not in the card's mount: shown again mid-tail, the line
+      // resumes from the tail's own elapsed time and starting fraction.
+      tailElapsedMs: selectionCardTailElapsedMs(),
+      tailFraction: selectionCardTailFraction(),
+      onTailStart: selectionCardTailStart,
+      onOpen: openable ? () => openSelection(card) : undefined,
+      actionsWidth: buttons * NOTICE_BUTTON + (buttons - 1) * 6,
+      actions: (
+        <span className="flex items-center gap-1.5">
+          {openable && <CopyButton card={card} />}
+          {openable && (
+            <ExpandButton
+              // An error card opens on the whole failure, not a translation: its label says no more than that.
+              label={card.state === "done" && card.truncated ? t("Ganze Übersetzung im Werkzeug öffnen") : t("Im Werkzeug öffnen")}
+              onClick={() => openSelection(card)}
+            />
+          )}
+          <NoticeButton label={t("Schließen")} onClick={() => dismissSelection()}>
+            <X size={12} weight="bold" />
+          </NoticeButton>
+        </span>
+      ),
+    },
+    max,
+  );
+}
+
+/**
+ * Copy the whole translation (or the whole failure). Copied, the card goes, so the closed notch can
+ * show the "Text copied" alert — it ranks below the card, which would otherwise cover it until it
+ * expires. A card since replaced by a newer translation stays, and no alert is queued behind it to
+ * surface stale once it goes. A copy that fails keeps the card — the text is still only there —
+ * and says so on the button itself, where the alert would be covered by the card it belongs to.
+ */
+function CopyButton({ card }: { card: SelectionCard }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!failed) return;
+    const timer = window.setTimeout(() => setFailed(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [failed]);
+  const copy = () =>
+    void navigator.clipboard.writeText(card.full ?? card.text).then(
+      () => {
+        if (selectionCard.get()?.id !== card.id) return;
+        dismissSelection();
+        showOwnCopyNotice(true);
+      },
+      () => setFailed(true),
+    );
+  return (
+    <NoticeButton label={failed ? t("Kopieren fehlgeschlagen") : t("Kopieren")} onClick={copy}>
+      {failed ? <X size={12} weight="bold" className="text-red" /> : <Copy size={12} weight="bold" />}
+    </NoticeButton>
+  );
+}
+
+/**
+ * The expand button: unlike a NoticeButton it must not stop the click, as the notch opens on the click bubbling
+ * up to it (nav.openOn only names the tool). Hovering it still holds the hover-open back, so the panel does not
+ * open on another tool under the pointer before the click lands.
+ */
+function ExpandButton({ label, onClick }: { label: string; onClick: () => void }) {
+  const hover = useNoticeHover();
+  return (
+    <button
+      aria-label={label}
+      title={label}
+      className="pressable pointer-events-auto flex shrink-0 items-center justify-center rounded-full bg-fill-2 text-label hover:bg-fill-3"
+      style={{ width: NOTICE_BUTTON, height: NOTICE_BUTTON }}
+      onPointerEnter={hover.onPointerEnter}
+      onPointerLeave={hover.onPointerLeave}
+      onClick={onClick}
+    >
+      <ArrowsOutSimple size={12} weight="bold" />
+    </button>
+  );
+}
+
+/**
+ * Open the tool on the card's whole text, held in memory there (pendingSelection) so the saved draft
+ * behind it is untouched, and take the card down. The tool may be off — the shortcut stands alone —
+ * so it stays among the visible tools for this open only (selectionPanel, Notch.tsx); both go when
+ * the panel closes. Set before openOn, so the panel's first render already shows the tool.
+ */
+function openSelection(card: SelectionCard) {
+  if (card.state === "busy") return;
+  pendingSelection.set(pendingFromCard({ ...card, state: card.state }));
+  selectionPanel.set(true);
+  dismissSelection();
+  openOn("translate");
+}
+
+/**
+ * The same translation on a side edge, where the column has no room for the card's text: the state as an
+ * icon — translating with its animated dots, done, failed. A click opens the tool, as the card
+ * does; on the busy icon it cancels the translation instead, and its label says so. Unlike the passive text notices that stay off the column, this one is an
+ * answer the user is waiting for, so its state must show there too.
+ */
+export function selectionColumn(card: SelectionCard): { w: number; h: number; draw: () => ReactNode } {
+  return { w: 17, h: card.state === "busy" ? 24 : 20, draw: () => <SelectionColumnButton card={card} /> };
+}
+
+/**
+ * The side icon itself. The pointer on it holds the card's clock, as on the top edge's card: the
+ * tooltip is the text here, and it must not go while it is being read or reached for. There is no
+ * scroll on this edge, so the hold is the short card's kind, without a tail.
+ */
+function SelectionColumnButton({ card }: { card: SelectionCard }) {
+  const busy = card.state === "busy";
+  const label = busy ? t("Wird übersetzt … Klicken zum Abbrechen") : card.text;
+  const root = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  useEffect(() => {
+    // A remount under a pointer that never moved gets no enter; unmounting under it sends no leave.
+    if (root.current?.matches(":hover")) pauseSelectionCard(`hover:${id}`, true);
+    return () => pauseSelectionCard(`hover:${id}`, false);
+  }, [id]);
+  return (
+    <button
+      ref={root}
+      aria-label={label}
+      title={label}
+      className="pointer-events-auto flex flex-col items-center justify-center"
+      style={{ gap: 4, color: card.state === "error" ? "var(--color-red)" : card.state === "done" ? "var(--color-green)" : "var(--accent)" }}
+      onPointerEnter={() => pauseSelectionCard(`hover:${id}`, true)}
+      onPointerLeave={() => pauseSelectionCard(`hover:${id}`, false)}
+      onClick={(e) => {
+        if (busy) {
+          e.stopPropagation();
+          dismissSelection();
+        } else {
+          openSelection(card);
+        }
+      }}
+    >
+      {busy ? <Translate size={17} weight="fill" /> : card.state === "done" ? <CheckCircle size={17} weight="fill" /> : <WarningCircle size={17} weight="fill" />}
+      {busy && <BusyDots />}
+    </button>
+  );
+}

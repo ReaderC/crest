@@ -3,7 +3,7 @@ import { isNotchWindow } from "../../lib/windowKind";
 import { invoke } from "@tauri-apps/api/core";
 import { isNative } from "../../platform/native";
 import { createStore } from "../../lib/store";
-import { lacksPair, lostPair } from "./offline";
+import { afterWorkerTimeout, lacksPair, lostPair } from "./offline";
 
 /*
  * The offline translator's worker and the files it needs (src-tauri/src/translate.rs, public/translate/worker.js).
@@ -56,15 +56,90 @@ let worker: Worker | null = null;
 let inWorker = new Set<string>();
 let idle = 0;
 let nextId = 0;
-const waiting = new Map<number, { resolve: (lines: string[]) => void; reject: (e: Error) => void }>();
 
-function closeWorker() {
+/**
+ * One translation waiting on the worker. The worker answers in order and takes no signal, so a task
+ * already posted cannot be cancelled; one not yet posted can, and then never joins the queue.
+ * `retries` counts the times it was reposted after a stuck head timed out (offline.ts).
+ */
+interface Task {
+  id: number;
+  pairs: [string, string][];
+  lines: string[];
+  signal?: AbortSignal;
+  retries: number;
+  /** Posted to the current worker, and in which order: the worker runs the earliest posted first. */
+  posted: boolean;
+  postedSeq: number;
+  /** A posting for it is already in the chain, loading its files: not queued a second time. */
+  inChain: boolean;
+  /** Settled or dropped: a posting still loading its files must not post it after all. */
+  dead: boolean;
+  resolve: (lines: string[]) => void;
+  reject: (e: Error) => void;
+}
+
+/** Every task not settled yet, in the order asked; the worker's own order is `postedSeq`. */
+const waiting = new Map<number, Task>();
+/** Postings one after another, so file loading cannot reorder the queue or send the engine twice. */
+let posting: Promise<void> = Promise.resolve();
+let watchdog = 0;
+let watchdogFor = -1;
+let nextPostedSeq = 0;
+
+function settle(task: Task, done: () => void) {
+  if (task.dead) return;
+  task.dead = true;
+  waiting.delete(task.id);
+  done();
+  armWatchdog();
+  if (waiting.size === 0) idle = window.setTimeout(closeWorker, IDLE_MS);
+}
+
+/** The head's minute: only the task the worker is actually on can be stuck, so only it is timed. */
+function armWatchdog() {
+  const head = [...waiting.values()].filter((task) => task.posted).sort((a, b) => a.postedSeq - b.postedSeq)[0];
+  // The same head keeps its deadline: a task behind it settling must not give it another minute.
+  if (head?.id === watchdogFor) return;
+  window.clearTimeout(watchdog);
+  watchdogFor = head?.id ?? -1;
+  if (head) watchdog = window.setTimeout(() => workerTimedOut(), 60_000);
+}
+
+function killWorker() {
   window.clearTimeout(idle);
+  window.clearTimeout(watchdog);
   worker?.terminate();
   worker = null;
   inWorker = new Set();
-  for (const w of waiting.values()) w.reject(new Error("closed"));
-  waiting.clear();
+  watchdogFor = -1;
+}
+
+function closeWorker() {
+  killWorker();
+  for (const task of [...waiting.values()]) settle(task, () => task.reject(new Error("closed")));
+}
+
+/**
+ * The head task gave no answer for a minute, far past any real one: it alone times out and the
+ * worker is replaced. The tasks queued behind it are not stuck — killing them with the worker
+ * would fail translations that never ran — so each is posted again to the new worker once, its
+ * files read again (the buffers sent to the old worker are gone with it). A task already reposted
+ * once is dropped rather than reposted behind every stuck head.
+ */
+function workerTimedOut() {
+  // Only posted tasks were in the stuck worker; one still loading its files was never queued there
+  // and its posting simply reads for the new worker instead (post below).
+  const posted = [...waiting.values()].filter((task) => task.posted).sort((a, b) => a.postedSeq - b.postedSeq);
+  const { timedOut, repost, drop } = afterWorkerTimeout(posted);
+  killWorker();
+  if (timedOut) settle(timedOut, () => timedOut.reject(new Error("timeout")));
+  for (const task of drop) settle(task, () => task.reject(new Error("closed")));
+  for (const task of repost) {
+    task.retries++;
+    task.posted = false;
+    if (!task.inChain) queuePost(task);
+  }
 }
 
 /**
@@ -81,42 +156,83 @@ export function syncOfflineStatus() {
 
 const file = (pair: string | null, kind: string) => invoke<ArrayBuffer>("translate_file", { pair, kind });
 
-/** The lines translated along `pairs` (one model, or two through English). */
-export async function translateOffline(pairs: [string, string][], lines: string[]): Promise<string[]> {
+function queuePost(task: Task) {
+  task.inChain = true;
+  posting = posting.then(() => post(task)).catch(() => {});
+}
+
+/** Load what the worker still needs and post the task, unless it was cancelled or dropped meanwhile. */
+async function post(task: Task) {
+  task.inChain = false;
+  try {
+    for (;;) {
+      if (task.dead) return;
+      // Cancelled while its files loaded, or before they did: never queued behind the running task.
+      if (task.signal?.aborted) return settle(task, () => task.reject(new Error("aborted")));
+      const current = worker;
+      const fresh = !current;
+      const wasm = fresh ? await file(null, "engine") : null;
+      const models = await Promise.all(
+        task.pairs.map(async ([from, to]) => {
+          const key = `${from}-${to}`;
+          if (!fresh && inWorker.has(key)) return { from, to };
+          const split = offlineStatus.get().pairs.find(([p]) => p === key)?.[2] ?? false;
+          const kinds = ["model", "lex", ...(split ? ["srcvocab", "trgvocab"] : ["vocab"])];
+          const files = await Promise.all(kinds.map((kind) => file(key, kind)));
+          return { from, to, ...Object.fromEntries(kinds.map((kind, i) => [kind, files[i]])) };
+        }),
+      );
+      // The worker died while the files loaded (its head timed out): what was read for it — no
+      // engine, models it already had — is not what the new worker needs, so read again for that one.
+      if (worker !== current) continue;
+      if (task.dead) return;
+      if (task.signal?.aborted) return settle(task, () => task.reject(new Error("aborted")));
+      if (!worker) {
+        const created = new Worker("/translate/worker.js");
+        worker = created;
+        created.onmessage = ({ data }: MessageEvent<{ id: number; lines?: string[]; error?: string }>) => {
+          if (worker !== created) return;
+          const done = waiting.get(data.id);
+          if (done) settle(done, () => (data.lines ? done.resolve(data.lines) : done.reject(new Error(data.error ?? "failed"))));
+        };
+        created.onerror = () => {
+          if (worker === created) closeWorker();
+        };
+      }
+      for (const [from, to] of task.pairs) inWorker.add(`${from}-${to}`);
+      task.posted = true;
+      task.postedSeq = nextPostedSeq++;
+      window.clearTimeout(idle);
+      const transfer = [wasm, ...models.flatMap((m) => Object.values(m))].filter((b): b is ArrayBuffer => b instanceof ArrayBuffer);
+      worker.postMessage({ id: task.id, wasm, models, lines: task.lines }, transfer);
+      armWatchdog();
+      return;
+    }
+  } catch (e) {
+    settle(task, () => task.reject(e instanceof Error ? e : new Error(String(e))));
+  }
+}
+
+/**
+ * The lines translated along `pairs` (one model, or two through English). With a `signal`, a
+ * translation cancelled before it reaches the worker's queue is never queued; one already posted
+ * runs to its answer or the watchdog, as the worker takes no signal. Callers without one (the
+ * lyrics) are unaffected.
+ */
+export async function translateOffline(pairs: [string, string][], lines: string[], signal?: AbortSignal): Promise<string[]> {
+  if (signal?.aborted) throw new Error("aborted");
   if (!isNative) return (await import("../../dev/translate-sample")).translateSample(pairs, lines);
   window.clearTimeout(idle);
   // A song in another language starts a new worker, unless a translation still waits on this one: closing it would drop that answer.
   if (worker && waiting.size === 0 && lacksPair(inWorker, pairs)) closeWorker();
-  const fresh = !worker;
-  const wasm = fresh ? await file(null, "engine") : null;
-  const models = await Promise.all(
-    pairs.map(async ([from, to]) => {
-      const key = `${from}-${to}`;
-      if (!fresh && inWorker.has(key)) return { from, to };
-      const split = offlineStatus.get().pairs.find(([p]) => p === key)?.[2] ?? false;
-      const kinds = ["model", "lex", ...(split ? ["srcvocab", "trgvocab"] : ["vocab"])];
-      const files = await Promise.all(kinds.map((kind) => file(key, kind)));
-      return { from, to, ...Object.fromEntries(kinds.map((kind, i) => [kind, files[i]])) };
-    }),
-  );
-  if (!worker) {
-    worker = new Worker("/translate/worker.js");
-    worker.onmessage = ({ data }: MessageEvent<{ id: number; lines?: string[]; error?: string }>) => {
-      const w = waiting.get(data.id);
-      waiting.delete(data.id);
-      if (data.lines) w?.resolve(data.lines);
-      else w?.reject(new Error(data.error ?? "failed"));
-    };
-    worker.onerror = () => closeWorker();
-  }
-  for (const [from, to] of pairs) inWorker.add(`${from}-${to}`);
-  const id = nextId++;
-  const transfer = [wasm, ...models.flatMap((m) => Object.values(m))].filter((b): b is ArrayBuffer => b instanceof ArrayBuffer);
-  const result = new Promise<string[]>((resolve, reject) => waiting.set(id, { resolve, reject }));
-  worker.postMessage({ id, wasm, models, lines }, transfer);
-  try {
-    return await result;
-  } finally {
-    if (waiting.size === 0) idle = window.setTimeout(closeWorker, IDLE_MS);
-  }
+  let resolveTask!: (lines: string[]) => void;
+  let rejectTask!: (e: Error) => void;
+  const result = new Promise<string[]>((resolve, reject) => {
+    resolveTask = resolve;
+    rejectTask = reject;
+  });
+  const task: Task = { id: nextId++, pairs, lines, signal, retries: 0, posted: false, postedSeq: 0, inChain: false, dead: false, resolve: resolveTask, reject: rejectTask };
+  waiting.set(task.id, task);
+  queuePost(task);
+  return result;
 }
