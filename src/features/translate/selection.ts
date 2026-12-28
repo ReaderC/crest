@@ -301,7 +301,7 @@ export function startTranslateSelection() {
     // A watchdog, so a read whose answer never comes cannot leave this card up for good.
     show({ id: nextId++, state: "busy", origin: "selection", source: "", text: t("Text wird erkannt …"), truncated: false, ocr: true }, 20000);
   });
-  windowShell.onTranslateSelection((text, password, error, ocrFallback) => {
+  windowShell.onTranslateSelection((text, password, error, engine) => {
     // Defence in depth: a password refusal never carries text onward, whatever arrived with it.
     const source = password ? "" : text.trim();
     if (!source) {
@@ -315,24 +315,30 @@ export function startTranslateSelection() {
       // A stray press with nothing selected must not take a result card the user has not read yet.
       if (!password && !error && selectionCard.get()?.state === "done") return;
       const id = nextId++;
-      // The OCR shortcut says why no text came back; "no-text" also covers a language Windows has no OCR pack for.
+      // The OCR shortcut says why no text came back, naming the engine that actually read:
+      // the language-pack note belongs to Windows' OCR alone, not to an enhanced empty read.
       const note = password
         ? t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
         : error === "unconfirmed"
           ? t("Nicht gelesen: ob das ein Passwortfeld ist, ließ sich nicht sicher feststellen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
           : error === "no-text"
-          ? t("Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket")
+          ? engine === "enhanced"
+            ? t("Kein Text im Bereich erkannt")
+            : engine === "fallback"
+              ? t("Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat gelesen")
+              : t("Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket")
           : error === "no-ocr"
             ? t("Windows hat keine Texterkennung für deine Sprachen")
             : error
               ? t("Texterkennung fehlgeschlagen")
               : t("Nichts markiert");
+      ocrEngine.set(engine ?? null);
       pendingSelection.set({ id, source: "", text: "", error: note });
       return show({ id, state: "error", origin: "selection", source: "", text: note, truncated: false }, 4000);
     }
     // Name the engine that read this in the tool's bottom line; a fallback says so there
     // instead of passing as the enhanced read.
-    ocrEngine.set(ocrFallback === undefined ? null : ocrFallback ? "fallback" : settings.get().translate.ocrEnhanced ? "enhanced" : "windows");
+    ocrEngine.set(engine ?? null);
     const { id, stop } = beginTranslateRun(source, "selection", true);
     void translate(id, source, stop);
   });

@@ -2539,6 +2539,8 @@
  "Bildschirmbereich übersetzen": "翻译屏幕区域",
  "Bereich auf dem Bildschirm ziehen, den Text darin erkennen und die Übersetzung in der geschlossenen Notch zeigen": "在屏幕上拖选区域，识别其中文字并在收起的刘海上显示译文",
  "Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket": "未在所选区域识别到文字。Windows 只能识别已安装 OCR 语言包的语言",
+ "Kein Text im Bereich erkannt": "未在所选区域识别到文字",
+ "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat gelesen": "未在所选区域识别到文字。增强 OCR 不可用，已回退到 Windows OCR",
  "Texterkennung fehlgeschlagen": "文字识别失败",
  "Übersetzung in der Notch": "刘海中的译文",
  "bis {n} Zeichen": "最多 {n} 字",

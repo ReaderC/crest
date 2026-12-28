@@ -359,11 +359,11 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         {
             let app = app.clone();
             std::thread::spawn(move || match crate::capture::ocr_region(&app) {
-                Ok(Some((text, ocr_fallback))) if !text.trim().is_empty() => {
-                    let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": false, "ocrFallback": ocr_fallback }));
+                Ok(Some((text, read_by))) if !text.trim().is_empty() => {
+                    let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": false, "ocrEngine": read_by.as_str() }));
                 }
-                Ok(Some(_)) => {
-                    let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": "", "password": false, "error": "no-text" }));
+                Ok(Some((_, read_by))) => {
+                    let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": "", "password": false, "error": "no-text", "ocrEngine": read_by.as_str() }));
                 }
                 Ok(None) => {}
                 Err(error) => {

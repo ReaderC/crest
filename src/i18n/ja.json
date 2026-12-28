@@ -2539,6 +2539,8 @@
  "Bildschirmbereich übersetzen": "画面領域を翻訳",
  "Bereich auf dem Bildschirm ziehen, den Text darin erkennen und die Übersetzung in der geschlossenen Notch zeigen": "画面上の領域をドラッグし、その中のテキストを認識して、閉じたノッチに訳文を表示します",
  "Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket": "領域内のテキストを認識できませんでした。Windows は OCR 言語パックがインストールされた言語のみ読み取れます",
+ "Kein Text im Bereich erkannt": "領域内のテキストを認識できませんでした",
+ "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat gelesen": "領域内のテキストを認識できませんでした。拡張テキスト認識は利用できないため、Windows OCR が代わりに読み取りました",
  "Texterkennung fehlgeschlagen": "テキスト認識に失敗しました",
  "Übersetzung in der Notch": "ノッチ内の翻訳",
  "bis {n} Zeichen": "最大 {n} 文字",

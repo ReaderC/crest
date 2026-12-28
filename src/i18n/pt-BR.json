@@ -2539,6 +2539,8 @@
  "Bildschirmbereich übersetzen": "Traduzir região da tela",
  "Bereich auf dem Bildschirm ziehen, den Text darin erkennen und die Übersetzung in der geschlossenen Notch zeigen": "Arraste uma região na tela, reconheça o texto nela e mostre a tradução no entalhe fechado",
  "Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket": "Nenhum texto reconhecido na região. O Windows só lê idiomas com um pacote de idioma OCR instalado",
+ "Kein Text im Bereich erkannt": "Nenhum texto reconhecido na região",
+ "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat gelesen": "Nenhum texto reconhecido na região. O reconhecimento de texto aprimorado não está disponível; o Windows OCR leu em seu lugar",
  "Texterkennung fehlgeschlagen": "O reconhecimento de texto falhou",
  "Übersetzung in der Notch": "Tradução no notch",
  "bis {n} Zeichen": "até {n} caracteres",

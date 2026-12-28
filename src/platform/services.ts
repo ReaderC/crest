@@ -2281,12 +2281,12 @@ export const windowShell = {
     return () => void off.then((f) => f());
   },
   /** The translate-selection shortcut: the selected text ("" when nothing was selected), whether it sits in a password field, which is refused, and for the OCR shortcut why no text came back ("no-text", "no-ocr", "failed"). */
-  onTranslateSelection: (handler: (text: string, password: boolean, error?: string, ocrFallback?: boolean) => void): (() => void) => {
+  onTranslateSelection: (handler: (text: string, password: boolean, error?: string, ocrEngine?: "enhanced" | "windows" | "fallback") => void): (() => void) => {
     if (!isNative || !isNotchWindow) return () => {};
     const off = listen<unknown>("notch://translate-selection", (e) => {
-      const p = e.payload as { text?: unknown; password?: unknown; error?: unknown; ocrFallback?: unknown } | null;
+      const p = e.payload as { text?: unknown; password?: unknown; error?: unknown; ocrEngine?: unknown } | null;
       if (!p || typeof p.text !== "string") return;
-      handler(p.text, p.password === true, typeof p.error === "string" ? p.error : undefined, typeof p.ocrFallback === "boolean" ? p.ocrFallback : undefined);
+      handler(p.text, p.password === true, typeof p.error === "string" ? p.error : undefined, p.ocrEngine === "enhanced" || p.ocrEngine === "windows" || p.ocrEngine === "fallback" ? p.ocrEngine : undefined);
     });
     return () => void off.then((f) => f());
   },

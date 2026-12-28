@@ -2538,6 +2538,8 @@
  "Bildschirmbereich übersetzen": "Перекласти область екрана",
  "Bereich auf dem Bildschirm ziehen, den Text darin erkennen und die Übersetzung in der geschlossenen Notch zeigen": "Виділіть область на екрані, розпізнайте текст у ній і покажіть переклад у закритій чубці",
  "Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket": "Текст в області не розпізнано. Windows читає лише мови з встановленим мовним пакетом OCR",
+ "Kein Text im Bereich erkannt": "Текст в області не розпізнано",
+ "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat gelesen": "Текст в області не розпізнано. Розширене розпізнавання тексту недоступне; натомість прочитав Windows OCR",
  "Texterkennung fehlgeschlagen": "Не вдалося розпізнати текст",
  "Übersetzung in der Notch": "Переклад у виїмці",
  "bis {n} Zeichen": "до {n} символів",

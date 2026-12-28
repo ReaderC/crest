@@ -2539,6 +2539,8 @@
  "Bildschirmbereich übersetzen": "ترجمة منطقة من الشاشة",
  "Bereich auf dem Bildschirm ziehen, den Text darin erkennen und die Übersetzung in der geschlossenen Notch zeigen": "اسحب منطقة على الشاشة وتعرّف على النص فيها واعرض الترجمة في النتوء المغلق",
  "Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket": "لم يتم التعرف على أي نص في المنطقة. يقرأ Windows فقط اللغات التي تم تثبيت حزمة لغة OCR لها",
+ "Kein Text im Bereich erkannt": "لم يتم التعرف على أي نص في المنطقة",
+ "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat gelesen": "لم يتم التعرف على أي نص في المنطقة. التعرف المحسّن على النص غير متاح؛ قرأ Windows OCR بدلاً منه",
  "Texterkennung fehlgeschlagen": "فشل التعرف على النص",
  "Übersetzung in der Notch": "الترجمة في الشق",
  "bis {n} Zeichen": "حتى {n} حرفًا",

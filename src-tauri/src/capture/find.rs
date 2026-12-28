@@ -97,7 +97,29 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
 /// The text Windows' OCR reads in a picture (the Clipboard tool's images), a line of it to a line, its transparent parts read
 /// over white. Joins this thread to COM's multithreaded apartment, as `scan` does: the caller runs it on a thread of its own.
 /// "no-ocr" without an OCR language, "failed" when the read fails.
-pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<(String, bool), String> {
+/// Which engine read a picture, so the caller can name it truthfully: the enhanced engine,
+/// Windows' own, or Windows standing in because the enhanced engine is on but unusable.
+/// An enhanced read that finds nothing still lets Windows try; only when Windows then reads
+/// text the enhanced engine missed is the read Windows' — an empty answer stays the
+/// enhanced engine's, and must not be explained with Windows language packs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum OcrRead {
+    Enhanced,
+    Windows,
+    Fallback,
+}
+
+impl OcrRead {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            OcrRead::Enhanced => "enhanced",
+            OcrRead::Windows => "windows",
+            OcrRead::Fallback => "fallback",
+        }
+    }
+}
+
+pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<(String, OcrRead), String> {
     // On its own thread with a deadline: a hung engine must not hold the shortcut (and the
     // capture hold behind it) forever. The thread is left to finish and drop its copy.
     let owned = rgba.clone();
@@ -108,28 +130,40 @@ pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<(Stri
     rx.recv_timeout(TIMEOUT).unwrap_or_else(|_| Err("failed".into()))
 }
 
-fn read_picture_now(rgba: &image::RgbaImage) -> std::result::Result<(String, bool), String> {
+fn read_picture_now(rgba: &image::RgbaImage) -> std::result::Result<(String, OcrRead), String> {
     // Enhanced OCR first when switched on and downloaded; any failure — including finding
     // no text at all — falls through to Windows' OCR below, with the reason in the log:
     // a silent fallback once hid a recognition bug behind Windows' single-language read.
-    // The bool says Windows' OCR read although the enhanced engine is switched on, so the
-    // caller can tell the user instead of letting the fallback pass as the enhanced read.
-    let mut fell_back = false;
+    // The engine named in the answer is the one the user is told about, so a fallback never
+    // passes as the enhanced read and an enhanced empty answer is not blamed on Windows.
+    let mut read_by = OcrRead::Windows;
+    let mut enhanced_empty = false;
     if ppocr::active() {
         match ppocr::read_lines(rgba) {
             Ok(lines) if !lines.is_empty() => {
-                return Ok((lines.into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n"), false));
+                return Ok((lines.into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n"), OcrRead::Enhanced));
             }
-            Ok(_) => crate::shell::log_line("enhanced OCR found no text; Windows OCR reads instead"),
-            Err(why) => crate::shell::log_line(&format!("enhanced OCR failed ({why}); Windows OCR reads instead")),
+            Ok(_) => {
+                crate::shell::log_line("enhanced OCR found no text; Windows OCR reads instead");
+                enhanced_empty = true;
+            }
+            Err(why) => {
+                crate::shell::log_line(&format!("enhanced OCR failed ({why}); Windows OCR reads instead"));
+                read_by = OcrRead::Fallback;
+            }
         }
-        fell_back = true;
     } else if ppocr::enabled() {
         crate::shell::log_line("enhanced OCR is on but its component is not usable; Windows OCR reads instead");
-        fell_back = true;
+        read_by = OcrRead::Fallback;
     }
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let engines = engines().map_err(|_| "no-ocr")?;
+    let engines = match engines() {
+        Ok(engines) => engines,
+        // The enhanced engine already read and found nothing; missing Windows packs do not
+        // turn that into a Windows problem.
+        Err(_) if enhanced_empty => return Ok((String::new(), OcrRead::Enhanced)),
+        Err(_) => return Err("no-ocr".into()),
+    };
     // shortcut: past OcrEngine::MaxImageDimension (10000 px) the picture is scaled down, so very small text in it may be lost.
     let max = OcrEngine::MaxImageDimension().unwrap_or(10_000).max(1);
     let fitted;
@@ -156,7 +190,11 @@ fn read_picture_now(rgba: &image::RgbaImage) -> std::result::Result<(String, boo
             best = Some(lines);
         }
     }
-    best.map(|lines| (lines.join("\n"), fell_back)).ok_or_else(|| "failed".into())
+    best.map(|lines| {
+        let text = lines.join("\n");
+        let read_by = if enhanced_empty && text.trim().is_empty() { OcrRead::Enhanced } else { read_by };
+        (text, read_by)
+    }).ok_or_else(|| "failed".into())
 }
 
 /// A monitor copy read by the enhanced engine, its boxes moved onto the monitor.

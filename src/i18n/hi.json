@@ -2539,6 +2539,8 @@
  "Bildschirmbereich übersetzen": "स्क्रीन क्षेत्र का अनुवाद करें",
  "Bereich auf dem Bildschirm ziehen, den Text darin erkennen und die Übersetzung in der geschlossenen Notch zeigen": "स्क्रीन पर एक क्षेत्र खींचें, उसमें मौजूद टेक्स्ट पहचानें और बंद नॉच में अनुवाद दिखाएँ",
  "Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket": "क्षेत्र में कोई टेक्स्ट नहीं पहचाना गया। Windows केवल वही भाषाएँ पढ़ता है जिनका OCR भाषा पैक इंस्टॉल हो",
+ "Kein Text im Bereich erkannt": "क्षेत्र में कोई टेक्स्ट नहीं पहचाना गया",
+ "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat gelesen": "क्षेत्र में कोई टेक्स्ट नहीं पहचाना गया। उन्नत टेक्स्ट पहचान उपलब्ध नहीं है; इसके बजाय Windows OCR ने पढ़ा",
  "Texterkennung fehlgeschlagen": "टेक्स्ट पहचान विफल रही",
  "Übersetzung in der Notch": "नॉच में अनुवाद",
  "bis {n} Zeichen": "{n} अक्षरों तक",
