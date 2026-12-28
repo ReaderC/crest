@@ -71,6 +71,7 @@ import { asks, popping } from "../features/notices/store";
 import { powerRefused, powerTimer, powerWarning, refusalTold } from "../features/overview/store";
 import { POWER_TIMER_WARN_SHOW_MS } from "../features/overview/powerTimer";
 import { selectionCard, selectionPanel } from "../features/translate/selection";
+import { ocrCard, ocrPanel } from "../features/ocr/store";
 import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedInk, useThemedAccent } from "../features/themes/store";
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL, plusInk } from "../features/themes/themes";
@@ -135,10 +136,12 @@ export function Notch() {
   // A scheduled action counts down in Overview and is cancelled there, so the tool stays until then, also when switched off meanwhile.
   // A refused one is told there too.
   const scheduled = powerTimer.use() !== null || refused;
-  // A selection card expanded into Translate keeps the tool for this open, also with the tool itself off (selection.ts).
+  // A selection card expanded into Translate, or a recognition card into its tool, keeps that tool for this open, also with the tool itself off (selection.ts, ocr/store.ts).
   const selPanel = selectionPanel.use();
   const selCard = selectionCard.use() !== null;
-  const visible = useMemo(() => toolSettings.filter((t) => t.enabled || (scheduled && t.id === "overview") || (selPanel && t.id === "translate")).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t), [toolSettings, installed, scheduled, selPanel]);
+  const ocrPanelOn = ocrPanel.use();
+  const ocrCardOn = ocrCard.use() !== null;
+  const visible = useMemo(() => toolSettings.filter((t) => t.enabled || (scheduled && t.id === "overview") || (selPanel && t.id === "translate") || (ocrPanelOn && t.id === "ocr")).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t), [toolSettings, installed, scheduled, selPanel, ocrPanelOn]);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
   const tab = pageTabs.find((t) => t.id === tabId) ?? visible.find((t) => t.id === tabId) ?? visible[0] ?? tabs[0];
@@ -205,8 +208,8 @@ export function Notch() {
   };
   useLayoutEffect(() => {
     if (status !== "open" && prevStatus.current === "open") closedAt.current = Date.now();
-    // The expanded selection's tool goes with the close; the next open is the tools that are on.
-    if (status !== "open") selectionPanel.set(false);
+    // The expanded card's tool goes with the close; the next open is the tools that are on.
+    if (status !== "open") { selectionPanel.set(false); ocrPanel.set(false); }
     prevStatus.current = status;
   }, [status]);
 
@@ -434,7 +437,7 @@ export function Notch() {
   // pointer, and while a Windows notice or a translation card shows: a click on its card opens its app or the tool (issue #34), and the
   // panel opening on the way to its close button would take the card away first, so it could never be closed by hand.
   // Open, the enter still has to run: it cancels the close timer a leave started.
-  const hoverOff = editing || focus || ((asking || pop?.source === "windows" || selCard) && status !== "open");
+  const hoverOff = editing || focus || ((asking || pop?.source === "windows" || selCard || ocrCardOn) && status !== "open");
   useNativeBridge(hitRef, topValue, hoverOff ? NOOP : onPointerEnter, onPointerLeave, edge);
   // Focus mode is click-through, except while a card to click shows (a question, a finished timer, a reminder, a refused power action, the recording): it needs the pointer.
   useEffect(() => setPassthrough(focus && !noticeTime), [focus, noticeTime]);

@@ -40,8 +40,8 @@ export const BAR_TOOLS: readonly string[] = ["media", "timer", "usage", "system"
  * (storeCore.ts), which work there as they are, the Converter, which reads the public rates itself, and the pinned tools that run whole
  * in the bar's window with the commands it may call (lib.rs TASKBAR_ALLOWED): the Depot, the Calculator, Agents, Colour, the Camera,
  * the Clipboard, Ask (a conversation of its own), the Launcher, the Recorder and Wallpapers. The notch runs nothing for any but the widgets'
- * (barPanels.ts reads BAR_TOOLS). The Vault and the Terminal (secrets and the shell), Capture, the Teleprompter and Find on screen
- * (the whole screen or the notch) open in the notch.
+ * (barPanels.ts reads BAR_TOOLS). The Vault and the Terminal (secrets and the shell), Capture, the Teleprompter, Translate, Text
+ * recognition and Find on screen (the whole screen or the notch) open in the notch.
  */
 export const PANEL_TOOLS: readonly string[] = [
   ...BAR_TOOLS,

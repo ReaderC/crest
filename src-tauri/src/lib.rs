@@ -184,7 +184,7 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 /// What the settings window may not call: commands that act on the window calling them (its hit zone, its focus, its
 /// glass) or apply the settings to the system. The notch applies what the settings window saves, so only it does that.
 const SETTINGS_DENIED: &[&str] = &[
-    "display_apply", "keyboard_focus", "set_hit_rect", "set_pet_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply", "ocr_cancel",
+    "display_apply", "keyboard_focus", "set_hit_rect", "set_pet_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply", "ocr_cancel", "ocr_region_pick",
     "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure",
     "notices_banners", "notices_sounds", "discord_configure", "downloads_configure", "sharing_hide", "keep_awake_set",
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
@@ -200,7 +200,7 @@ const SETTINGS_DENIED: &[&str] = &[
     "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set", "quick_night_light",
 ];
 
-/// Deliberate exceptions to the settings deny-list above: the Translate settings page itself
+/// Deliberate exceptions to the settings deny-list above: the text recognition settings page itself
 /// installs OCR language packs (UAC) and downloads/removes the enhanced OCR component, so
 /// these stay reachable from the settings window. Anything new that acts on the system
 /// belongs in SETTINGS_DENIED, not here by default — the test below pins this list.
@@ -1049,6 +1049,8 @@ pub fn run() {
             #[cfg(windows)]
             capture::ocr_cancel,
             #[cfg(windows)]
+            capture::ocr_region_pick,
+            #[cfg(windows)]
             capture::ppocr::ppocr_status,
             #[cfg(windows)]
             capture::ppocr::ppocr_download,
@@ -1704,8 +1706,10 @@ mod tests {
         assert!(!ok("plugin", "secret_set") && !ok("", "mirror_picture"));
         assert!(ok("settings", "secret_set") && ok("settings", "settings_window_section") && ok("settings", "notch_open"));
         assert!(!ok("settings", "display_apply") && !ok("settings", "keyboard_focus") && !ok("settings", "hotkeys_apply"));
-        // The Translate settings page's own system actions, and nothing beyond them by accident.
+        // The text recognition settings page's own system actions, and nothing beyond them by accident.
         assert!(super::SETTINGS_SYSTEM_EXCEPTIONS.iter().all(|c| ok("settings", c) && !ok("taskbar", c)));
+        // Picking a region to recognise is the notch's alone, as cancelling that read is.
+        assert!(ok("notch", "ocr_region_pick") && !ok("settings", "ocr_region_pick") && !ok("taskbar", "ocr_region_pick"));
         // Focus mode makes the notch ignore the mouse: only the notch may turn that on.
         assert!(!ok("settings", "set_passthrough"));
         assert!(ok("taskbar", "taskbar_hit_rects") && ok("taskbar", "launcher_open") && ok("taskbar", "app_quit") && ok("taskbar-2", "notch_open"));

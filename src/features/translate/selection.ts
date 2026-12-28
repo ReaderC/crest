@@ -35,6 +35,8 @@ export interface SelectionCard {
   note?: string;
   /** How long the card stays, when it goes by itself: its bottom line warns over the last stretch. */
   ms?: number;
+  /** When the card went up: with a text recognition card up too, the newer of the two shows (NoticeLayer). */
+  at: number;
 }
 
 export const selectionCard = createStore<SelectionCard | null>(null);
@@ -102,13 +104,13 @@ export function onTranslateRunSuperseded(fn: (id: number) => void) {
   superseded = fn;
 }
 
-function show(card: SelectionCard, ms?: number) {
+function show(card: Omit<SelectionCard, "ms" | "at">, ms?: number) {
   window.clearTimeout(timer);
   // A pause left over from the card before (its actions unmounted under the pointer, so no leave ever came)
   // must not hold this card's clock for good; the layer re-pauses at once if it is still covered.
   cardPauses.clear();
   cardLeft = ms ?? 0;
-  selectionCard.set({ ...card, ms });
+  selectionCard.set({ ...card, ms, at: Date.now() });
   if (ms) armCardTimer(card.id);
 }
 
@@ -283,20 +285,8 @@ let started = false;
 export function startTranslateSelection() {
   if (started) return;
   started = true;
-  // The enhanced OCR switch lives in the settings; Rust reads it from here, now and on change.
-  // A failed sync is retried on the next settings change, not remembered as done.
-  let lastEnhanced: string | null = null;
-  const syncEnhanced = () => {
-    const { ocrEnhanced: on, ocrModel: model } = settings.get().translate;
-    const key = `${on}:${model}`;
-    if (key === lastEnhanced) return;
-    lastEnhanced = key;
-    Promise.resolve(capture.ppocrSetEnabled(on, model)).catch(() => {
-      if (lastEnhanced === key) lastEnhanced = null;
-    });
-  };
-  syncEnhanced();
-  settings.subscribe(syncEnhanced);
+  // The enhanced OCR switch is synced to Rust by the text recognition tool (ocr/store.ts
+  // startOcr), which both OCR shortcuts share.
   windowShell.onTranslateOcrReading(() => {
     if (selectionCard.get()?.state === "busy") return;
     // A watchdog, so a read whose answer never comes cannot leave this card up for good.

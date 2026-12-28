@@ -259,6 +259,7 @@ export const REGULAR = [
   "CloudSun",
   "Code",
   "Coffee",
+  "Crop",
   "Cpu",
   "CurrencyDollar",
   "DepotIcon",
