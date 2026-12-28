@@ -190,6 +190,7 @@ const SETTINGS_DENIED: &[&str] = &[
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
     "taskbar_auto_hide", "taskbar_slid", "taskbar_shell", "taskbar_windows_pins", "taskbar_tray_on", "taskbar_tray_click",
+    "taskbar_tray_native", "taskbar_tray_native_available",
     "taskbar_settings", "taskbar_wifi_scan", "taskbar_wifi_allow", "taskbar_wifi_focus", "taskbar_wifi_connect", "taskbar_wifi_disconnect", "taskbar_wifi_cancel",
     "taskbar_bt_devices", "taskbar_preview", "taskbar_buttons", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_pick_icon", "taskbar_own_pins_keep",
     "display_rescale", "taskbar_input", "taskbar_app_volume", "taskbar_spread", "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent",
@@ -219,7 +220,7 @@ const SETTINGS_DENIED: &[&str] = &[
 /// `taskbar_tray_on`, `taskbar_spread`, `taskbar_all_desktops`, `taskbar_end_task`).
 const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_hit_rects", "taskbar_windows", "taskbar_window", "taskbar_icons", "taskbar_release", "launcher_open", "launcher_icons",
-    "taskbar_tray", "taskbar_tray_images", "taskbar_tray_click", "taskbar_decor", "taskbar_decor_images", "taskbar_badges",
+    "taskbar_tray", "taskbar_tray_images", "taskbar_tray_click", "taskbar_tray_native", "taskbar_tray_native_available", "taskbar_decor", "taskbar_decor_images", "taskbar_badges",
     "notch_open", "settings_window_open", "autostart_get", "autostart_set", "app_quit", "build_info", "crash_log", "taskbar_front",
     "taskbar_slid", "memory_low", "glass_live_supported", "glass_live_exclude", "glass_live_start", "glass_live_stop", "status_seed",
     "taskbar_panel", "taskbar_ask", "taskbar_hello", "taskbar_calendar", "translate_status", "taskbar_shell", "taskbar_settings",
@@ -944,6 +945,10 @@ pub fn run() {
             taskbar::tray::taskbar_tray_images,
             #[cfg(windows)]
             taskbar::tray::taskbar_tray_click,
+            #[cfg(windows)]
+            taskbar::tray::taskbar_tray_native,
+            #[cfg(windows)]
+            taskbar::tray::taskbar_tray_native_available,
             #[cfg(windows)]
             taskbar::taskband::taskbar_decor,
             #[cfg(windows)]
@@ -1790,6 +1795,8 @@ mod tests {
         // Every bar reads the tray's icons and their pictures and clicks them; a click places the app's menu by the calling bar,
         // which the settings window is not.
         assert!(ok("taskbar", "taskbar_tray") && ok("taskbar-1", "taskbar_tray_images") && ok("taskbar", "taskbar_tray_click"));
+        assert!(ok("taskbar", "taskbar_tray_native") && ok("taskbar-1", "taskbar_tray_native") && !ok("settings", "taskbar_tray_native"));
+        assert!(ok("taskbar", "taskbar_tray_native_available") && ok("taskbar-1", "taskbar_tray_native_available") && !ok("settings", "taskbar_tray_native_available"));
         assert!(ok("notch", "taskbar_tray_click") && !ok("settings", "taskbar_tray_click"));
         assert!(ok("taskbar", "taskbar_decor") && ok("taskbar-1", "taskbar_decor_images"));
         assert!(!ok("settings", "taskbar_decor") && !ok("settings", "taskbar_decor_images"));

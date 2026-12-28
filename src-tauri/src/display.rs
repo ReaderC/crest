@@ -996,6 +996,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
         let mut last_fullscreen_any = false;
         let mut last_behavior: Option<Behavior> = None;
         let mut last_foreground = HWND::default();
+        let mut was_native_paused = false;
         // The window the rules read (`ruled_front`).
         let mut ruled = HWND::default();
         let (mut front, mut behind) = (Known::default(), Known::default());
@@ -1106,17 +1107,26 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 crate::mirror::wake(&app);
             }
             // New foreground window: reapply "on top" in case it covered us, the bar first so the notch stays above it. Not for
-            // the app whose tray menu a right click opened: it comes to the front to show the menu, which must stay above the bar.
-            if foreground != last_foreground && !crate::taskbar::tray::menu_of(window_pid(foreground)) {
+            // the app whose tray menu a right click opened, nor while Windows 11's own hidden-icons flyout is open (#182): once
+            // that flyout closes (or Explorer restarts), re-raise immediately even if the foreground window did not change.
+            let native_paused = crate::taskbar::tray::native_panel_visible();
+            if should_raise(foreground != last_foreground, crate::taskbar::tray::menu_of(window_pid(foreground)), native_paused, was_native_paused) {
                 crate::taskbar::bar::raise(&app);
                 // Resting under the windows with Behind on, it stays there.
                 if on_screen(&app) && !BOTTOM.load(Ordering::Relaxed) {
                     raise_topmost(&window);
                 }
             }
+            was_native_paused = native_paused;
             last_foreground = foreground;
         }
     });
+}
+
+/// Whether the poller should re-raise the bar and notch on this tick: on a new foreground window, or on the tick right after a
+/// native hidden-icons pause ends (#182), unless a tray menu or the native flyout is currently holding the front.
+fn should_raise(foreground_changed: bool, menu_open: bool, native_paused: bool, was_native_paused: bool) -> bool {
+    (foreground_changed || (was_native_paused && !native_paused)) && !native_paused && !menu_open
 }
 
 fn behavior_from(v: u8) -> Behavior {
@@ -1773,5 +1783,19 @@ mod tests {
         assert!(!hidden_now(false, false, true, true));
         assert!(hidden_now(true, false, false, true));
         assert!(hidden_now(false, true, false, false));
+    }
+
+    #[test]
+    fn native_overflow_pause_suppresses_raise_and_resumes_once_closed() {
+        // Normal foreground change raises; unchanged foreground does not.
+        assert!(should_raise(true, false, false, false));
+        assert!(!should_raise(false, false, false, false));
+        // While Windows 11's native overflow flyout is active, foreground changes do not raise the bar over it or its menu.
+        assert!(!should_raise(true, false, true, false));
+        assert!(!should_raise(true, false, true, true));
+        // The tick after the flyout closes (or Explorer restarts), re-raise even if foreground stayed the same.
+        assert!(should_raise(false, false, false, true));
+        // Still skipped if a Crest tray menu is open.
+        assert!(!should_raise(false, true, false, true));
     }
 }

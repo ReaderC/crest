@@ -2589,5 +2589,6 @@
  "Verschlüsselte Dateien anderer Apps werden nicht unterstützt": "الملفات المشفّرة من تطبيقات أخرى غير مدعومة",
  "Zu viele Einträge in der Datei": "عدد كبير جداً من العناصر في الملف",
  "{n} nicht importiert (nicht unterstützt oder ungültig)": "لم يتم استيراد {n} (غير مدعوم أو غير صالح)",
- "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "تُستورد فقط الأسماء وأسماء المستخدمين وكلمات المرور ورموز 2FA. تبقى الملاحظات وعناوين الويب والحقول الأخرى في الملف فقط. احذف الملف غير المشفّر عندما لا تعود بحاجة إليه."
+ "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "تُستورد فقط الأسماء وأسماء المستخدمين وكلمات المرور ورموز 2FA. تبقى الملاحظات وعناوين الويب والحقول الأخرى في الملف فقط. احذف الملف غير المشفّر عندما لا تعود بحاجة إليه.",
+ "Ausgeblendete Symbole von Windows anzeigen": "إظهار رموز Windows المخفية"
 }

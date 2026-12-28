@@ -2588,5 +2588,6 @@
  "Verschlüsselte Dateien anderer Apps werden nicht unterstützt": "Зашифровані файли інших програм не підтримуються",
  "Zu viele Einträge in der Datei": "Забагато записів у файлі",
  "{n} nicht importiert (nicht unterstützt oder ungültig)": "Не імпортовано: {n} (не підтримується або некоректно)",
- "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "Імпортуються лише назви, імена користувачів, паролі та коди 2FA. Нотатки, вебадреси та інші поля залишаються лише у файлі. Видаліть незашифрований файл, коли він більше не потрібен."
+ "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "Імпортуються лише назви, імена користувачів, паролі та коди 2FA. Нотатки, вебадреси та інші поля залишаються лише у файлі. Видаліть незашифрований файл, коли він більше не потрібен.",
+ "Ausgeblendete Symbole von Windows anzeigen": "Показати приховані значки Windows"
 }
