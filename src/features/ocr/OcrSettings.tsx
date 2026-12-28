@@ -50,25 +50,33 @@ const OCR_PACKS: { tag: string; installed: string[]; name: string; mb: number }[
  */
 function OcrSection({ nameOf, enabled, onEnabled, model, onModel }: { nameOf: (code: string) => string; enabled: boolean; onEnabled: (v: boolean) => void; model: "v5" | "v6"; onModel: (v: "v5" | "v6") => void }) {
   const [view, setView] = useState<"windows" | "enhanced">(enabled ? "enhanced" : "windows");
+  const [explain, setExplain] = useState(false);
   // The setting can change elsewhere (another window, a restore): the switch follows it.
   useEffect(() => setView(enabled ? "enhanced" : "windows"), [enabled]);
   return (
     <>
       <Row icon="screen_search_desktop" label={t("Texterkennung")} hint={t("Die gewählte Texterkennung gilt auch für die Übersetzung eines Bildschirmbereichs.")}>
-        <Segmented
-          id="ocr-engine"
-          label={t("Texterkennung")}
-          value={view}
-          options={[
-            { value: "windows", label: "Windows" },
-            { value: "enhanced", label: t("Erweitert") },
-          ]}
-          onChange={(v) => {
-            setView(v);
-            onEnabled(v === "enhanced");
-          }}
-        />
+        {/* The difference explained is between the two ways of reading, so its button sits
+            with this choice, not with the model below. It wraps under the switch rather
+            than squeezing the label when a language's word for it runs long. */}
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+          <Button onClick={() => setExplain(true)}>{t("Unterschied")}</Button>
+          <Segmented
+            id="ocr-engine"
+            label={t("Texterkennung")}
+            value={view}
+            options={[
+              { value: "windows", label: "Windows" },
+              { value: "enhanced", label: t("Erweitert") },
+            ]}
+            onChange={(v) => {
+              setView(v);
+              onEnabled(v === "enhanced");
+            }}
+          />
+        </div>
       </Row>
+      {explain && <OcrDifference onClose={() => setExplain(false)} />}
       {view === "windows" ? <OcrPacks nameOf={nameOf} /> : <EnhancedOcr model={model} onModel={onModel} />}
     </>
   );
@@ -190,7 +198,7 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
   };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [explain, setExplain] = useState(false);
+  const [languages, setLanguages] = useState(false);
   const loads = useRef(0);
   const load = () => {
     const mine = ++loads.current;
@@ -232,12 +240,12 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
         label={t("Erweiterte Texterkennung")}
         hint={
           (model === "v6"
-            ? t("Optionale Komponente (ca. 38 MB Download, 49 MB auf der Platte): PP-OCRv6 small von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang und deckt 50 Sprachen ab, darunter Französisch, Deutsch und Vietnamesisch, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.")
-            : t("Optionale Komponente (ca. 28 MB Download, 39 MB auf der Platte): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.")) +
+            ? t("Optionale Komponente, ca. 38 MB Download. PP-OCRv6 small (Apache-2.0) erkennt gemischten Text auf diesem PC, ohne Sprachpakete.")
+            : t("Optionale Komponente, ca. 28 MB Download. PP-OCRv5 mobile (Apache-2.0) erkennt gemischten Text auf diesem PC, ohne Sprachpakete.")) +
           (status === null ? "" : ` ${ready ? t("Heruntergeladen ({mb} MB)", { mb: Math.round(status.bytes / 1e6) }) : t("Nicht heruntergeladen; bis dahin liest Windows OCR")}.`)
         }
       >
-        <div className="flex items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
           <Select
             value={model}
             options={[
@@ -247,7 +255,7 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
             onChange={(v) => onModel(v as "v5" | "v6")}
             disabled={busy}
           />
-          <Button onClick={() => setExplain(true)}>{t("Unterschied")}</Button>
+          <Button onClick={() => setLanguages(true)}>{t("Sprachen")}</Button>
           {status !== null && !ready && (
             <Button disabled={busy} onClick={() => change(false)}>
               {busy ? t("Wird geladen …") : t("Laden")}
@@ -265,28 +273,59 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
           <span className="text-orange">{error}</span>
         </Row>
       )}
-      {explain && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onClick={() => setExplain(false)}>
-          <div
-            role="dialog"
-            aria-label={t("Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung")}
-            className="max-h-full w-full max-w-md overflow-y-auto rounded-[16px] bg-elevated p-5 shadow-[0_6px_18px_rgb(0_0_0/0.45)] material:shadow-level3"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="mb-3 text-body font-semibold text-label">{t("Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung")}</h3>
-            <div className="space-y-3 text-body text-label-2">
-              <p>{t("Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.")}</p>
-              <p>{t("Die erweiterte Texterkennung ist eine optionale Komponente. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch und Japanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR. Zwei Modelle stehen zur Wahl: PP-OCRv5 mobile (ca. 28 MB Download, 39 MB auf der Platte) ist kleiner und schneller; PP-OCRv6 small (ca. 38 MB Download, 49 MB auf der Platte) deckt zusätzlich 46 Sprachen mit lateinischer Schrift ab, darunter Französisch, Deutsch, Spanisch und Vietnamesisch, erkennt etwas genauer und braucht dafür etwas länger. Beide lassen sich herunterladen; ein Wechsel lädt nichts erneut. Koreanisch, Russisch und Arabisch deckt keines der beiden ab; dafür bleibt Windows-OCR mit dem passenden Sprachpaket zuständig.")}</p>
-              <p>{t("Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.")}</p>
-            </div>
-            <div className="mt-4 flex justify-end">
-              <Button primary onClick={() => setExplain(false)}>
-                {t("Schließen")}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      {languages && <OcrLanguages onClose={() => setLanguages(false)} />}
     </>
   );
+}
+
+/** Which languages each enhanced model reads, for the button beside the model choice. */
+function OcrLanguages({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-label={t("Unterstützte Sprachen der Modelle")}
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-[16px] bg-elevated p-5 shadow-[0_6px_18px_rgb(0_0_0/0.45)] material:shadow-level3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="mb-3 text-body font-semibold text-label">{t("Unterstützte Sprachen der Modelle")}</h3>
+        <div className="space-y-3 text-body text-label-2">
+          <p>{t("PP-OCRv5 mobile erkennt Chinesisch (vereinfacht und traditionell), Englisch und Japanisch sowie lateinische Schriftzeichen.")}</p>
+          <p>{t("PP-OCRv6 small erkennt dieselben Sprachen und zusätzlich 46 Sprachen in lateinischer Schrift, darunter Französisch, Deutsch, Spanisch, Portugiesisch, Niederländisch, Polnisch, Tschechisch, Schwedisch, Norwegisch, Dänisch, Finnisch, Ungarisch, Türkisch, Vietnamesisch, Indonesisch und Malaiisch — insgesamt 50 Sprachen.")}</p>
+          <p>{t("Koreanisch, Russisch und Arabisch erkennt keines der beiden Modelle; dafür ist Windows-OCR mit dem passenden Sprachpaket zuständig.")}</p>
+        </div>
+        <div className="mt-4 flex justify-end">
+          <Button primary onClick={onClose}>
+            {t("Schließen")}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Windows OCR against the enhanced component, for the button beside that choice. */
+function OcrDifference({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onClick={() => onClose()}>
+      <div
+        role="dialog"
+        aria-label={t("Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung")}
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-[16px] bg-elevated p-5 shadow-[0_6px_18px_rgb(0_0_0/0.45)] material:shadow-level3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="mb-3 text-body font-semibold text-label">{t("Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung")}</h3>
+        <div className="space-y-3 text-body text-label-2">
+          <p>{t("Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.")}</p>
+          <p>{t("Die erweiterte Texterkennung ist eine optionale Komponente. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch und Japanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR. Zwei Modelle stehen zur Wahl: PP-OCRv5 mobile (ca. 28 MB Download, 39 MB auf der Platte) ist kleiner und schneller; PP-OCRv6 small (ca. 38 MB Download, 49 MB auf der Platte) deckt zusätzlich 46 Sprachen mit lateinischer Schrift ab, darunter Französisch, Deutsch, Spanisch und Vietnamesisch, erkennt etwas genauer und braucht dafür etwas länger. Beide lassen sich herunterladen; ein Wechsel lädt nichts erneut. Koreanisch, Russisch und Arabisch deckt keines der beiden ab; dafür bleibt Windows-OCR mit dem passenden Sprachpaket zuständig.")}</p>
+          <p>{t("Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.")}</p>
+        </div>
+        <div className="mt-4 flex justify-end">
+          <Button primary onClick={() => onClose()}>
+            {t("Schließen")}
+          </Button>
+        </div>
+      </div>
+    </div>
+    );
 }
