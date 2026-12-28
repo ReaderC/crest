@@ -74,7 +74,7 @@ The Store build never updates itself: the updater plugin is not loaded, and Sett
 
 ### Releasing
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`). First write the notes: an entry for the version at the top of `src/changelog.json` (the app's What's new screen), `docs/releases/v0.2.0.md` (shown on the release page) and, for a feature release, the README's "New in" section. Then bump the version, commit and push; the bump refuses to run while the changelog entry or the release notes file is missing:
+Releases are built by GitHub Actions (`.github/workflows/release.yml`). First write the notes: an entry for the version at the top of `src/changelog.json` (the app's What's new screen), `docs/releases/v0.2.0.md` (shown on the release page) and, for a feature release, the README's "New in" section. List its new settings in `src/features/settings/news.ts` in place of the last ones: they get a red dot. Then bump the version, commit and push; the bump refuses to run while the changelog entry or the release notes file is missing:
 
 ```bash
 npm run bump 0.2.0

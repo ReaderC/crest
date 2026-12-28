@@ -109,6 +109,8 @@ mod trading;
 pub mod usage;
 #[cfg(windows)]
 mod vault;
+#[cfg(windows)]
+mod vault_port;
 mod mic;
 mod sharing;
 mod wallpaper;
@@ -154,12 +156,18 @@ pub(crate) fn net_error(e: reqwest::Error) -> String {
 
 /// Temp file, flushed to disk, then renamed: a crash or a power cut leaves the old file whole.
 pub(crate) fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_through(&path.with_extension("tmp"), path, bytes)
+}
+
+/// `write_atomic` through a temp file the caller names. It is deleted again if the write fails.
+pub(crate) fn write_through(tmp: &std::path::Path, path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let tmp = path.with_extension("tmp");
-    let mut file = std::fs::File::create(&tmp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    std::fs::rename(&tmp, path)
+    let mut file = std::fs::File::create(tmp)?;
+    let done = file.write_all(bytes).and_then(|()| file.sync_all()).and_then(|()| std::fs::rename(tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    done
 }
 
 /// Crest's windows only ever show its own pages: a dropped link or a script must not navigate one elsewhere, above all
@@ -183,7 +191,7 @@ const SETTINGS_DENIED: &[&str] = &[
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
     "taskbar_auto_hide", "taskbar_slid", "taskbar_shell", "taskbar_windows_pins", "taskbar_tray_on", "taskbar_tray_click",
     "taskbar_settings", "taskbar_wifi_scan", "taskbar_wifi_allow", "taskbar_wifi_focus", "taskbar_wifi_connect", "taskbar_wifi_disconnect", "taskbar_wifi_cancel",
-    "taskbar_bt_devices", "taskbar_preview", "taskbar_buttons", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_own_pins_keep",
+    "taskbar_bt_devices", "taskbar_preview", "taskbar_buttons", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_pick_icon", "taskbar_own_pins_keep",
     "display_rescale", "taskbar_input", "taskbar_app_volume", "taskbar_spread", "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent",
     "taskbar_keys", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_all_desktops", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_end_task", "taskbar_decor", "taskbar_decor_images", "taskbar_badges", "taskbar_disks", "taskbar_disk_open",
@@ -235,7 +243,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "audio_outputs", "audio_set_output", "brightness_get", "brightness_set", "focus_get", "focus_set", "quick_get", "quick_radio",
     "quick_dark", "quick_night_light", "mic_mute", "quick_power", "web_search", "web_search_browser",
     "taskbar_wifi_scan", "taskbar_wifi_allow", "taskbar_wifi_focus", "taskbar_wifi_connect", "taskbar_wifi_disconnect", "taskbar_wifi_cancel", "taskbar_bt_devices",
-    "taskbar_preview", "taskbar_buttons", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_input", "taskbar_app_volume",
+    "taskbar_preview", "taskbar_buttons", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_pick_icon", "taskbar_input", "taskbar_app_volume",
     "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_disks", "taskbar_disk_open", "taskbar_disk_scan", "taskbar_disk_scan_stop", "taskbar_eject",
     "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_hotspot", "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set",
@@ -485,6 +493,8 @@ pub fn run() {
             usage::usage_fetch,
             usage::usage_tokens,
             #[cfg(windows)]
+            usage::antigravity::antigravity_connection,
+            #[cfg(windows)]
             system::system_stats,
             #[cfg(windows)]
             resources::resources_now,
@@ -671,6 +681,14 @@ pub fn run() {
             vault::vault_hello_enable,
             #[cfg(windows)]
             vault::vault_hello_disable,
+            #[cfg(windows)]
+            vault::vault_export,
+            #[cfg(windows)]
+            vault::vault_import_pick,
+            #[cfg(windows)]
+            vault::vault_import_decrypt,
+            #[cfg(windows)]
+            vault::vault_import_cancel,
             autostart_get,
             autostart_set,
             app_quit,
@@ -912,6 +930,8 @@ pub fn run() {
             taskbar::ownpins::taskbar_launch_window,
             #[cfg(windows)]
             taskbar::ownpins::taskbar_reveal,
+            #[cfg(windows)]
+            taskbar::ownpins::taskbar_pick_icon,
             #[cfg(windows)]
             taskbar::ownpins::taskbar_own_pins_keep,
             #[cfg(windows)]
@@ -1209,9 +1229,9 @@ pub fn run() {
 /// the exit with it. A second run finds nothing left to do.
 #[cfg(windows)]
 fn on_exit(app: &AppHandle) {
-    // First, before a recording's finish can wait 5 s.
-    taskbar::shutdown();
+    // First, before a recording's finish can wait 5 s. Stop notch/padding strips before taskbar shutdown refreshes them.
     notch_strip::shutdown();
+    taskbar::shutdown();
     taskbar::keys::on_exit(app);
     // A recording still running when Crest quits is finished, so the file is complete.
     capture::finish_on_exit(app);
@@ -1231,10 +1251,11 @@ fn on_exit(app: &AppHandle) {
 struct FocusState(Mutex<isize>);
 
 /// Opened via shortcut → take focus (for Esc/typing).
-/// Closed → give focus back to the previous app, otherwise typing goes nowhere.
+/// Closed → give focus back to the previous app, otherwise typing goes nowhere. The same when `kept` open with Behind on, which puts it
+/// under the windows (`display::closed`).
 #[cfg(windows)]
 #[tauri::command]
-fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusState>) {
+fn keyboard_focus(focus: bool, kept: bool, window: WebviewWindow, state: State<'_, FocusState>) {
     let Ok(own) = window.hwnd() else { return };
     let own = own.0 as isize;
     let foreground = unsafe { GetForegroundWindow() }.0 as isize;
@@ -1249,16 +1270,19 @@ fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusStat
     }
     if foreground == own && *previous != 0 {
         let _ = unsafe { SetForegroundWindow(HWND(*previous as *mut _)) };
-        *previous = 0;
+        // Kept open, the notch is clicked again without the pointer coming onto it anew: the app stays noted for that paste or close.
+        if !kept {
+            *previous = 0;
+        }
     }
     // Sent when the notch closes: a "hide" rule takes over again.
-    display::closed(window.app_handle());
+    display::closed(window.app_handle(), kept);
 }
 
 /// The same on a Mac, with the frontmost app's process id in place of the foreground window.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[tauri::command]
-fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusState>) {
+fn keyboard_focus(focus: bool, kept: bool, window: WebviewWindow, state: State<'_, FocusState>) {
     let own = std::process::id() as isize;
     let foreground = native::frontmost_pid() as isize;
     let mut previous = state.0.lock().unwrap();
@@ -1274,15 +1298,19 @@ fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusStat
         let _ = window.set_focus();
         return;
     }
+    // Behind does nothing on Linux: kept open, the notch stays where it is, the keyboard with it.
     #[cfg(target_os = "linux")]
-    if linux::give_keyboard_back(&window) {
+    if !kept && linux::give_keyboard_back(&window) {
         // Mapped again, the window is where the compositor chose: back to its place, on every workspace, on top.
         let _ = display::place(&window, &window.app_handle().state::<display::DisplayState>());
         let _ = window.set_visible_on_all_workspaces(true);
         native::raise(&window);
     }
-    if foreground == own {
-        match std::mem::take(&mut *previous) {
+    // By process Crest's own settings window counts as the notch, but the keyboard it has stays there.
+    if foreground == own && !settings_window::focused() {
+        // Kept open, the app stays noted, as on Windows.
+        let back = if kept { *previous } else { std::mem::take(&mut *previous) };
+        match back {
             0 => {}
             SETTINGS_KEYBOARD => {
                 if let Some(settings) = window.get_webview_window("settings") {
@@ -1294,7 +1322,7 @@ fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusStat
             }
         }
     }
-    display::closed(window.app_handle());
+    display::closed(window.app_handle(), kept);
 }
 
 /// On a Mac, FocusState's value when Crest's own settings window had the keyboard (a process id cannot name a window).
@@ -1302,10 +1330,11 @@ fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusStat
 const SETTINGS_KEYBOARD: isize = -1;
 
 /// A paste from the clipboard history (clipboard.rs): gives the keyboard back to the app that had it before the notch
-/// opened, as closing the notch does. Returns that app's window, or None when there is none (0, or closed since).
+/// opened, as closing the notch does. Returns that app's window, or None when there is none (0, or closed since). The app stays noted:
+/// a notch kept open with its pin pastes the next entry there too.
 #[cfg(windows)]
 pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
-    let previous = std::mem::take(&mut *app.state::<FocusState>().0.lock().unwrap());
+    let previous = noted_app(app);
     let window = HWND(previous as *mut _);
     (previous != 0 && unsafe { IsWindow(Some(window)) }.as_bool() && unsafe { SetForegroundWindow(window) }.as_bool()).then_some(previous)
 }
@@ -1313,7 +1342,7 @@ pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
 /// The same on a Mac, with the app's process id.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
-    let previous = std::mem::take(&mut *app.state::<FocusState>().0.lock().unwrap());
+    let previous = noted_app(app);
     (previous > 0 && native::activate_pid(previous as i32)).then_some(previous)
 }
 
@@ -1338,24 +1367,33 @@ pub(crate) fn forget_window(window: &WebviewWindow) {
     }
 }
 
-/// The pointer came onto the notch or the pet: a click there activates the window, so note the app it takes the keyboard
-/// from; closing the notch gives it back (keyboard_focus) and a paste goes there. By process: `hwnd()` waits for the main
-/// thread, which the poll in hit_test.rs must not do. Crest's own settings window counts as an app here; the notch itself
-/// keeps the app noted before it.
+/// The pointer came onto the notch or the pet, where a click activates the window, or a shortcut is about to show a hidden one:
+/// notes the app it takes the keyboard from; closing the notch gives it back (keyboard_focus) and a paste goes there. By process:
+/// `hwnd()` waits for the main thread, which the poll in hit_test.rs must not do. Crest's own settings window counts as an app
+/// here. `resting`: the pointer was on the notch already, whose handle this is (`noted`).
 #[cfg(windows)]
-fn remember_foreground(window: &WebviewWindow) {
+fn remember_foreground(window: &WebviewWindow, resting: Option<isize>) {
     use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
     let foreground = unsafe { GetForegroundWindow() };
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(foreground, Some(&mut pid)) };
-    if pid != 0 && (pid != std::process::id() || settings_window::focused()) {
-        *window.state::<FocusState>().0.lock().unwrap() = foreground.0 as isize;
-    }
+    let app = pid != std::process::id() || settings_window::focused();
+    let state = window.state::<FocusState>();
+    let mut previous = state.0.lock().unwrap();
+    *previous = noted(*previous, foreground.0 as isize, app, resting, || display::passing(foreground));
 }
 
-#[cfg_attr(target_os = "linux", allow(dead_code))]
+/// The app noted after a look at the window in front, `app` when that is one. While the pointer rests on the notch the note follows it,
+/// so after Alt + Tab a paste goes to the app in front by then. But never to the notch itself, whose click is seen before
+/// `settings_window::focused()` changes, nor to a window in front only in `passing`, where Esc goes back to the one before. Pure.
+#[cfg(windows)]
+fn noted(note: isize, front: isize, app: bool, resting: Option<isize>, passing: impl FnOnce() -> bool) -> isize {
+    let stays = front == 0 || front == note || !app || resting.is_some_and(|own| front == own || passing());
+    if stays { note } else { front }
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn remember_foreground(window: &WebviewWindow) {
+fn remember_foreground(window: &WebviewWindow, _resting: Option<isize>) {
     let foreground = native::frontmost_pid() as isize;
     let state = window.state::<FocusState>();
     let mut previous = state.0.lock().unwrap();
@@ -1617,6 +1655,39 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_notes_the_app_in_front_before_a_hidden_notch_shows() {
+        // The window takes the keyboard as it shows, before the page asks for it: noted after, a paste and the close went to the app
+        // from before.
+        let code = include_str!("shell.rs");
+        let keys = &code[code.find("pub fn on_shortcut(").unwrap()..];
+        let keys = &keys[..keys.find("\n}").unwrap()];
+        let at = |text: &str| keys.find(text).unwrap_or_else(|| panic!("{text}: {keys}"));
+        assert!(at("remember_foreground(") < at("self::open(app") && at("remember_foreground(") < at("display::unhide(app)"), "{keys}");
+    }
+
+    #[test]
+    fn the_app_noted_is_the_one_in_front_before_the_notch() {
+        use super::noted;
+        const OWN: isize = 1;
+        const WORD: isize = 2;
+        const EXCEL: isize = 3;
+        const SETTINGS: isize = 4;
+        const ALT_TAB: isize = 5;
+        let comes_on = |note, front, app| noted(note, front, app, None, || front == ALT_TAB);
+        let rests = |note, front, app| noted(note, front, app, Some(OWN), || front == ALT_TAB);
+        assert_eq!(comes_on(0, WORD, true), WORD);
+        // A click on the pin gives the notch the keyboard, then Alt+Tab goes to another app with the pointer still there.
+        assert_eq!(rests(WORD, OWN, false), WORD);
+        assert_eq!(rests(WORD, ALT_TAB, true), WORD, "Esc in the switcher goes back to where it was");
+        assert_eq!(rests(WORD, EXCEL, true), EXCEL);
+        // A click on the notch while the settings window has the keyboard, which it is said to have a moment longer.
+        assert_eq!(rests(EXCEL, SETTINGS, true), SETTINGS);
+        assert_eq!(rests(SETTINGS, OWN, true), SETTINGS);
+        // Between two windows none is in front.
+        assert_eq!(rests(WORD, 0, true), WORD);
+    }
+
+    #[test]
     fn a_close_from_outside_quits_at_the_notch_and_never_takes_a_bar() {
         use super::{close_action, CloseAction::*};
         assert_eq!(close_action("notch"), Quit);
@@ -1657,6 +1728,7 @@ mod tests {
         // Usage reads from the local logs while a card that shows them is on screen.
         assert!(ok("taskbar", "calendar_open_link") && ok("taskbar", "github_open_profile") && ok("taskbar", "leetcode_open_profile"));
         assert!(ok("taskbar", "discord_action") && ok("taskbar", "usage_tokens"));
+        assert!(ok("settings", "antigravity_connection") && !ok("taskbar", "antigravity_connection"));
         // What those tools show is fetched by the notch alone; the bar's Refresh and Retry ask it (taskbar_ask).
         assert!(!ok("taskbar", "usage_fetch") && !ok("taskbar", "github_contributions") && !ok("taskbar", "github_overview") && !ok("taskbar", "leetcode_stats"));
         // The Revenue and Cloudflare widgets: the bar opens their dashboards, the notch alone reads the accounts.
@@ -1714,6 +1786,8 @@ mod tests {
         assert!(ok("taskbar", "secret_has") && ok("taskbar", "portfolio_fetch") && ok("taskbar", "portfolio_record") && ok("taskbar-1", "portfolio_fetch"));
         assert!(!ok("taskbar", "secret_set") && !ok("taskbar", "portfolio_forget") && !ok("taskbar", "secret_get"));
         assert!(super::TASKBAR_ALLOWED.iter().all(|c| !c.starts_with("vault_") && !c.starts_with("terminal_")));
+        assert!(ok("settings", "vault_export") && ok("settings", "vault_import_pick") && ok("settings", "vault_import_decrypt"));
+        assert!(!ok("taskbar", "vault_export") && !ok("taskbar", "vault_import_pick") && !ok("timer", "vault_export"));
         // The bar's Agents lists the sessions, its Colour picks from the screen with the bar's window as the loupe's owner.
         assert!(ok("taskbar", "agents_list") && ok("taskbar", "colour_pick"));
         // Its Clipboard reads the history, copies, pastes and deletes from it; what the history records stays the notch's to set.
@@ -1736,7 +1810,7 @@ mod tests {
         assert!(ok("notch", "taskbar_windows_pins") && !ok("taskbar", "taskbar_windows_pins"));
         // A bar pins a listed window, starts a new instance from one or shows its exe; only the notch forgets the own pins it no
         // longer has, and the settings window pins nothing.
-        assert!(["taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal"].iter().all(|c| ok("taskbar", c) && ok("taskbar-1", c) && !ok("settings", c)));
+        assert!(["taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_pick_icon"].iter().all(|c| ok("taskbar", c) && ok("taskbar-1", c) && !ok("settings", c)));
         assert!(ok("notch", "taskbar_own_pins_keep") && !ok("taskbar", "taskbar_own_pins_keep") && !ok("settings", "taskbar_own_pins_keep"));
         // The Launcher lists the Start menu's apps and pins an app from its file, in the notch or the bar; its Alt+1 to Alt+6 are the
         // notch's (launcher_shortcuts, refused above).

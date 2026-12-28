@@ -267,13 +267,15 @@ fn dibv5(rgba: &image::RgbaImage) -> Vec<u8> {
 
 /// Like `clipboard_copy`, then pastes the entry into the app that had the keyboard before the notch opened, as Win+V does; from a
 /// bar's panel, into the app its Esc gives the keyboard back to (taskbar/tasks.rs `release`), as the notch notes only its own.
-/// False when there is no such app, or a Mac has not allowed Crest to press keys: the entry is then only copied.
+/// False when there is no such app, or a Mac has not allowed Crest to press keys: the entry is then only copied. `again`: a double
+/// click's second click, by then on another entry, which took the keyboard once more. It only gives it back.
 #[tauri::command]
-pub async fn clipboard_paste(id: u64, app: AppHandle, window: WebviewWindow, state: State<'_, ClipboardState>) -> Result<bool, String> {
-    // The turn lasts until the keyboard is back, so the second click of a double click finds it given back and pastes nothing.
+pub async fn clipboard_paste(id: u64, again: bool, app: AppHandle, window: WebviewWindow, state: State<'_, ClipboardState>) -> Result<bool, String> {
     let target = in_turn(&state, async {
         let noted = crate::noted_app(&app);
-        copy(id, &app, &state).await?;
+        if !again {
+            copy(id, &app, &state).await?;
+        }
         // The keyboard goes back from the main thread, where it went before the copy moved off it.
         let (sent, back) = tokio::sync::oneshot::channel();
         let main = app.clone();
@@ -284,7 +286,7 @@ pub async fn clipboard_paste(id: u64, app: AppHandle, window: WebviewWindow, sta
         Ok::<_, String>(back.await.ok().flatten())
     })
     .await?;
-    let Some(target) = target else { return Ok(false) };
+    let Some(target) = target.filter(|_| !again) else { return Ok(false) };
     // Off the main thread: a Mac brings the app forward only once that thread runs again.
     thread::spawn(move || {
         #[cfg(windows)]

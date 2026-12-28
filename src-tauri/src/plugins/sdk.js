@@ -71,6 +71,8 @@
     /** { status, contentType, body } */
     fetch: (url, init = {}) => call("fetch", clean({ url, method: init.method, headers: init.headers, body: init.body })),
     notify: (title, body) => call("notify", clean({ title, body })),
+    /** [{ text, progress, until }, …], in order of `until`: what the closed row and the bar show, also once the page is gone. [] takes it away. */
+    part: (entries) => call("part", { entries }),
     resize: (w, h) => call("resize", { w, h }),
     /** "theme": new theme tokens when Crest's theme changes. Returns a function that stops listening. */
     on(event, fn) {

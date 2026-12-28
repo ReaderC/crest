@@ -1,6 +1,6 @@
 //! OpenStreetMap's tiles under the weather's rain map (RainMap.tsx). Fetched here rather than by the page, so each request carries
-//! a User-Agent naming Crest, as OpenStreetMap's tile usage policy asks, and kept in memory for a day, so the map shown again,
-//! here or in a bar, asks for nothing new.
+//! a User-Agent naming Crest, as OpenStreetMap's tile usage policy asks, and kept in memory for up to a day, so the map shown
+//! again, here or in a bar, asks for nothing new.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -14,8 +14,8 @@ use crate::net_error;
 const USER_AGENT: &str = concat!("Crest/", env!("CARGO_PKG_VERSION"), " (+https://github.com/andrealo20/crest)");
 /// Tiles change slowly; OpenStreetMap asks apps to keep them at least this long.
 const KEEP: Duration = Duration::from_secs(24 * 3600);
-/// A map is 16 tiles at most (rain.ts `mapTiles`): room for a few places.
-const MAX_TILES: usize = 64;
+/// A map is 16 tiles at most (rain.ts `mapTiles`): room for your place and the eight cities (cities.ts) at one radius, a few MB.
+const MAX_TILES: usize = 9 * 16;
 /// A tile is a few tens of kB; anything far bigger is not one.
 const MAX_BYTES: usize = 1 << 20;
 

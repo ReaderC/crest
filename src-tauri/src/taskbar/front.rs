@@ -343,12 +343,13 @@ fn send(app: &AppHandle, rects: Vec<(String, Option<Rect>)>) {
     }
 }
 
-/// Every monitor's handle, rect and work area in physical px (`rcMonitor`, `rcWork`). One Windows cannot read is left out,
-/// so its bar stays up.
+/// Every monitor's handle, rect and work area in physical px (`rcMonitor`, `rcWork`), the notch's strips and the padding given back
+/// as for the bar's place (bar.rs `put`): the padding leaves a floating bar's edge only after auto-hide is on. One Windows cannot
+/// read is left out, so its bar stays up.
 fn monitors() -> Vec<(isize, RECT, RECT)> {
     unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> BOOL {
         if let Some((rect, work)) = display::monitor_rect(monitor) {
-            (*(list.0 as *mut Vec<(isize, RECT, RECT)>)).push((monitor.0 as isize, rect, work));
+            (*(list.0 as *mut Vec<(isize, RECT, RECT)>)).push((monitor.0 as isize, rect, crate::notch_strip::with_own(rect, work)));
         }
         true.into()
     }

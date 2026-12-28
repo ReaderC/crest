@@ -75,7 +75,7 @@ export const CATALOG: Group[] = [
       { name: "To-dos and notes", text: "Projects, due times and reminders. Type \"call Marco tomorrow 9am\" and the task gets the time. Notes save as you type.", img: "/img/cat/todos.webp", w: 767, h: 285, alt: "To-dos with projects and due times", demo: "focus" },
       { name: "Clipboard", text: "Text, links, images and files, never written to disk. Password managers are left out on purpose.", img: "/img/cat/clipboard.webp", w: 767, h: 245, alt: "The clipboard history with an image, a link and text", demo: "clipboard" },
       { name: "Shelf and Send to phone", text: "Drop files on the notch to park them, then scan a QR code and the phone downloads them from your PC over your own network.", img: "/img/cat/shelf.webp", w: 767, h: 245, alt: "The Shelf with four files and Send to phone", win: true, demo: "clipboard" },
-      { name: "Translate", text: "Text translated on your PC with the lyrics' offline models, in ten languages, or by the Ask provider when you allow it.", img: "/img/cat/translate.webp", w: 767, h: 348, alt: "Translate with a Spanish sentence, the language detected, and its English translation", fresh: "1.4" },
+      { name: "Translate", text: "Text translated on your PC with the lyrics' offline models, in eleven languages, or by the Ask provider when you allow it.", img: "/img/cat/translate.webp", w: 767, h: 348, alt: "Translate with a Spanish sentence, the language detected, and its English translation", fresh: "1.4" },
       { name: "Prompter", text: "A teleprompter that scrolls your script at the speed you set, with a mirror mode.", img: "/img/cat/teleprompter.webp", w: 767, h: 348, alt: "The Prompter with a short script and its word count" },
     ],
   },
@@ -92,7 +92,7 @@ export const CATALOG: Group[] = [
     hue: "#3d7bff",
     entries: [
       { name: "Overview", text: "Time, weather, the song, focus, keep awake, volume, brightness and quick switches, in one panel.", img: "/img/cat/overview.webp", w: 767, h: 365, alt: "Overview with the time, the weather and quick controls", demo: "overview" },
-      { name: "Weather", text: "Now, hour by hour and for the week, from Open-Meteo, with no key and no account.", img: "/img/cat/weather.webp", w: 767, h: 338, alt: "Weather now, hour by hour and for the week", demo: "overview" },
+      { name: "Weather", text: "Now, hour by hour and for the week, for your place and the cities you add, from Open-Meteo, with no key and no account.", img: "/img/cat/weather.webp", w: 767, h: 338, alt: "Weather now, hour by hour and for the week", demo: "overview" },
       { name: "Calc and Converter", text: "A notebook calculator that reads units, dates and percentages, and about 160 currencies at central bank rates.", img: "/img/cat/convert.webp", w: 767, h: 219, alt: "The Converter turning centimetres into inches", demo: "clipboard" },
       { name: "Portfolio", text: "Trading 212, Kraken, Coinbase and more, added up in one currency with keys that can only read.", img: "/img/cat/trading.webp", w: 767, h: 388, alt: "The Portfolio adding up two brokers in euros", demo: "life" },
       { name: "Colour", text: "Pick a colour anywhere on the screen, copy it as HEX, RGB, HSL or OKLCH, and check its contrast.", img: "/img/cat/colour.webp", w: 767, h: 428, alt: "Colour with a purple picked, in HEX, RGB, HSL and OKLCH" },

@@ -83,6 +83,9 @@ pub struct DisplayState {
     rule_hide: AtomicBool,
     /// Opened on purpose (shortcut, tray, launcher): shown over `rule_hide` until the notch closes.
     opened: AtomicBool,
+    /// Kept open with its pin since it was last opened on purpose (`rests_below`). What only holds it open while it is in use, a text
+    /// field, a popover or a drag, is hit_test.rs `set_pinned`.
+    kept: AtomicBool,
     /// The notch turned off in the settings while the bar is on (#137): hidden as a "hide" rule hides it (`hidden_now`).
     island_off: AtomicBool,
     /// The window is hidden right now.
@@ -122,6 +125,31 @@ impl DisplayState {
     /// Out for an alert, whatever keeps it hidden.
     fn out(&self) -> bool {
         self.revealed.load(Ordering::Relaxed) || self.lifted.load(Ordering::Relaxed)
+    }
+
+    /// Opened on purpose: out of hiding and over the windows, also one kept open under them.
+    fn open(&self) {
+        self.user_hidden.store(false, Ordering::Relaxed);
+        self.opened.store(true, Ordering::Relaxed);
+        self.kept.store(false, Ordering::Relaxed);
+    }
+
+    /// Closed, or `kept` open with the pin. True when the window has to follow.
+    fn rest(&self, kept: bool) -> bool {
+        self.kept.store(kept, Ordering::Relaxed);
+        if kept { self.below() } else { self.opened.swap(false, Ordering::Relaxed) }
+    }
+
+    /// Whether it rests under every window right now (`rests_below`).
+    fn below(&self) -> bool {
+        let read = |a: &AtomicBool| a.load(Ordering::Relaxed);
+        let over = over_windows(read(&self.hidden), read(&self.revealed), read(&self.lifted));
+        rests_below(self.config.lock().unwrap().behind, read(&self.opened), read(&self.kept), over)
+    }
+
+    /// Kept open under the windows: the open shortcut only closes it, so brought out first it would flash over them.
+    pub(crate) fn kept_under(&self) -> bool {
+        self.kept.load(Ordering::Relaxed) && !self.hidden.load(Ordering::Relaxed) && self.below()
     }
 }
 
@@ -172,6 +200,10 @@ pub struct Config {
     #[serde(default)]
     #[cfg_attr(not(windows), allow(dead_code))]
     strips: Vec<Room>,
+    /// Outer screen-edge padding (#263, Windows): 0 to 24 px reserved on all four edges without a bar or notch strip.
+    #[serde(default)]
+    #[cfg_attr(not(windows), allow(dead_code))]
+    edge_padding: f64,
 }
 
 /// One monitor's strip in Config: how far the closed notch reaches in from its edge, CSS px, and whether that edge is the top one.
@@ -213,6 +245,7 @@ impl Default for Config {
             along: 0.0,
             behind: false,
             strips: Vec::new(),
+            edge_padding: 0.0,
         }
     }
 }
@@ -337,7 +370,12 @@ pub fn display_apply(mut config: Config, window: WebviewWindow, state: State<'_,
     let zoom = config.zoom;
     hit.set_edge(&config.edge);
     #[cfg(windows)]
-    crate::notch_strip::wish(config.strips.iter().map(|r| (r.monitor.clone(), r.reach)).collect(), zoom, config.strips.first().is_none_or(|r| r.top));
+    crate::notch_strip::wish(
+        config.strips.iter().map(|r| (r.monitor.clone(), r.reach)).collect(),
+        zoom,
+        config.strips.first().is_none_or(|r| r.top),
+        config.edge_padding,
+    );
     *state.config.lock().unwrap() = config;
     // The window's size follows the edge and the zoom in `place`.
     if zoomed {
@@ -522,10 +560,8 @@ fn over_windows(hidden: bool, revealed: bool, lifted: bool) -> bool {
 /// copies with it. A hidden window is left alone: `sync` stacks it as it shows it.
 pub(crate) fn restack(app: &AppHandle) {
     let state = app.state::<DisplayState>();
-    let behind = state.config.lock().unwrap().behind;
-    let over = over_windows(state.hidden.load(Ordering::Relaxed), state.revealed.load(Ordering::Relaxed), state.lifted.load(Ordering::Relaxed));
-    let below = rests_below(behind, state.opened.load(Ordering::Relaxed), app.state::<HitState>().kept_open(), over);
-    BEHIND.store(behind, Ordering::Relaxed);
+    let below = state.below();
+    BEHIND.store(state.config.lock().unwrap().behind, Ordering::Relaxed);
     BOTTOM.store(below, Ordering::Relaxed);
     if let Some(window) = app.get_webview_window("notch") {
         if on_screen(app) {
@@ -728,16 +764,15 @@ pub fn bring_back(app: &AppHandle) {
 /// Opening from the tray, the open hotkey or the launcher brings back a Crest hidden with the hotkey, and shows it
 /// over a "hide" rule until the notch closes again.
 pub fn unhide(app: &AppHandle) {
-    let state = app.state::<DisplayState>();
-    state.user_hidden.store(false, Ordering::Relaxed);
-    state.opened.store(true, Ordering::Relaxed);
+    app.state::<DisplayState>().open();
     sync(app);
     restack(app);
 }
 
-/// The notch closed (keyboard_focus(false) in lib.rs): the rules hide it again.
-pub fn closed(app: &AppHandle) {
-    if app.state::<DisplayState>().opened.swap(false, Ordering::Relaxed) {
+/// The notch closed (keyboard_focus(false) in lib.rs): the rules hide it again. `kept`: it stays open with the pin and only goes back
+/// under the windows, with Behind on.
+pub fn closed(app: &AppHandle, kept: bool) {
+    if app.state::<DisplayState>().rest(kept) {
         sync(app);
         restack(app);
     }
@@ -775,7 +810,40 @@ fn sync_timer(app: &AppHandle) {
         // Queued ahead of this show from any thread, in case it comes before the one timer_window_open queued after build().
         #[cfg(windows)]
         keep_out_of_alt_tab(&timer);
-        let _ = timer.show();
+        show_unfocused(&timer);
+    }
+}
+
+/// Shows one of Crest's windows and leaves the keyboard with the app in use: a notch opened on purpose asks for it itself
+/// (keyboard_focus in lib.rs). Through tao, which keeps its own visible flag: a raw ShowWindow left it false, and tao's next flag change
+/// hid the notch for good (#130).
+#[cfg(windows)]
+pub(crate) fn show_unfocused(window: &WebviewWindow) {
+    let shown = window.clone();
+    let _ = window.run_on_main_thread(move || without_activation(|| _ = shown.show()));
+}
+
+#[cfg(not(windows))]
+fn show_unfocused(window: &WebviewWindow) {
+    let _ = window.show();
+}
+
+/// Runs `show` with no window of this thread activated by it: tao shows with SW_SHOW, which activates, and neither SWP_NOACTIVATE nor
+/// WS_EX_NOACTIVATE holds that back.
+#[cfg(windows)]
+fn without_activation(show: impl FnOnce()) {
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, SetWindowsHookExW, UnhookWindowsHookEx, HCBT_ACTIVATE, WH_CBT};
+    unsafe extern "system" fn refuse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code == HCBT_ACTIVATE as i32 {
+            return LRESULT(1);
+        }
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+    let hook = unsafe { SetWindowsHookExW(WH_CBT, Some(refuse), None, GetCurrentThreadId()) };
+    show();
+    if let Ok(hook) = hook {
+        let _ = unsafe { UnhookWindowsHookEx(hook) };
     }
 }
 
@@ -829,9 +897,7 @@ fn sync(app: &AppHandle) {
             }
         });
     } else {
-        // Through tao, which keeps its own visible flag: a raw ShowWindow left it false, and tao's next flag change hid the notch
-        // for good (#130). Its activation no longer moves the rules, which never read the notch's own window (`ruled_front`, #111).
-        let _ = window.show();
+        show_unfocused(&window);
         restack(app);
         // Let the click-through state be set again after show() (the poll caches the old one).
         app.state::<HitState>().refresh();
@@ -1154,6 +1220,13 @@ pub(crate) fn switcher(hwnd: HWND) -> bool {
 }
 
 #[cfg(windows)]
+/// Whether `hwnd` is one of Windows' own that is in front only in passing: the window switcher, Start, the search, the notification
+/// centre. Esc there brings back the window from before.
+pub(crate) fn passing(hwnd: HWND) -> bool {
+    class_name(hwnd) == "Windows.UI.Core.CoreWindow" || switcher(hwnd)
+}
+
+#[cfg(windows)]
 /// Whether a window fills `monitor` as a full-screen app, for Crest's bars (taskbar/front.rs): `read_foreground`'s reading
 /// without the rules' names. False for an invalid window, one of Crest's, one that is not a `candidate`, one on another
 /// monitor, or Windows' window switcher (`switcher`: a bar hidden and shown again around Alt+Tab could take the front from it,
@@ -1360,6 +1433,42 @@ mod tests {
     }
 
     #[test]
+    fn with_behind_on_the_pin_sends_a_notch_opened_on_purpose_back_under_the_windows_until_it_is_opened_again() {
+        let state = DisplayState::default();
+        state.config.lock().unwrap().behind = true;
+        state.open();
+        assert!(!state.below());
+        assert!(state.rest(true) && state.below());
+        // The tray or a tool's shortcut on a notch kept open under a window: it comes out.
+        state.open();
+        assert!(!state.below());
+        assert!(state.rest(false) && state.below());
+    }
+
+    #[test]
+    fn the_open_shortcut_leaves_a_notch_kept_open_under_the_windows_there_as_the_page_only_closes_it() {
+        let state = DisplayState::default();
+        state.config.lock().unwrap().behind = true;
+        assert!(!state.kept_under(), "closed, it opens over the windows");
+        state.rest(true);
+        assert!(state.kept_under());
+        state.hidden.store(true, Ordering::Relaxed);
+        assert!(!state.kept_under(), "hidden, it comes back first");
+        state.hidden.store(false, Ordering::Relaxed);
+        // The pin goes as the notch closes, also one the pointer had opened.
+        assert!(!state.rest(false) && !state.kept_under());
+    }
+
+    #[test]
+    fn what_holds_the_notch_open_is_not_its_pin() {
+        // A text field, a popover or a drag sent a notch opened with the shortcut under the window in front, while it was in use.
+        let code = include_str!("hit_test.rs");
+        let hold = &code[code.find("pub fn set_pinned(").unwrap()..];
+        let hold = &hold[..hold.find("\n}").unwrap()];
+        assert!(!hold.contains("display::"), "{hold}");
+    }
+
+    #[test]
     fn a_new_text_size_keeps_a_hanging_edge_on_its_line() {
         // What the page sends at Text size 100 % (follow.ts spotFor), and what keeps each window on the same device px at 125 %
         // until the page sends what it measures at the new size.
@@ -1559,7 +1668,33 @@ mod tests {
         let code = include_str!("display.rs");
         let sync = &code[code.find("fn sync(app: &AppHandle)").unwrap()..];
         let sync = &sync[..sync.find("\n}").unwrap()];
-        assert!(sync.contains("let _ = window.show();") && !sync.contains("SW_SHOWNOACTIVATE"), "{sync}");
+        let shows = &code[code.find("fn show_unfocused(window: &WebviewWindow)").unwrap()..];
+        let shows = &shows[..shows.find("\n}").unwrap()];
+        assert!(sync.contains("show_unfocused(&window);") && !sync.contains("SW_SHOWNOACTIVATE"), "{sync}");
+        assert!(shows.contains("shown.show()") && !shows.contains("ShowWindow("), "{shows}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_window_shown_beside_the_app_in_use_leaves_it_the_keyboard() {
+        // The key that shows Crest again took the keyboard from the app being typed in: tao shows with SW_SHOW, which activates.
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, ShowWindow, SW_HIDE, SW_SHOW, WS_POPUP};
+        let window =
+            || unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), w!("Crest show test"), WS_POPUP, -32000, -32000, 1, 1, None, None, None, None) }.unwrap();
+        let (app, notch) = (window(), window());
+        let show = |hwnd| _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
+        show(app);
+        without_activation(|| show(notch));
+        assert!(unsafe { IsWindowVisible(notch) }.as_bool());
+        assert_eq!(unsafe { GetActiveWindow() }, app);
+        // For that show only: opened on purpose, the notch still takes the keyboard.
+        let _ = unsafe { ShowWindow(notch, SW_HIDE) };
+        show(notch);
+        assert_eq!(unsafe { GetActiveWindow() }, notch);
+        for hwnd in [notch, app] {
+            unsafe { DestroyWindow(hwnd) }.unwrap();
+        }
     }
 
     #[cfg(windows)]

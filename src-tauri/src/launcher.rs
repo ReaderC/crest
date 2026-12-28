@@ -49,7 +49,7 @@ const DIGITS: [Code; 6] = [Code::Digit1, Code::Digit2, Code::Digit3, Code::Digit
 /// System.Link.TargetParsingPath and System.Link.Arguments of a Start entry's shortcut, defined here so two keys do not need the
 /// EnhancedStorage feature.
 const LINK_TARGET: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
-const LINK_ARGUMENTS: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x436f2667_14e2_4feb_b30a_146c53b5b674), pid: 100 };
+pub(crate) const LINK_ARGUMENTS: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x436f2667_14e2_4feb_b30a_146c53b5b674), pid: 100 };
 
 #[derive(Clone, Serialize)]
 pub struct App {
@@ -647,7 +647,8 @@ fn on_its_monitor(label: &str) -> bool {
     label == "taskbar" || label.starts_with("taskbar-")
 }
 
-/// Starts one of the bar's own pins as it is (`ownpins::launch_spec`), else a listed app, on `monitor` when one is given; an app
+/// Starts one of the bar's own pins as it is (`ownpins::launch_spec`), else a listed app, on `monitor` when one is given (a bar's
+/// launch, from the shortcut pinned on Windows' taskbar when that has its own arguments: `pins::shortcut_of`); an app
 /// that keeps its own place keeps it. With `reuse` and not `admin`, an app already open comes forward instead, as Win+number does
 /// on Windows' taskbar (#64). With `admin`, verb `runas`: on the entry's exe when it has one, else on the id itself (a Store app
 /// has no `runas`, and nothing starts, as on Windows' taskbar).
@@ -662,6 +663,9 @@ fn open(state: &LauncherState, id: String, admin: bool, reuse: bool, monitor: Op
     }
     if let Some((file, params)) = crate::taskbar::ownpins::launch_spec(&id) {
         return execute(&file, params.as_deref(), verb, monitor);
+    }
+    if let Some(link) = (monitor.is_some() && !reuse).then(|| crate::taskbar::pins::shortcut_of(&id)).flatten() {
+        return execute(&link, None, verb, monitor);
     }
     list.unwrap_or_else(|| apps(state, false))?;
     // Not in the cached list: it may be new since. Read the list again, at most once a minute.

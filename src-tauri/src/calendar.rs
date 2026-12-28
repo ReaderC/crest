@@ -34,7 +34,7 @@ const MAX_ICS_BYTES: usize = 20 * 1024 * 1024;
 /// One source, all its requests included: a CalDAV account makes several, each with its own timeout, and the cache
 /// stays locked while the sources are fetched.
 const SOURCE_DEADLINE: Duration = Duration::from_secs(30);
-// The month view goes back one month and ahead two: the window covers them whatever today is.
+// Two months back and about three ahead. The month view can go further, where it has only the events made in Crest.
 const DAYS_BACK: i64 = 62;
 const DAYS_AHEAD: i64 = 100;
 const CACHE_FILE: &str = "calendar-cache.json";

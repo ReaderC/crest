@@ -23,7 +23,7 @@ pub const MAX_ASK_TIMEOUT: u64 = 600;
 pub const ICONS: &[&str] = &[
     "puzzle", "star", "heart", "bell", "clock", "timer", "calendar", "cloud", "sun", "moon", "chart", "code", "terminal", "music", "book",
     "quote", "globe", "rocket", "lightning", "check", "warning", "flag", "fire", "coffee", "game", "build", "bug", "branch", "download",
-    "upload", "cpu", "battery", "wifi", "money", "cart", "mail", "chat", "user", "home", "leaf",
+    "upload", "cpu", "battery", "wifi", "money", "cart", "mail", "chat", "user", "home", "leaf", "waves",
 ];
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

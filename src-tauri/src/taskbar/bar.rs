@@ -318,7 +318,7 @@ pub(super) fn reveal(app: &AppHandle, window: WebviewWindow) {
     let _ = app.run_on_main_thread(move || {
         // Every show of every bar comes through here, so no thread can show a new bar before this.
         display::keep_out_of_alt_tab(&window);
-        let _ = window.show();
+        display::show_unfocused(&window);
         let _ = window.set_ignore_cursor_events(true);
         display::raise_topmost(&window);
         // The notch goes back above the bar.
@@ -383,7 +383,16 @@ pub(crate) fn place(app: &AppHandle) {
 /// Along the bar's edge of `monitor`'s work area, or on the strip the bar reserves (`ground`, `bar_rect`).
 pub(super) fn put(window: &WebviewWindow, monitor: &tauri::Monitor) {
     let area = monitor.work_area();
-    let work = (area.position.x, area.position.y, area.size.width, area.size.height);
+    let (p, s) = (monitor.position(), monitor.size());
+    let mon = RECT { left: p.x, top: p.y, right: p.x + s.width as i32, bottom: p.y + s.height as i32 };
+    let wa = RECT {
+        left: area.position.x,
+        top: area.position.y,
+        right: area.position.x + area.size.width as i32,
+        bottom: area.position.y + area.size.height as i32,
+    };
+    let r = crate::notch_strip::with_own(mon, wa);
+    let work = (r.left, r.top, (r.right - r.left).max(0) as u32, (r.bottom - r.top).max(0) as u32);
     // In the page's px, which Windows' Text size makes bigger too (text_scale.rs): the room above the bar stays as tall.
     let scale = monitor.scale_factor() * crate::text_scale::get();
     let (x, y, width, height) = bar_rect(ground(work, super::reserve::strip(window.label()), top()), scale, top());

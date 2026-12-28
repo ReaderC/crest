@@ -172,6 +172,15 @@ pub(crate) fn icon_source(id: &str) -> Option<String> {
     }
 }
 
+/// The jump-list id and the exe of own pin `id` (jumplist.rs), as its windows have them. None for a pin without an id of its own.
+pub(super) fn app_of(id: &str) -> Option<(String, Option<String>)> {
+    match find(id)?.target {
+        Target::Exe { path, aumid } => Some((aumid?, Some(path))),
+        Target::Command { file, aumid, .. } => Some((aumid, Some(file))),
+        Target::Link { aumid, exe, .. } => Some((aumid?, exe)),
+    }
+}
+
 /// The exe of an `Exe` pin. None for the other kinds: a shortcut may carry arguments Crest does not keep, and a command has its
 /// own.
 #[allow(dead_code)] // for files dropped on an app's button
@@ -292,9 +301,10 @@ pub(super) fn set_links(links: Vec<OwnPin>) {
 
 /// The own pins of an open window (`matches`), saved ones first, as launcher entries.
 pub(crate) fn entries_for(aumid: Option<&str>, exe: &str) -> Vec<App> {
-    let saved = SAVED.lock().unwrap_or_else(|e| e.into_inner()).1.clone();
-    let links = LINKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    saved.into_iter().chain(links).filter(|p| matches(p, aumid, exe)).map(|p| launcher::pinned_app(p.id, p.name)).collect()
+    let of = |pins: &[OwnPin]| pins.iter().filter(|p| matches(p, aumid, exe)).map(|p| launcher::pinned_app(p.id.clone(), p.name.clone())).collect::<Vec<_>>();
+    let mut found = of(&SAVED.lock().unwrap_or_else(|e| e.into_inner()).1);
+    found.extend(of(&LINKS.lock().unwrap_or_else(|e| e.into_inner())));
+    found
 }
 
 /// The kinds of file an app is pinned from: an exe, a shortcut, an internet shortcut (a Steam game's `steam://` link, say).
@@ -315,6 +325,8 @@ fn pin_of(apps: &[App], path: &str) -> Option<(App, Option<OwnPin>)> {
     // A shortcut (an internet one too) is read as Windows' pinned ones are (pins.rs), an exe matched as a window without
     // AppUserModelID.
     let (id, own) = if !path.to_ascii_lowercase().ends_with(".exe") {
+        // A browser profile's is a pin of its own even with the browser's id, whose Start entry opens without the profile (#258).
+        let apps = if super::pins::opens_profile(Path::new(path)) { &[] } else { apps };
         super::pins::shortcut(apps, Path::new(path))?
     } else if let Some(app) = launcher::entries_for(apps, None, path).into_iter().next() {
         return Some((app, None));
@@ -374,6 +386,72 @@ pub async fn launcher_add_file(window: WebviewWindow) -> Result<Option<serde_jso
     let Some(path) = crate::picker::pick(crate::picker::Pick::File { name: "Apps", exts: APP_FILES, dir: None }, &window).await else { return Ok(None) };
     let (pinned, _) = tauri::async_runtime::spawn_blocking(move || pin_files(&window, vec![path])).await.map_err(|_| "failed")?;
     pinned.into_iter().next().map(Some).ok_or_else(|| "unknown".into())
+}
+
+const ICON_FILES: &[&str] = &["png", "ico", "jpg", "jpeg", "webp", "bmp", "gif", "exe", "lnk"];
+const ICON_MAX_PX: u32 = 96;
+const ICON_MAX_BYTES: u64 = 10 * 1024 * 1024;
+
+/// Decodes a custom app icon file (image, ICO, EXE or LNK) into a compact PNG data URL sized up to ICON_MAX_PX (#255).
+/// Inspects the file's bytes rather than its extension and rejects images over 8:1 aspect ratio before allocating pixels.
+pub(crate) fn load_custom_icon(path: &Path) -> Result<String, String> {
+    use image::{imageops::FilterType, metadata::Orientation, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if matches!(ext.as_str(), "exe" | "lnk") {
+        let p = path.to_string_lossy().into_owned();
+        return launcher::on_sta(move || launcher::icon_png(&p)).flatten().ok_or_else(|| "unreadable".into());
+    }
+    let meta = std::fs::metadata(path).map_err(|_| "unreadable")?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > ICON_MAX_BYTES {
+        return Err("unreadable".into());
+    }
+    let bytes = std::fs::read(path).map_err(|_| "unreadable")?;
+    if let Ok(format) = image::guess_format(&bytes) {
+        if let Ok(mut decoder) = ImageReader::with_format(std::io::Cursor::new(&bytes), format).into_decoder() {
+            let (width, height) = decoder.dimensions();
+            let side = width.min(height);
+            // Same guard as media.rs `shrink`: scaling an extreme strip would allocate gigabytes for a single row.
+            if side == 0 || width.max(height) / 8 > side {
+                return Err("unreadable".into());
+            }
+            Limits::default().reserve(decoder.total_bytes()).map_err(|_| "unreadable")?;
+            // Turned by its EXIF as the browser does, so not a WebP, whose decoder would also allocate whatever size the EXIF claims.
+            let turn = if format == ImageFormat::WebP { Orientation::NoTransforms } else { decoder.orientation().unwrap_or(Orientation::NoTransforms) };
+            if let Ok(mut img) = DynamicImage::from_decoder(decoder) {
+                if width > ICON_MAX_PX || height > ICON_MAX_PX {
+                    // Weighted by the alpha as in media.rs `shrink`: the colour hidden under transparent pixels stays out of the edges.
+                    let alpha = img.color().has_alpha();
+                    if alpha {
+                        img = crate::media::weigh(img, |c, a| (c * a + 127) / 255);
+                    }
+                    img = img.resize(ICON_MAX_PX, ICON_MAX_PX, FilterType::Lanczos3);
+                    if alpha {
+                        img = crate::media::weigh(img, |c, a| (c * 255 + a / 2).checked_div(a).unwrap_or(0));
+                    }
+                }
+                img.apply_orientation(turn);
+                let mut png = Vec::new();
+                img.write_to(&mut std::io::Cursor::new(&mut png), ImageFormat::Png).map_err(|_| "unreadable")?;
+                return Ok(format!("data:image/png;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png)));
+            }
+        }
+    }
+    // Fallback for ICO files the image crate cannot decode directly.
+    if ext == "ico" {
+        let p = path.to_string_lossy().into_owned();
+        if let Some(url) = launcher::on_sta(move || launcher::icon_png(&p)).flatten() {
+            return Ok(url);
+        }
+    }
+    Err("unreadable".into())
+}
+
+/// Opens a file picker to select a custom icon for an app on the taskbar; None when cancelled (#255).
+#[tauri::command]
+pub async fn taskbar_pick_icon(window: WebviewWindow) -> Result<Option<String>, String> {
+    let Some(path) = crate::picker::pick(crate::picker::Pick::File { name: "Icon", exts: ICON_FILES, dir: None }, &window).await else { return Ok(None) };
+    let loaded = tauri::async_runtime::spawn_blocking(move || load_custom_icon(Path::new(&path))).await.map_err(|_| "failed")??;
+    Ok(Some(loaded))
 }
 
 /// Pins listed window `id`: its app's Start entry (or an own pin made of it before) if it has one, else the pin Rust makes of the
@@ -436,6 +514,7 @@ pub(crate) fn with_saved(json: &str, f: impl FnOnce()) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::pins::write_link;
     use super::*;
 
     #[test]
@@ -487,6 +566,45 @@ mod tests {
             // Gone: no longer an id Rust starts or draws from, so the Launcher says it is not installed any more.
             assert!(!known(&url) && launch_spec(&url).is_none());
         });
+    }
+
+    #[test]
+    fn a_pin_with_an_id_of_its_own_has_its_apps_jump_list() {
+        // #258: a browser profile's shortcut has the browser's id, and its menu the browser's jump list.
+        let pins = serde_json::json!([
+            { "id": "p.lnk", "name": "Ada - Browser", "kind": "link", "path": "p.lnk", "aumid": "Browser" },
+            { "id": "crest-pin:1", "name": "Web app", "kind": "command", "file": "browser.exe", "params": "--app-id=1", "aumid": "Browser.App1" },
+            { "id": "tool.exe", "name": "Tool", "kind": "exe", "path": "tool.exe", "aumid": "Tool" },
+            { "id": "bare.exe", "name": "Bare", "kind": "exe", "path": "bare.exe" },
+        ]);
+        with_saved(&pins.to_string(), || {
+            let app = |id: &str, exe: &str| Some((id.to_string(), Some(exe.to_string())));
+            assert_eq!(app_of("p.lnk"), Some(("Browser".to_string(), None)));
+            assert_eq!(app_of("crest-pin:1"), app("Browser.App1", "browser.exe"));
+            assert_eq!(app_of("tool.exe"), app("Tool", "tool.exe"));
+            assert_eq!([app_of("bare.exe"), app_of("not pinned")], [None, None]);
+        });
+    }
+
+    #[test]
+    fn a_browser_profiles_shortcut_dropped_is_a_pin_of_its_own() {
+        // #258: it has the browser's own id, and as the browser's Start entry it would open without the profile.
+        let dir = std::env::temp_dir().join(format!("crest-ownpins-profile-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (plain, profile) = (dir.join("Browser.lnk"), dir.join("Ada - Browser.lnk"));
+        let path = profile.to_string_lossy().into_owned();
+        let (entry, own) = launcher::on_sta(move || {
+            write_link(&plain, "--source-shortcut-location=desktop");
+            write_link(&profile, "--profile-directory=Default");
+            let apps = [launcher::fixture(r"shell:AppsFolder\Crest.Browser", None)];
+            (pin_of(&apps, &plain.to_string_lossy()), pin_of(&apps, &profile.to_string_lossy()))
+        })
+        .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(entry.is_some_and(|(app, own)| app.id == r"shell:AppsFolder\Crest.Browser" && own.is_none()));
+        let (app, pin) = own.unwrap();
+        assert_eq!((app.id.as_str(), app.name.as_str()), (path.as_str(), "Ada - Browser"));
+        assert_eq!(pin.unwrap().target, Target::Link { path, aumid: Some("Crest.Browser".into()), exe: None });
     }
 
     #[test]
@@ -616,5 +734,85 @@ mod tests {
         assert!(!in_folder(&folder.join(r"sub\Tool.lnk"), folder));
         assert!(!in_folder(&folder.join(r"..\Tool.lnk"), folder));
         assert!(!in_folder(&folder.join("Tool.exe"), folder));
+    }
+
+    #[test]
+    fn custom_icon_resizes_large_images_keeps_small_ones_and_rejects_corrupt_files() {
+        let dir = std::env::temp_dir().join(format!("crest-custom-icon-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let big = dir.join("big.png");
+        let small = dir.join("small.png");
+        let misnamed = dir.join("png-named.jpg");
+        let strip = dir.join("strip.png");
+        let bad = dir.join("bad.png");
+
+        image::RgbaImage::from_pixel(256, 128, image::Rgba([20, 120, 240, 255])).save(&big).unwrap();
+        let big_url = load_custom_icon(&big).unwrap();
+        let big_bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, big_url.strip_prefix("data:image/png;base64,").unwrap()).unwrap();
+        let big_img = image::load_from_memory(&big_bytes).unwrap();
+        assert_eq!((big_img.width(), big_img.height()), (96, 48));
+
+        image::RgbaImage::from_pixel(32, 32, image::Rgba([240, 80, 40, 255])).save(&small).unwrap();
+        let small_url = load_custom_icon(&small).unwrap();
+        let small_bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, small_url.strip_prefix("data:image/png;base64,").unwrap()).unwrap();
+        let small_img = image::load_from_memory(&small_bytes).unwrap();
+        assert_eq!((small_img.width(), small_img.height()), (32, 32));
+
+        // Format is sniffed from bytes, so a PNG named .jpg still loads cleanly.
+        std::fs::copy(&small, &misnamed).unwrap();
+        assert!(load_custom_icon(&misnamed).is_ok());
+
+        // Extreme aspect ratios (> 8:1) are rejected before pixel allocation or resizing.
+        image::RgbaImage::from_pixel(100, 10, image::Rgba([10, 10, 10, 255])).save(&strip).unwrap();
+        assert_eq!(load_custom_icon(&strip), Err("unreadable".into()));
+
+        std::fs::write(&bad, b"not a valid png").unwrap();
+        assert_eq!(load_custom_icon(&bad), Err("unreadable".into()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The icon `load_custom_icon` makes of a file `name` holding `bytes`.
+    fn icon_of(name: &str, bytes: &[u8]) -> image::RgbaImage {
+        let path = std::env::temp_dir().join(format!("crest-custom-icon-{}-{name}", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        let url = load_custom_icon(&path);
+        let _ = std::fs::remove_file(&path);
+        let png = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, url.unwrap().strip_prefix("data:image/png;base64,").unwrap()).unwrap();
+        image::load_from_memory(&png).unwrap().into_rgba8()
+    }
+
+    #[test]
+    fn a_photo_taken_upright_makes_an_upright_icon() {
+        use image::codecs::{jpeg::JpegEncoder, webp::WebPEncoder};
+        use image::ImageEncoder;
+        // A photo stored on its side (EXIF orientation 6): its left, black here, belongs at the top.
+        let exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0".to_vec();
+        let photo = |width: u32| image::RgbImage::from_fn(width, width / 2, |x, _| image::Rgb([if x < width / 2 { 0 } else { 255 }; 3]));
+        // One made smaller, and one small enough as it is.
+        for (width, size) in [(256, (48, 96)), (64, (32, 64))] {
+            let mut jpeg = Vec::new();
+            let mut encoder = JpegEncoder::new(&mut jpeg);
+            encoder.set_exif_metadata(exif.clone()).unwrap();
+            photo(width).write_with_encoder(encoder).unwrap();
+            let icon = icon_of("photo.jpg", &jpeg);
+            assert_eq!(icon.dimensions(), size);
+            assert!(icon.get_pixel(16, 8)[0] < 20 && icon.get_pixel(16, size.1 - 8)[0] > 235);
+        }
+        let mut webp = Vec::new();
+        let mut encoder = WebPEncoder::new_lossless(&mut webp);
+        encoder.set_exif_metadata(exif).unwrap();
+        photo(256).write_with_encoder(encoder).unwrap();
+        assert_eq!(icon_of("photo.webp", &webp).dimensions(), (96, 48), "a browser does not turn a WebP");
+    }
+
+    #[test]
+    fn the_colour_under_transparent_pixels_stays_out_of_an_icons_edges() {
+        // White on transparent black, with a slanted edge.
+        let logo = image::RgbaImage::from_fn(512, 512, |x, y| image::Rgba([if x > y { 255 } else { 0 }; 4]));
+        let mut png = Vec::new();
+        logo.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let icon = icon_of("logo.png", &png);
+        assert!(icon.pixels().any(|p| (1..255).contains(&p[3])));
+        assert!(icon.pixels().all(|p| p[3] == 0 || p[0] == 255));
     }
 }

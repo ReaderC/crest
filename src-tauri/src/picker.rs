@@ -25,6 +25,23 @@ pub async fn pick(what: Pick, window: &WebviewWindow) -> Option<String> {
     rx.await.ok().flatten()
 }
 
+/// Native save-file dialog on a dedicated STA thread (Windows). None when cancelled.
+#[cfg(windows)]
+pub async fn save_file(
+    name: &'static str,
+    ext: &'static str,
+    default_name: String,
+    dir: Option<PathBuf>,
+    window: &WebviewWindow,
+) -> Option<String> {
+    let owner = window.hwnd().ok()?.0 as isize;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(save_dialog(name, ext, default_name, dir, owner));
+    });
+    rx.await.ok().flatten()
+}
+
 /// The same with AppKit's picker, through AppleScript; cancelling ends osascript with an error.
 #[cfg(target_os = "macos")]
 pub async fn pick(what: Pick, _: &WebviewWindow) -> Option<String> {
@@ -105,6 +122,41 @@ fn dialog(what: Pick, owner: isize) -> Option<String> {
             }
             dialog.SetOptions(options).ok()?;
             // Cancelling returns an error.
+            dialog.Show(Some(HWND(owner as *mut _))).ok()?;
+            let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let text = path.to_string().ok();
+            CoTaskMemFree(Some(path.0 as _));
+            text
+        })();
+        CoUninitialize();
+        result
+    }
+}
+
+#[cfg(windows)]
+fn save_dialog(name: &'static str, ext: &'static str, default_name: String, dir: Option<PathBuf>, owner: isize) -> Option<String> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, SIGDN_FILESYSPATH};
+    let spec = format!("*.{ext}");
+    let label = HSTRING::from(format!("{name} ({spec})"));
+    let spec_w = HSTRING::from(spec);
+    let ext_w = HSTRING::from(ext);
+    let file_w = HSTRING::from(default_name);
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let result = (|| {
+            let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            let options = dialog.GetOptions().ok()? | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT;
+            dialog.SetOptions(options).ok()?;
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(label.as_ptr()), pszSpec: PCWSTR(spec_w.as_ptr()) }]).ok()?;
+            dialog.SetDefaultExtension(&ext_w).ok()?;
+            dialog.SetFileName(&file_w).ok()?;
+            if let Some(folder) = dir.and_then(|d| SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(d.as_os_str()), None).ok()) {
+                let _ = dialog.SetFolder(&folder);
+            }
             dialog.Show(Some(HWND(owner as *mut _))).ok()?;
             let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
             let text = path.to_string().ok();

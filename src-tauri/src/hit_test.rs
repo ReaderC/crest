@@ -117,11 +117,6 @@ impl HitState {
         self.refresh.store(true, Ordering::Relaxed);
     }
 
-    /// The notch is kept open (its pin).
-    pub(crate) fn kept_open(&self) -> bool {
-        *self.pinned.lock().unwrap()
-    }
-
     pub fn set_edge(&self, edge: &str) {
         self.edge.store(match edge { "bottom" => 1, "left" => 2, "right" => 3, _ => 0 }, Ordering::Relaxed);
     }
@@ -195,12 +190,11 @@ pub fn notch_pointer(window: WebviewWindow, app: AppHandle) -> Option<(f64, f64)
     Some(to_page(dx, dy, scale, app.state::<HitState>().zoom(), crate::text_scale::get()))
 }
 
-/// Kept open (the pin in the notch's header); with Behind on, kept open it rests under the windows again (display.rs `restack`).
+/// Held open while in use (a text field, a popover, a drag). Not the pin in the notch's header (display.rs `closed`).
 #[tauri::command]
-pub fn set_pinned(pinned: bool, window: WebviewWindow, state: State<'_, HitState>, app: AppHandle) {
+pub fn set_pinned(pinned: bool, window: WebviewWindow, state: State<'_, HitState>) {
     *state.pinned.lock().unwrap() = pinned;
     apply_zones(&window, &state);
-    crate::display::restack(&app);
 }
 
 /// Lets the pointer through `label`'s window except over the zones its page reports, none until it reports. The caller
@@ -249,6 +243,8 @@ const POLL: Duration = Duration::from_millis(16);
 /// the next poll near the notch is fast again.
 const POLL_FAR: Duration = Duration::from_millis(50);
 const FAR: f64 = 160.0;
+/// How often the app in front is asked for while the pointer rests on the notch. On a Mac, where asking costs more, not on every pass.
+const NOTE_EVERY: Duration = Duration::from_millis(if cfg!(windows) { 0 } else { 500 });
 /// Leaving focus mode: this many clicks on the notch, each within the double-click time of the one before, as the page counts the
 /// clicks that enter it. Windows' own setting; elsewhere the usual default.
 const EXIT_CLICKS: u32 = 3;
@@ -452,10 +448,20 @@ fn geometry(window: &WebviewWindow) -> Option<(f64, f64, f64)> {
     Some((cursor.x - origin.x as f64, cursor.y - origin.y as f64, scale))
 }
 
+/// Tells the page, once, that the pointer is off the notch.
+fn pointer_off(window: &WebviewWindow, last_inside: &mut Option<bool>) {
+    if *last_inside != Some(false) {
+        let _ = window.emit("notch://hover", false);
+        *last_inside = Some(false);
+    }
+}
+
 pub fn spawn(app: AppHandle, window: WebviewWindow) {
     // Taken here on the main thread; the poll must not ask it again (see geometry).
     #[cfg(windows)]
     let Ok(hwnd) = window.hwnd().map(|h| h.0 as isize) else { return };
+    #[cfg(not(windows))]
+    let hwnd = 0;
     thread::spawn(move || {
         // `None` forces a defined state on the first pass.
         let mut last_inside: Option<bool> = None;
@@ -466,6 +472,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
         let mut drag_from: Option<(f64, f64)> = None;
         let mut drag_active = false;
         let mut clicks = Clicks::new(double_click_gap());
+        let mut asked = Instant::now();
         let mut far = false;
         #[cfg(windows)]
         let mut zoned_inside = HashMap::new();
@@ -487,8 +494,10 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             let zoned_near = poll_zoned(&app, &state, &mut zoned_inside);
             #[cfg(not(windows))]
             let zoned_near = f64::INFINITY;
-            // Hidden by a rule or the hotkey: no notch to hit; show() sets `refresh` again.
+            // Hidden by a rule or the hotkey: no notch to hit; show() sets `refresh` again. Told now that the pointer is off it: told
+            // as the notch comes back, the page would close the panel a shortcut has just opened.
             if crate::display::is_hidden(&app) {
+                pointer_off(&window, &mut last_inside);
                 far = zoned_near > FAR;
                 continue;
             }
@@ -528,10 +537,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                     let _ = window.set_ignore_cursor_events(true);
                     last_ignore = Some(true);
                 }
-                if last_inside != Some(false) {
-                    let _ = window.emit("notch://hover", false);
-                    last_inside = Some(false);
-                }
+                pointer_off(&window, &mut last_inside);
                 continue;
             }
             // Grow the zone only for a real drag that started away from the notch (a file
@@ -557,9 +563,14 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             #[cfg(windows)]
             let (inside, on_pet) =
                 if (inside || on_pet) && (crate::display::covered(hwnd) || (dragging && window_moving())) { (false, false) } else { (inside, on_pet) };
-            let ignore = !inside && !on_pet && !*state.pinned.lock().unwrap();
-            if (on_pet && !last_on_pet) || (inside && last_inside != Some(true)) {
-                crate::remember_foreground(&window);
+            let held = *state.pinned.lock().unwrap();
+            let ignore = !inside && !on_pet && !held;
+            // The app in front is noted as the pointer comes on, and followed while it rests there: a pinned notch pastes into the one
+            // in front by then. Not while the page holds the notch open: Windows Hello's dialog is in front then.
+            let came = (on_pet && !last_on_pet) || (inside && last_inside != Some(true));
+            if came || ((inside || on_pet) && !held && asked.elapsed() >= NOTE_EVERY) {
+                crate::remember_foreground(&window, (!came).then_some(hwnd));
+                asked = Instant::now();
             }
             if on_pet != last_on_pet {
                 let _ = window.emit("notch://pet-hover", on_pet);
@@ -592,6 +603,15 @@ mod tests {
     use super::*;
 
     const R: HitRect = HitRect { x: 10.0, y: 0.0, w: 100.0, h: 30.0 };
+
+    #[test]
+    fn a_hidden_notch_has_no_pointer_on_it() {
+        // Told only as the notch came back, the page closed the panel a shortcut had just opened there.
+        let code = include_str!("hit_test.rs");
+        let hidden = &code[code.find("if crate::display::is_hidden(&app)").unwrap()..];
+        let hidden = &hidden[..hidden.find("continue;").unwrap()];
+        assert!(hidden.contains("pointer_off(&window, &mut last_inside)"), "{hidden}");
+    }
 
     #[test]
     fn the_leaving_clicks_take_the_double_click_time() {

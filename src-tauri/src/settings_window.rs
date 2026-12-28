@@ -86,6 +86,18 @@ impl Kept {
     fn destroyed(&self) -> bool {
         std::mem::replace(&mut self.0.lock().unwrap().0, Life::Open) != Life::Open
     }
+
+    /// Closed and waiting (hidden, or being destroyed), not open.
+    #[cfg(any(windows, test))]
+    fn kept(&self) -> bool {
+        self.0.lock().unwrap().0 != Life::Open
+    }
+}
+
+/// Closed and waiting, hidden in place of destroyed: the capture pass leaves it alone (capture/mod.rs `exclude`).
+#[cfg(windows)]
+pub(crate) fn kept() -> bool {
+    KEPT.kept()
 }
 
 #[tauri::command]
@@ -114,6 +126,13 @@ pub async fn settings_window_open(section: Option<String>, query: Option<String>
                 let _ = window.set_size(size);
                 let _ = window.set_position(position);
             }
+            // Shown again during a recording or screenshot, or while hidden from sharing: out of it like a new window,
+            // the capture pass having skipped it while it was hidden (capture/mod.rs `exclude`). Before the show, so it
+            // is never on screen without the flag.
+            #[cfg(windows)]
+            crate::capture::refresh_exclusion(&app);
+            #[cfg(not(windows))]
+            crate::sharing::protect_new(&app);
         }
         let _ = window.unminimize();
         let shown = window.show();
@@ -353,6 +372,21 @@ mod tests {
         kept.destroyed();
         assert_eq!(kept.show(), Life::Open);
         assert!(kept.hide().is_some_and(|next| next != close)); // the new window's own close
+    }
+
+    #[test]
+    fn a_window_is_kept_from_its_close_until_it_opens_again_or_is_gone() {
+        let kept = Kept::new();
+        assert!(!kept.kept());
+        let close = kept.hide().unwrap();
+        assert!(kept.kept()); // hidden, waiting
+        assert_eq!(kept.show(), Life::Hidden(close));
+        assert!(!kept.kept());
+        let close = kept.hide().unwrap();
+        assert!(kept.expire(close));
+        assert!(kept.kept()); // being destroyed is still closed and waiting
+        kept.destroyed();
+        assert!(!kept.kept());
     }
 
     #[test]

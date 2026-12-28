@@ -671,7 +671,7 @@ fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Each colour through `f`, with its pixel's alpha.
-fn weigh(img: image::DynamicImage, f: fn(u32, u32) -> u32) -> image::DynamicImage {
+pub(crate) fn weigh(img: image::DynamicImage, f: fn(u32, u32) -> u32) -> image::DynamicImage {
     let mut rgba = img.into_rgba8();
     for p in rgba.pixels_mut() {
         let a = u32::from(p[3]);

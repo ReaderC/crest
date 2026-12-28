@@ -175,10 +175,13 @@ pub(crate) fn start_changed() {
     post_to_thread(START_CHANGED, 0);
 }
 
-fn post_to_thread(msg: u32, wparam: usize) {
+fn post_to_thread(msg: u32, wparam: usize) -> bool {
     // Only to the thread running now: a window handle kept from before may belong to another app by then.
     if let Some((window, _)) = THREAD.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         let _ = unsafe { PostMessageW(Some(HWND(*window as _)), msg, WPARAM(wparam), LPARAM(0)) };
+        true
+    } else {
+        false
     }
 }
 

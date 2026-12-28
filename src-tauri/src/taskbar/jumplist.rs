@@ -247,10 +247,13 @@ fn take_entry(open: &HashMap<String, Open>, label: &str, token: u32, id: usize) 
     Some((list.app.clone(), list.targets.get(id)?.clone()?))
 }
 
-/// The app behind a bar button: a listed group's key, or a Start entry's id (whose parsing name is its AppID).
+/// The app behind a bar button: a listed group's key, an own pin's id, or a Start entry's id (whose parsing name is its AppID).
 fn resolve(app: &AppHandle, key: &str) -> Option<AppRef> {
     if let Some((app_id, exe)) = super::tasks::app_of(key) {
         return Some(AppRef { app_id, exe: (!exe.is_empty()).then_some(exe) });
+    }
+    if let Some((app_id, exe)) = super::ownpins::app_of(key) {
+        return Some(AppRef { app_id, exe });
     }
     let app_id = key.strip_prefix(launcher::APPS_PREFIX)?;
     let apps = launcher::apps(&app.state::<LauncherState>(), false).ok()?;
@@ -496,7 +499,7 @@ struct JumpItem {
     separator: bool,
 }
 
-/// The jump list of the app behind a bar button: `key` is a listed group's key or a Start entry's id (`resolve`). Rust keeps
+/// The jump list of the app behind a bar button: `key` is a listed group's key or a pinned app's id (`resolve`). Rust keeps
 /// the rows for this bar under a new token; the page gets their titles and icons only. Errors: none (no list for this app).
 #[tauri::command]
 pub async fn taskbar_jump_list(key: String, window: WebviewWindow, app: AppHandle) -> Result<JumpList, String> {

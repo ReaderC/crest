@@ -61,6 +61,15 @@ Closed, Crest is a single row: the song, a running timer, your AI limits, CPU, R
   <img src="docs/media/features/caps-lock.png" alt="Caps Lock on, shown for a moment in the closed notch" width="236" />
 </p>
 
+## What's new in 1.5.1
+
+- **Faster**: the notch and the taskbar start with almost a third less code, and settings, panels and the Wi-Fi page fill at once.
+- **Tools**: several notes, calendar events of your own, an encrypted Vault backup with imports from Bitwarden, Aegis and CSV, your own lyrics, other cities in Weather, and sleep, restart or shut down after a delay or at a time.
+- **In the closed notch**: who is speaking on Discord, the battery's time left, and a short text from a plugin.
+- **On the taskbar** (Windows): an icon of your own for any app, the music on the mouse's buttons, minimized windows in the previews, and room at the screen's edges around maximized windows.
+
+The [1.5.1 release](https://github.com/andrealo20/crest/releases/tag/v1.5.1) has the downloads and the full notes, with the fixes and the issue behind each change.
+
 ## What's new in 1.5.0
 
 - **Music in the closed notch**: only the cover and the lyrics while a song plays, a choice of what hides when it is paused, and the original line under a translated one.
@@ -179,7 +188,7 @@ Every tool below lives in the same notch, and on Windows the taskbar can carry t
 - **Calc**: a notebook calculator that reads units, dates, percentages, currencies and variables.
 - **Converter** for units, and about 160 currencies at central bank reference rates.
 - **Colour**: pick a colour anywhere on the screen, copy it as HEX, RGB, HSL or OKLCH, check its contrast and see its harmonies.
-- **Weather** now, hour by hour and for the week, from Open-Meteo.
+- **Weather** now, hour by hour and for the week, from Open-Meteo, for your place and the cities you add.
 - **Portfolio**: your brokers in one currency, read only.
 
 ### For developers

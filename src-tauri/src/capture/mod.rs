@@ -210,7 +210,7 @@ pub(crate) fn exclude_if_capturing(app: &AppHandle) {
 }
 
 /// A window shown again after being hidden (the settings): the capture pass skipped it while hidden, so its flag can be
-/// stale either way. One pass now puts every visible window where the current state wants it.
+/// stale either way. One pass now puts it where the current state wants it.
 pub(crate) fn refresh_exclusion(app: &AppHandle) {
     let state = app.state::<CaptureState>();
     exclude(app, state.excluded() || state.holds.load(Ordering::SeqCst) > 0);
@@ -245,11 +245,11 @@ fn exclude(app: &AppHandle, on: bool) {
     let on = on || state.excluded() || state.holds.load(Ordering::SeqCst) > 0;
     let (live, bar_live) = (state.live.load(Ordering::SeqCst), state.bar_live.load(Ordering::SeqCst));
     for (label, hwnd) in handles {
-        // A hidden window (the settings kept after a close) stays untouched: switching its display
-        // affinity brings it back on screen blank, its page already unmounted (#284). It takes the
-        // flag when it opens again (refresh_exclusion).
-        if !unsafe { IsWindowVisible(hwnd) }.as_bool() || unsafe { IsIconic(hwnd) }.as_bool() {
+        // The settings kept after a close stays untouched: switching its display affinity brings it back on
+        // screen blank, its page already unmounted. It takes the flag when it opens again (refresh_exclusion).
+        if label == "settings" && crate::settings_window::kept() {
             continue;
+        }
         }
         let _ = unsafe { SetWindowDisplayAffinity(hwnd, window_affinity(on, hidden, live, bar_live, &label)) };
     }

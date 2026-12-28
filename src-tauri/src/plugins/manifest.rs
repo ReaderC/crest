@@ -56,6 +56,9 @@ pub struct Permissions {
     pub storage: bool,
     #[serde(default)]
     pub notices: bool,
+    /// A short text in the closed row and on the bar (`crest.part`, checked in src/features/plugins/model.ts).
+    #[serde(default)]
+    pub part: bool,
 }
 
 fn default_icon() -> String {
@@ -266,6 +269,15 @@ mod tests {
         })
         .unwrap();
         assert_eq!((m.icon.as_str(), m.permissions.clone()), ("puzzle", Permissions::default()));
+    }
+
+    #[test]
+    fn part_permission() {
+        // As the page gets the manifest: always there, false for a plugin that does not ask.
+        let part = |m: Manifest| serde_json::to_value(m.permissions).unwrap()["part"].clone();
+        assert_eq!(with(|_| {}).map(part), Ok(false.into()));
+        assert_eq!(with(|v| v["permissions"]["part"] = true.into()).map(part), Ok(true.into()));
+        assert_eq!(with(|v| v["permissions"]["part"] = "yes".into()).map(part), Err("manifest-json".into()));
     }
 
     #[test]

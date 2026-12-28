@@ -7,7 +7,7 @@ body:
       value: |
         Thanks for taking the time to report this. Please search the open issues first, in case it is already known.
 
-        If Crest crashed, the crash log helps a lot. It is `crash.log` in `%LOCALAPPDATA%\io.github.andrealo20.crest\logs` for the installed app, in `data\logs` next to Crest.exe for the portable build, or in `~/Library/Logs/io.github.andrealo20.crest` on a Mac (see [Crash log](https://github.com/andrealo20/crest/blob/main/docs/features.md#install-in-detail)). Check it for anything private before you attach it.
+        If Crest crashed, the crash log helps a lot. It is `crash.log` in `%LOCALAPPDATA%\io.github.andrealo20.crest\logs` for the installed app, in `data\logs` next to Crest.exe for the portable build, or in `~/Library/Logs/io.github.andrealo20.crest` on a Mac (see [Crash log](https://github.com/andrealo20/crest/blob/main/docs/features.md#install-in-detail)). Check it for anything private before you attach it, and attach it as it is: a zip or an installer in a comment is hidden automatically, unless you have a commit in this repository.
 
         Fixes come only as Crest releases, here on GitHub or in the Microsoft Store. Nobody from Crest will ever ask you to run a command, paste a script or download a file from an issue comment: if someone does, don't run it and report the comment.
   - type: input

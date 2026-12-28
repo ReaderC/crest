@@ -6,7 +6,8 @@
 //! shortcut as "<modifiers>+Arrows", registered as four shortcuts. The frontend checks the
 //! combinations and duplicates (src/features/window/hotkeys.ts); here a failed registration
 //! means another program holds the combination. The microphone mute (mic.rs) is one more of them, unset until the user records it.
-//! A tool's own shortcut opens the notch on that tool (`notch://tool`); the page closes it when that tool already shows.
+//! A tool's own shortcut opens the notch on that tool (`notch://tool`); the page closes it when that tool already shows. Hidden, or kept
+//! open under the windows, it comes in front on that tool instead (`notch://open`).
 //!
 //! Crash log: panics and uncaught frontend errors are appended to crash.log in the app's log folder
 //! (%LOCALAPPDATA%\io.github.andrealo20.crest\logs, or data\logs in a portable copy), rolled to crash.old.log past 512 KB.
@@ -279,6 +280,12 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     if event.state() != ShortcutState::Pressed {
         return;
     }
+    // Shown, the window takes the keyboard before the page asks for it: the app in front is noted now, for the close and for a paste.
+    if display::is_hidden(app) {
+        if let Some(notch) = app.get_webview_window("notch") {
+            crate::remember_foreground(&notch, None);
+        }
+    }
     let id = shortcut.id();
     let (open, hide, resize, find, mic, search, todo_done, translate_selection, translate_ocr, translate_uia, tool, launch, bar_key) = {
         let b = app.state::<Hotkeys>();
@@ -311,13 +318,21 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         crate::launcher::launch_from_key(app, app_id);
         #[cfg(not(windows))]
         let _ = app_id;
+    } else if open && display::is_hidden(app) {
+        // As from the tray: a page its pin left open while hidden would only close as it comes back.
+        self::open(app, None);
     } else if open {
-        display::unhide(app);
+        if !app.state::<display::DisplayState>().kept_under() {
+            display::unhide(app);
+        }
         let _ = app.emit("notch://shortcut", ());
     } else if hide {
         display::toggle_user_hidden(app);
     } else if let Some(dir) = resize {
-        display::unhide(app);
+        // Kept open under the windows it is resized there: it takes no keyboard, so nothing would send it back.
+        if !app.state::<display::DisplayState>().kept_under() {
+            display::unhide(app);
+        }
         let _ = app.emit("notch://resize", dir);
     } else if find {
         // The page reads the screens (capture/find.rs) once it is open.
@@ -375,8 +390,10 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         // Completes the bar's current Next to-do objective in the notch window without unhiding or opening anything.
         let _ = app.emit_to("notch", "notch://todo-done", ());
     } else if let Some(tool) = tool {
+        // Out of sight, it is asked to show the tool, not to close because it is on it already.
+        let away = display::is_hidden(app) || app.state::<display::DisplayState>().kept_under();
         display::unhide(app);
-        let _ = app.emit("notch://tool", tool);
+        let _ = app.emit(if away { "notch://open" } else { "notch://tool" }, tool);
     }
 }
 

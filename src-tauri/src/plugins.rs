@@ -77,8 +77,8 @@ fn installed(app: &AppHandle, id: &str) -> Result<Manifest, String> {
 pub struct Staged {
     token: String,
     manifest: Manifest,
-    /// The version already installed under the same id, which this one would replace.
-    replaces: Option<String>,
+    /// The plugin already installed under the same id, which this one would replace.
+    replaces: Option<Manifest>,
 }
 
 /// Staging and replaced folders carry the process id, so leftovers of an earlier run can be told apart.
@@ -137,7 +137,7 @@ pub async fn plugins_stage(path: String, app: AppHandle, state: State<'_, Plugin
     })
     .await
     .map_err(|_| "failed")??;
-    let replaces = installed(&app, &manifest.id).ok().map(|m| m.version);
+    let replaces = installed(&app, &manifest.id).ok();
     state.staged.lock().unwrap().insert(token.clone(), (staged_at, manifest.clone()));
     Ok(Staged { token, manifest, replaces })
 }
