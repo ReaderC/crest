@@ -14,6 +14,8 @@ mod calendar;
 mod camera;
 #[cfg(windows)]
 mod capture;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod clip_drag;
 mod clipboard;
 #[cfg(windows)]
 mod controls;
@@ -241,7 +243,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_hotspot", "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set",
     "secret_has", "portfolio_fetch", "portfolio_record", "agents_list", "colour_pick",
     "clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear",
-    "clipboard_read", "clipboard_open_qr",
+    "clipboard_read", "clipboard_open_qr", "clipboard_drag_out",
     "ai_chat", "ai_cancel", "launcher_apps", "launcher_add_file",
     "capture_list", "capture_details", "capture_start", "capture_stop", "capture_pause", "capture_state", "capture_delete",
     "screentime_days", "wallpaper_current", "wallpaper_list", "wallpaper_set", "wallpaper_step", "wallpaper_fit", "wallpaper_folder",
@@ -468,6 +470,8 @@ pub fn run() {
             clipboard::clipboard_preview,
             clipboard::clipboard_read,
             clipboard::clipboard_open_qr,
+            #[cfg(windows)]
+            clipboard::clipboard_drag_out,
             clipboard::clipboard_paste_files,
             clipboard::clipboard_text,
             keyboard_focus,
@@ -1210,6 +1214,8 @@ fn on_exit(app: &AppHandle) {
     // Nothing pops notices up once Crest is gone; the next start hides the banners again.
     banners::restore();
     vault::clear_on_exit();
+    // The pictures dragged out of the Clipboard go with its history.
+    clip_drag::prune(&clip_drag::root(), |_| false);
     // What Screen Time counted since its last write, a few KB.
     screentime::stop();
     // Last, after what shows on screen: on a busy PC this writes some MB.
@@ -1759,7 +1765,7 @@ mod tests {
         // The bar's Agents lists the sessions, its Colour picks from the screen with the bar's window as the loupe's owner.
         assert!(ok("taskbar", "agents_list") && ok("taskbar", "colour_pick"));
         // Its Clipboard reads the history, copies, pastes and deletes from it; what the history records stays the notch's to set.
-        assert!(["clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear", "clipboard_read", "clipboard_open_qr"].iter().all(|c| ok("taskbar", c)));
+        assert!(["clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear", "clipboard_read", "clipboard_open_qr", "clipboard_drag_out"].iter().all(|c| ok("taskbar", c)));
         assert!(!ok("taskbar", "clipboard_mode"));
         // Its Ask streams its own conversation and stops it.
         assert!(ok("taskbar", "ai_chat") && ok("taskbar", "ai_cancel"));

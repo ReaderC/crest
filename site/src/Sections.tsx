@@ -113,7 +113,7 @@ const FACTS: [string, string][] = [
   ["Tracking", "No analytics and no tracking. Once a day Crest counts itself for the public stats page: its version, Windows or Mac and where it was installed from, with no ID. Count this install, in Settings, General, turns it off."],
   ["Your keys", "In the Windows Credential Manager (the Keychain on a Mac), never in a plain file."],
   ["The vault", "Encrypted with Windows DPAPI under your account, and sealed again with a key from your PC's security chip when Windows Hello is on."],
-  ["The clipboard", "History is kept in memory only. Password managers are left out on purpose."],
+  ["The clipboard", "History is kept in memory. Only an image you drag into another app gets a temporary file. Password managers are left out on purpose."],
   ["The network", "On by default: the weather in Overview, the update check every 4 hours and the AI usage rings. Currency rates, lyrics, your AI provider and the rest only after you set them up. Each request goes straight from your PC to that service."],
 ];
 

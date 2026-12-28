@@ -7,7 +7,7 @@
 //! normal HTML5 drop and passes the `File` objects via
 //! `chrome.webview.postMessageWithAdditionalObjects`; here they become paths.
 
-use tauri::{Emitter, WebviewWindow};
+use tauri::{Emitter, Manager, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2File, ICoreWebView2WebMessageReceivedEventArgs2};
 use webview2_com::WebMessageReceivedEventHandler;
 use windows::core::{Interface, PWSTR};
@@ -55,6 +55,10 @@ fn on_message(window: &WebviewWindow, message: &'static str, f: impl Fn(&Webview
             }
             let paths = paths(&args);
             if !paths.is_empty() {
+                let paths = match target.path().picture_dir() {
+                    Ok(pictures) => crate::clip_drag::keep_dropped(&crate::clip_drag::root(), &pictures.join("Crest"), paths),
+                    Err(_) => paths,
+                };
                 f(&target, paths);
             }
             Ok(())
