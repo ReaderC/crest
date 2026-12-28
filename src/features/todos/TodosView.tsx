@@ -8,10 +8,10 @@ import { formatTime } from "../../lib/format";
 import { locale, t } from "../../i18n";
 import { DEFAULT_PROJECT, TASK_COLORS, nextTask, sortTasks, type Project, type Task, type TaskColor } from "./model";
 import { dayDiff, defaultDay, dueAt, parseTime } from "./schedule";
-import { dueTasks, todoActions, todos } from "./store";
+import { dueTasks, taskDrag, todoActions, todos } from "./store";
 import { colorVar } from "./colors";
 import { DateChip, useDraftDate } from "./DraftDate";
-import { TaskGhost, dragTask, taskDrag, useDragScroll } from "./TaskDrag";
+import { TaskGhost, dragTask, useDragScroll } from "./TaskDrag";
 
 /*
  *  ┌ Projects ───────┐ ┌ + New task ─────────────── 3 open ┐
@@ -21,7 +21,7 @@ import { TaskGhost, dragTask, taskDrag, useDragScroll } from "./TaskDrag";
  *  │ + New project   │ └──────────────────────────────────┘
  *  └─────────────────┘
  * Each project shows its next task under its name, so switching is rarely needed to know what comes next.
- * A task dragged onto another project moves there (TaskDrag.tsx).
+ * A task dragged onto another project moves there (TaskDrag.tsx); an open row offers the same as buttons, for the keyboard.
  */
 export function TodosView() {
   const { projects, active, tasks } = todos.use();
@@ -358,9 +358,10 @@ function TaskRow(props: { task: Task; now: number; ringing: boolean; editing: bo
 /** "14:30" in every language and clock setting, so parseTime always reads it back. */
 const clock24 = (at: number) => `${new Date(at).getHours()}:${String(new Date(at).getMinutes()).padStart(2, "0")}`;
 
-/** Second line of an open row: colour, due time (typed) and day. */
+/** What an open row adds: colour, due time (typed) and day, and on a line of its own the projects the task can move to. */
 function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
   const now = Date.now();
+  const others = todos.use().projects.filter((p) => p.id !== task.projectId);
   const [time, setTime] = useState(task.due !== null ? clock24(task.due) : "");
   const parsed = parseTime(time);
   // null = automatic: today while the typed time is still ahead, else tomorrow. Only a saved "tomorrow" that
@@ -426,6 +427,27 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
         >
           {t("Ohne Zeit")}
         </button>
+      )}
+      {others.length > 0 && (
+        <div role="group" aria-label={t("In Projekt verschieben")} className="flex w-full flex-wrap items-center gap-1">
+          <span aria-hidden className="me-1 text-caption text-label-3">
+            {t("In Projekt verschieben")}
+          </span>
+          {others.map((p) => (
+            <button
+              key={p.id}
+              dir="auto"
+              title={projectName(p)}
+              onClick={() => {
+                todoActions.move(task.id, p.id);
+                onClose();
+              }}
+              className="pressable h-6 max-w-[140px] truncate rounded-full bg-fill-2 px-2.5 text-caption text-label-2 hover:text-label"
+            >
+              {projectName(p)}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

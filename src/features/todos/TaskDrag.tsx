@@ -1,15 +1,11 @@
 import { useEffect, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { createStore } from "../../lib/store";
 import { holdOpen } from "../../notch/useNotchState";
 import { viewZoom } from "../../notch/viewZoom";
 import { dragThreshold } from "../taskbar/panelModel";
 import { startPress } from "../taskbar/window/press";
-import { edgeSpeed, type TaskDrag } from "./drag";
+import { edgeSpeed } from "./drag";
 import type { Task } from "./model";
-import { todoActions, todos } from "./store";
-
-/** The task dragged now, null while none is. */
-export const taskDrag = createStore<TaskDrag | null>(null);
+import { taskDrag, todoActions, todos } from "./store";
 
 /** The project row under the pointer that would take the task: any but its own. */
 function projectAt(taskId: string, x: number, y: number): string | null {

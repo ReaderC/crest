@@ -2,6 +2,7 @@ import { createStore } from "../../lib/store";
 import { alarmRinging, playAlarm } from "../../lib/sound";
 import { settings } from "../../settings/store";
 import { DEFAULT_PROJECT, completeNextTask, migrate, moveTask, type Task, type TodoState } from "./model";
+import type { TaskDrag } from "./drag";
 import { MAX_WAIT_MS, dueReminders, nextAlert, snoozeAt, wait } from "./schedule";
 
 const KEY = "notch:todo-projects";
@@ -23,6 +24,9 @@ todos.set((s) => migrate(hadState ? s : null, hadState ? null : readRaw(LEGACY_K
 
 /** Tasks whose reminder rings now, oldest first. Set by the scheduler, empty while the To-do tool is off. */
 export const dueTasks = createStore<Task[]>([]);
+
+/** The task dragged now (TaskDrag.tsx), null while none is. Here, so the bar's panel reads it without loading the To-dos. */
+export const taskDrag = createStore<TaskDrag | null>(null);
 
 const patchTask = (id: string, p: Partial<Task> | ((t: Task) => Partial<Task>)) =>
   todos.set((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...(typeof p === "function" ? p(t) : p) } : t)) }));
@@ -91,7 +95,7 @@ function check() {
   }
   if (fresh && s.productivity.reminderSound && !alarmRinging()) playAlarm(s.alarm.sound, s.alarm.volume, 0);
 
-  const key = due.map((t) => `${t.id}:${t.alertAt}:${t.text}:${t.color}`).join("|");
+  const key = due.map((t) => `${t.id}:${t.projectId}:${t.alertAt}:${t.text}:${t.color}`).join("|");
   if (key !== lastKey) {
     lastKey = key;
     dueTasks.set(due);
