@@ -298,7 +298,8 @@ export function startTranslateSelection() {
   settings.subscribe(syncEnhanced);
   windowShell.onTranslateOcrReading(() => {
     if (selectionCard.get()?.state === "busy") return;
-    show({ id: nextId++, state: "busy", origin: "selection", source: "", text: t("Text wird erkannt …"), truncated: false, ocr: true });
+    // A watchdog, so a read whose answer never comes cannot leave this card up for good.
+    show({ id: nextId++, state: "busy", origin: "selection", source: "", text: t("Text wird erkannt …"), truncated: false, ocr: true }, 20000);
   });
   windowShell.onTranslateSelection((text, password, error, ocrFallback) => {
     // Defence in depth: a password refusal never carries text onward, whatever arrived with it.
@@ -307,7 +308,10 @@ export function startTranslateSelection() {
       // Nothing selected is a stray press, not a new translation: it must not cancel one already running,
       // and while one runs its busy card is feedback enough. A password field says so, rather than
       // "nothing selected" over a selection the user can see.
-      if (selectionCard.get()?.state === "busy") return;
+      // The recognising card is not a translation running: an empty OCR answer replaces it
+      // with the no-text note instead of being swallowed and leaving it up for good.
+      const busyCard = selectionCard.get();
+      if (busyCard?.state === "busy" && !busyCard.ocr) return;
       // A stray press with nothing selected must not take a result card the user has not read yet.
       if (!password && !error && selectionCard.get()?.state === "done") return;
       const id = nextId++;

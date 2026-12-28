@@ -7,6 +7,7 @@ import { openOn } from "../../notch/nav";
 import { t } from "../../i18n";
 import { settings } from "../../settings/store";
 import { dismissSelection, pauseSelectionCard, selectionPanel, type SelectionCard } from "./selection";
+import { showOwnCopyNotice } from "../status/store";
 
 /**
  * A translation in the closed notch — the selection's, or one started by hand in the tool and left running:
@@ -41,7 +42,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
       actions: (
         <CardActions>
           {openable && (
-            <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(done ? (card.full ?? card.text) : card.text).catch(() => {})}>
+            <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(done ? (card.full ?? card.text) : card.text).then(() => showOwnCopyNotice(), () => showOwnCopyNotice(false))}>
               <Copy size={12} weight="bold" />
             </NoticeButton>
           )}

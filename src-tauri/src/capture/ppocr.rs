@@ -53,29 +53,8 @@ static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 static DOWNLOADING: AtomicBool = AtomicBool::new(false);
 
 fn dir(app: &AppHandle) -> Result<PathBuf, String> {
-    // Local, not roaming: 39 MB of models must not follow a domain profile around. A component
-    // downloaded by an older build into the roaming folder is moved over once, so nobody
-    // downloads it twice for the move.
+    // Local, not roaming: 39 MB of models must not follow a domain profile around.
     let dir = crate::portable::local_data_dir(app)?.join("ppocr");
-    if !ready_in(&dir) {
-        if let Ok(old) = crate::portable::app_data_dir(app) {
-            let old = old.join("ppocr");
-            if old != dir && ready_in(&old) && std::fs::create_dir_all(&dir).is_ok() {
-                for name in FILES {
-                    // Rename can fail across volumes or onto a partial copy already in the new
-                    // folder; fall back to copying, and only drop the old file once the copy
-                    // landed, so a failed move never splits the component across folders.
-                    let (from, to) = (old.join(name), dir.join(name));
-                    if std::fs::rename(&from, &to).is_err() && std::fs::copy(&from, &to).is_ok() {
-                        let _ = std::fs::remove_file(&from);
-                    }
-                }
-                if !ready_in(&dir) {
-                    crate::shell::log_line("enhanced OCR component migration from the roaming folder did not complete");
-                }
-            }
-        }
-    }
     *DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.clone());
     Ok(dir)
 }
@@ -118,7 +97,7 @@ pub struct PpocrStatus {
 }
 
 /// Off the main thread: `dir` touches the filesystem (and moves a component an older build
-/// left in the roaming folder), and a sync command would freeze every window while it does.
+/// and a sync command would freeze every window while it does.
 /// "ready" means the files are really there and match their pinned hashes — never the
 /// settings switch alone, so a component deleted or damaged behind Crest's back cannot
 /// keep showing as downloaded.

@@ -239,6 +239,10 @@ fn exclude(app: &AppHandle, on: bool) {
     let _one = one_at_a_time();
     let hidden = crate::sharing::hidden();
     let state = app.state::<CaptureState>();
+    // The effective value is computed here, inside the lock, not from the caller's snapshot:
+    // a pass that computed `on` before another pass changed the state must not write the
+    // stale value back over it (a focus pass re-including windows an OCR pick just excluded).
+    let on = on || state.excluded() || state.holds.load(Ordering::SeqCst) > 0;
     let (live, bar_live) = (state.live.load(Ordering::SeqCst), state.bar_live.load(Ordering::SeqCst));
     for (label, hwnd) in handles {
         // A hidden window (the settings kept after a close) stays untouched: switching its display

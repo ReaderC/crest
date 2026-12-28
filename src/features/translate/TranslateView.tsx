@@ -11,6 +11,7 @@ import { lang, locale, t, tBackend } from "../../i18n";
 import { downloadPairs, offlineStatus, translateOffline } from "../now-playing/offlineEngine";
 import { providerInfo, streamChat } from "../ask/providers";
 import { askReady } from "../taskbar/search/understand";
+import { showOwnCopyNotice } from "../status/store";
 import { secrets } from "../../platform/services";
 import { notchOpen } from "../../notch/useNotchState";
 import { LANGS, MAX_CHARS, joinLines, linesOf, panelCardAction, panelCardOnHide, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
@@ -286,6 +287,7 @@ export function TranslateView() {
     try {
       await navigator.clipboard.writeText(shown);
       setCopied("ok");
+      showOwnCopyNotice();
     } catch {
       setCopied("failed");
     }

@@ -803,9 +803,19 @@ fn ctrl_c() -> [INPUT; 11] {
 static DOUBLE_COPY: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static DOUBLE_COPY_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
-/// The hook thread's id while installed (0 = none), so switching off can ask it to unhook and end.
+/// The hook's state, under one lock: switching on claims the slot before spawning (so a fast
+/// off cannot slip in before the thread records itself, and on-off-on cannot install two
+/// hooks), the generation tells a thread that was superseded while installing to unhook and
+/// end instead of staying, and switching off posts WM_QUIT to the recorded thread.
 #[cfg(windows)]
-static HOOK_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+struct HookState {
+    generation: u64,
+    /// The hook thread's id once installed, 0 while starting or off.
+    tid: u32,
+    starting: bool,
+}
+#[cfg(windows)]
+static HOOK: Mutex<HookState> = Mutex::new(HookState { generation: 0, tid: 0, starting: false });
 /// The first press of a possible double: when (ms since start), the clipboard sequence before it, and
 /// the foreground window it was pressed in. Atomics only — the hook callback takes no lock.
 #[cfg(windows)]
@@ -835,31 +845,58 @@ pub fn set_double_copy(app: &AppHandle, on: bool) {
     DOUBLE_COPY.store(on, Ordering::Relaxed);
     if on {
         let _ = DOUBLE_COPY_APP.set(app.clone());
-        if HOOK_THREAD.load(Ordering::Relaxed) != 0 {
-            return;
-        }
-        thread::spawn(|| unsafe {
+        let generation = {
+            let mut hook = HOOK.lock().unwrap_or_else(|e| e.into_inner());
+            if hook.tid != 0 || hook.starting {
+                return;
+            }
+            hook.starting = true;
+            hook.generation += 1;
+            hook.generation
+        };
+        thread::spawn(move || unsafe {
             use windows::Win32::System::Threading::GetCurrentThreadId;
             use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, MSG, WH_KEYBOARD_LL, WM_QUIT};
-            let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(double_copy_proc), None, 0) else {
+            let installed = SetWindowsHookExW(WH_KEYBOARD_LL, Some(double_copy_proc), None, 0);
+            let still_wanted = {
+                let mut hook = HOOK.lock().unwrap_or_else(|e| e.into_inner());
+                hook.starting = false;
+                // Superseded while installing (switched off, or off and on again): this hook
+                // goes away again instead of staying beside its replacement.
+                let wanted = hook.generation == generation && DOUBLE_COPY.load(Ordering::Relaxed);
+                if wanted && installed.is_ok() {
+                    hook.tid = GetCurrentThreadId();
+                }
+                wanted
+            };
+            let Ok(hook) = installed else {
                 // Nothing recorded, so the next switch-on tries again instead of staying dead.
                 return;
             };
-            HOOK_THREAD.store(GetCurrentThreadId(), Ordering::Relaxed);
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                if msg.message == WM_QUIT {
-                    break;
+            if still_wanted {
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    if msg.message == WM_QUIT {
+                        break;
+                    }
                 }
             }
             let _ = UnhookWindowsHookEx(hook);
-            HOOK_THREAD.store(0, Ordering::Relaxed);
+            let mut state = HOOK.lock().unwrap_or_else(|e| e.into_inner());
+            if state.generation == generation {
+                state.tid = 0;
+            }
         });
     } else {
         LAST_COPY_MS.store(0, Ordering::Relaxed);
-        let tid = HOOK_THREAD.swap(0, Ordering::Relaxed);
+        let tid = {
+            let mut hook = HOOK.lock().unwrap_or_else(|e| e.into_inner());
+            hook.generation += 1;
+            std::mem::take(&mut hook.tid)
+        };
         if tid != 0 {
             use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+            // A failed post means the thread is already gone; its exit clears the slot.
             let _ = unsafe { PostThreadMessageW(tid, WM_QUIT, Default::default(), Default::default()) };
         }
     }
