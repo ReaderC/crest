@@ -2573,6 +2573,8 @@ export const capture = {
   ppocrRemove: (): Promise<void> => (isNative ? invoke("ppocr_remove") : Promise.resolve()),
   /** Tells Rust whether the enhanced engine reads instead of Windows' OCR. */
   ppocrSetEnabled: (enabled: boolean): Promise<void> => (isNative ? invoke("ppocr_set_enabled", { enabled }) : Promise.resolve()),
+  /** The recognising card was closed: the read's answer is dropped instead of bringing a card back. */
+  ocrCancel: (): Promise<void> => (isNative ? invoke("ocr_cancel") : Promise.resolve()),
   /** Recording state from Rust: start, pause, resume, end. */
   onState: (handler: (s: CaptureRecState) => void): (() => void) => {
     if (!isNative) return () => {};

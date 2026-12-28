@@ -176,7 +176,7 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 /// What the settings window may not call: commands that act on the window calling them (its hit zone, its focus, its
 /// glass) or apply the settings to the system. The notch applies what the settings window saves, so only it does that.
 const SETTINGS_DENIED: &[&str] = &[
-    "display_apply", "keyboard_focus", "set_hit_rect", "set_pet_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
+    "display_apply", "keyboard_focus", "set_hit_rect", "set_pet_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply", "ocr_cancel",
     "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure",
     "notices_banners", "notices_sounds", "discord_configure", "downloads_configure", "sharing_hide", "keep_awake_set",
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
@@ -1026,6 +1026,8 @@ pub fn run() {
             capture::find::ocr_install,
             #[cfg(windows)]
             capture::find::ocr_remove,
+            #[cfg(windows)]
+            capture::ocr_cancel,
             #[cfg(windows)]
             capture::ppocr::ppocr_status,
             #[cfg(windows)]

@@ -57,9 +57,13 @@ export function reloadMonitor() {
   void display.monitors().then((all) => {
     // A newer choice is already loading.
     if (wantedMonitor() !== name) return;
-    // The notch's monitor first: main.tsx places it as soon as either changes.
-    monitor.set(all.find((m) => m.name === name) ?? all.find((m) => m.primary) ?? null);
-    monitors.set(all);
+    // The notch's monitor first: main.tsx places it as soon as either changes. An unchanged list is
+    // not set again: each set re-places the notch and re-sends the monitors to the other windows, so
+    // a re-read triggered by the placing itself would otherwise keep the whole chain going.
+    if (JSON.stringify(all) !== JSON.stringify(monitors.get())) {
+      monitor.set(all.find((m) => m.name === name) ?? all.find((m) => m.primary) ?? null);
+      monitors.set(all);
+    }
     follow();
   });
 }

@@ -42,8 +42,21 @@ export function shareStores(t: Transport, stores: Record<string, Shared>, option
   let live = false;
   const holds = () => !when || when.get() === true;
   let held = holds();
-  const send = (name: string) => t.emit(STATE, { name, value: stores[name].get() }, to);
-  const sendAll = () => Object.keys(stores).forEach(send);
+  // What each store last sent, by content: a store set to a fresh-but-equal value (the monitors re-read)
+  // says nothing new, and sending it would redraw the other window for nothing. A hello or `when`
+  // turning true forgets it, as the window then needs every value again.
+  const sent = new Map<string, string>();
+  const send = (name: string) => {
+    const value = stores[name].get();
+    const key = JSON.stringify(value);
+    if (sent.get(name) === key) return;
+    sent.set(name, key);
+    t.emit(STATE, { name, value }, to);
+  };
+  const sendAll = () => {
+    sent.clear();
+    Object.keys(stores).forEach(send);
+  };
   const offs = Object.keys(stores).map((name) =>
     stores[name].subscribe(() => {
       if (live && holds()) send(name);
@@ -98,7 +111,11 @@ export function followStores(
   const off = t.listen(STATE, (payload) => {
     if (typeof payload !== "object" || payload === null) return;
     const { name, value } = payload as { name?: unknown; value?: unknown };
-    if (typeof name === "string" && Object.hasOwn(stores, name)) stores[name].set(value);
+    if (typeof name !== "string" || !Object.hasOwn(stores, name)) return;
+    // A value sent again unchanged arrives as a fresh object; adopting it would redraw every subscriber
+    // on each send, and a burst (the monitors re-read while the notch moves) can saturate a window that
+    // only displays them. Same content, no set.
+    if (JSON.stringify(stores[name].get()) !== JSON.stringify(value)) stores[name].set(value);
   });
   hello();
   return off;

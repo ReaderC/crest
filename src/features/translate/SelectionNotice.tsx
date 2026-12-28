@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ArrowsOutSimple, CheckCircle, Copy, Translate, WarningCircle, X } from "../../ui/iconset";
 import { BusyDots } from "../../ui/BusyDots";
 import { NOTICE_BUTTON, NoticeButton, useNoticeHover } from "../../notch/row/NoticeButton";
@@ -39,11 +39,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
       onOpen: openable ? open : undefined,
       actionsWidth: buttons * NOTICE_BUTTON + (buttons - 1) * 6,
       actions: (
-        <span
-          className="flex items-center gap-1.5"
-          onPointerEnter={() => pauseSelectionCard("hover", true)}
-          onPointerLeave={() => pauseSelectionCard("hover", false)}
-        >
+        <CardActions>
           {openable && (
             <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(done ? (card.full ?? card.text) : card.text).catch(() => {})}>
               <Copy size={12} weight="bold" />
@@ -53,10 +49,24 @@ export function selectionNotice(card: SelectionCard, max: number) {
           <NoticeButton label={t("Schließen")} onClick={() => dismissSelection()}>
             <X size={12} weight="bold" />
           </NoticeButton>
-        </span>
+        </CardActions>
       ),
     },
     max,
+  );
+}
+
+/** The card's buttons: the card's clock rests while the pointer is on them, and the rest ends on unmount too — a card closed or covered under the pointer sends no leave, and the pause must not outlive it. */
+function CardActions({ children }: { children: ReactNode }) {
+  useEffect(() => () => pauseSelectionCard("hover", false), []);
+  return (
+    <span
+      className="flex items-center gap-1.5"
+      onPointerEnter={() => pauseSelectionCard("hover", true)}
+      onPointerLeave={() => pauseSelectionCard("hover", false)}
+    >
+      {children}
+    </span>
   );
 }
 

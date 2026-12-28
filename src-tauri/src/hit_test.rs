@@ -159,7 +159,9 @@ fn apply_zones(window: &WebviewWindow, state: &HitState) {
 #[cfg(not(target_os = "linux"))]
 fn apply_zones(_: &WebviewWindow, _: &HitState) {}
 
-#[tauri::command]
+/// Async, so a main thread busy placing windows cannot hold the zone back: the poll reads the stored
+/// rect, and a stale one leaves the card's close button click-through while the centre still answers.
+#[tauri::command(async)]
 pub fn set_hit_rect(rect: HitRect, window: WebviewWindow, state: State<'_, HitState>) {
     *state.rect.lock().unwrap() = rect;
     apply_zones(&window, &state);

@@ -57,13 +57,19 @@ type Rect = { x: number; y: number; w: number; h: number };
 /** Reports the hit zone in CSS px relative to the window to Rust (click-through). */
 let lastRect: Rect = { x: 0, y: 0, w: 0, h: 0 };
 /**
- * An opening capsule reports its zone twice a frame (its size and its place), and set_hit_rect runs on Rust's main thread. The page's
- * scale and size count as well: on Linux Rust shapes the window with the panel's scale as each zone comes in (hit_test.rs input_zones).
+ * An opening capsule reports its zone twice a frame (its size and its place). The page's scale and size count as well: on Linux
+ * Rust shapes the window with the panel's scale as each zone comes in (hit_test.rs input_zones). A send Rust refuses is
+ * forgotten, so the next report of the same zone goes out again instead of the stale zone staying for good.
  */
-const sendHitRect = onChange<Rect>(
-  (rect) => void invoke("set_hit_rect", { rect }),
-  ({ x, y, w, h }) => [x, y, w, h, devicePixelRatio, innerWidth, innerHeight].join(),
-);
+let sentRectKey: unknown;
+const sendHitRect = (rect: Rect) => {
+  const key = [rect.x, rect.y, rect.w, rect.h, devicePixelRatio, innerWidth, innerHeight].join();
+  if (key === sentRectKey) return;
+  sentRectKey = key;
+  void invoke("set_hit_rect", { rect }).catch(() => {
+    if (sentRectKey === key) sentRectKey = undefined;
+  });
+};
 export function setHitRect(rect: Rect) {
   lastRect = rect;
   if (isNative) sendHitRect(rect);

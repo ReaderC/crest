@@ -29,6 +29,8 @@ export interface SelectionCard {
   /** The whole translation (done), for copying; the card itself only scrolls its capped share. */
   full?: string;
   truncated: boolean;
+  /** The OCR shortcut is still reading the region: closing this card cancels that read's answer too. */
+  ocr?: boolean;
   /** A small note riding on the card (the OCR fallback), shown with the answer, never copied. */
   note?: string;
   /** How long the card stays, when it goes by itself: its bottom line warns over the last stretch. */
@@ -102,6 +104,9 @@ export function onTranslateRunSuperseded(fn: (id: number) => void) {
 
 function show(card: SelectionCard, ms?: number) {
   window.clearTimeout(timer);
+  // A pause left over from the card before (its actions unmounted under the pointer, so no leave ever came)
+  // must not hold this card's clock for good; the layer re-pauses at once if it is still covered.
+  cardPauses.clear();
   cardLeft = ms ?? 0;
   selectionCard.set({ ...card, ms });
   if (ms) armCardTimer(card.id);
@@ -204,7 +209,10 @@ export function dismissSelection(keepPending = false) {
   const card = selectionCard.get();
   if (card) clearLive(card.id);
   window.clearTimeout(timer);
+  cardPauses.clear();
   cardLeft = 0;
+  // Closing the recognising card cancels the read: its answer must not bring a card back.
+  if (card?.ocr) void capture.ocrCancel().catch(() => {});
   if (card?.state === "busy" && running?.id === card.id) {
     superseded?.(card.id);
     running.stop.abort();
@@ -290,7 +298,7 @@ export function startTranslateSelection() {
   settings.subscribe(syncEnhanced);
   windowShell.onTranslateOcrReading(() => {
     if (selectionCard.get()?.state === "busy") return;
-    show({ id: nextId++, state: "busy", origin: "selection", source: "", text: t("Text wird erkannt …"), truncated: false });
+    show({ id: nextId++, state: "busy", origin: "selection", source: "", text: t("Text wird erkannt …"), truncated: false, ocr: true });
   });
   windowShell.onTranslateSelection((text, password, error, ocrFallback) => {
     // Defence in depth: a password refusal never carries text onward, whatever arrived with it.

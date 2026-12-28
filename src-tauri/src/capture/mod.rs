@@ -487,6 +487,15 @@ fn take_shot(mode: &str, monitor: Option<&str>, dir: &Path, owner: isize) -> Res
     }))
 }
 
+/// Set when the recognising card is closed (`ocr_cancel`): the read finishes in the background, but its
+/// answer is dropped instead of bringing a card back the user just closed.
+static OCR_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command(async)]
+pub fn ocr_cancel() {
+    OCR_CANCELLED.store(true, Ordering::SeqCst);
+}
+
 /// The text in a screen region the user picks, read by OCR (find.rs, enhanced when on): the OCR translate
 /// shortcut (shell.rs). The copy stays in memory — nothing is saved and the clipboard is untouched.
 /// None when the pick was cancelled; "no-ocr" without an OCR language, "failed" when the read fails.
@@ -496,6 +505,7 @@ pub(crate) fn ocr_region(app: &AppHandle) -> Result<Option<(String, bool)>, Stri
     if PICKING.swap(true, Ordering::SeqCst) {
         return Ok(None);
     }
+    OCR_CANCELLED.store(false, Ordering::SeqCst);
     // The shortcut may be Alt plus a key: mask Alt so its release does not activate the menu bar
     // of the app behind the pick overlay (clipboard::mask_alt).
     #[cfg(windows)]
@@ -524,7 +534,11 @@ fn ocr_pick(app: &AppHandle) -> Result<Option<(String, bool)>, String> {
     // A big region on a dense screen takes a while to read; say so on the notch instead of
     // leaving the user to guess whether anything is happening.
     let _ = app.emit_to("notch", "notch://translate-ocr-reading", ());
-    find::read_picture(&rgba).map(Some)
+    let read = find::read_picture(&rgba);
+    if OCR_CANCELLED.swap(false, Ordering::SeqCst) {
+        return Ok(None);
+    }
+    read.map(Some)
 }
 
 // ---------- Recording ----------

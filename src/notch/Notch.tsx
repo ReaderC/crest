@@ -70,7 +70,7 @@ import { dueTasks } from "../features/todos/store";
 import { asks, popping } from "../features/notices/store";
 import { powerRefused, powerTimer, powerWarning, refusalTold } from "../features/overview/store";
 import { POWER_TIMER_WARN_SHOW_MS } from "../features/overview/powerTimer";
-import { selectionPanel } from "../features/translate/selection";
+import { selectionCard, selectionPanel } from "../features/translate/selection";
 import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedInk, useThemedAccent } from "../features/themes/store";
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL, plusInk } from "../features/themes/themes";
@@ -137,6 +137,7 @@ export function Notch() {
   const scheduled = powerTimer.use() !== null || refused;
   // A selection card expanded into Translate keeps the tool for this open, also with the tool itself off (selection.ts).
   const selPanel = selectionPanel.use();
+  const selCard = selectionCard.use() !== null;
   const visible = useMemo(() => toolSettings.filter((t) => t.enabled || (scheduled && t.id === "overview") || (selPanel && t.id === "translate")).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t), [toolSettings, installed, scheduled, selPanel]);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
@@ -430,9 +431,10 @@ export function Notch() {
   }, [dismiss]);
 
   // Hover stays off in focus mode (a card there takes the pointer, see below), while a question waits, or the card would vanish under the
-  // pointer, and while a Windows notice shows: a click on its card opens its app (issue #34), and the panel opening on the way there would
-  // take the card away first. Open, the enter still has to run: it cancels the close timer a leave started.
-  const hoverOff = editing || focus || ((asking || pop?.source === "windows") && status !== "open");
+  // pointer, and while a Windows notice or a translation card shows: a click on its card opens its app or the tool (issue #34), and the
+  // panel opening on the way to its close button would take the card away first, so it could never be closed by hand.
+  // Open, the enter still has to run: it cancels the close timer a leave started.
+  const hoverOff = editing || focus || ((asking || pop?.source === "windows" || selCard) && status !== "open");
   useNativeBridge(hitRef, topValue, hoverOff ? NOOP : onPointerEnter, onPointerLeave, edge);
   // Focus mode is click-through, except while a card to click shows (a question, a finished timer, a reminder, a refused power action, the recording): it needs the pointer.
   useEffect(() => setPassthrough(focus && !noticeTime), [focus, noticeTime]);

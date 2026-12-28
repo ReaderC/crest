@@ -189,9 +189,12 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     whatsnew: !urgentOnly && !!news,
   }, powerWarning?.final, hidden);
 
-  // The translation card's clock runs only while it is the notice on show.
+  // The translation card's clock runs only while it is the notice on show. Unmounting (the panel opened
+  // over it) pauses it too, with the time already shown deducted; mounting again resumes what is left,
+  // instead of the whole life starting over on every open-and-close.
   useEffect(() => {
     pauseSelectionCard("hidden", kind !== "translate");
+    return () => pauseSelectionCard("hidden", true);
   }, [kind]);
 
   // Notices on one line keep the row's 30; a card (NoticeCard.tsx) is taller and the notch grows to it.

@@ -276,7 +276,7 @@ fn named_monitors(window: &WebviewWindow) -> Vec<(String, tauri::Monitor)> {
     unique_names(&keys).into_iter().zip(monitors).collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn display_monitors(window: WebviewWindow, state: State<'_, DisplayState>) -> Vec<MonitorInfo> {
     let zoom = state.config.lock().unwrap().zoom * crate::text_scale::get();
     let primary = window.primary_monitor().ok().flatten().map(|m| *m.position());
@@ -315,8 +315,15 @@ pub fn display_monitors(window: WebviewWindow, state: State<'_, DisplayState>) -
         .collect()
 }
 
-#[tauri::command]
+/// Async and one at a time: placing the window is a run of main-thread window calls, and on the main
+/// thread a burst of them (a style switch re-placing, the monitors re-read) starves every window's
+/// input — the settings page stops answering while the notch still animates. Off the main thread the
+/// calls still land there one by one, with input processed between them; the lock keeps two applies
+/// from interleaving their places.
+#[tauri::command(async)]
 pub fn display_apply(mut config: Config, window: WebviewWindow, state: State<'_, DisplayState>, hit: State<'_, HitState>) {
+    static APPLYING: Mutex<()> = Mutex::new(());
+    let _applying = APPLYING.lock().unwrap();
     config.zoom = fit_zoom(config.zoom);
     let (moved, zoomed, mirrored, behind) = {
         let cur = state.config.lock().unwrap();
