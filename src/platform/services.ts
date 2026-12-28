@@ -2258,6 +2258,12 @@ export const windowShell = {
           todoDone: config.todoDone ? "active" : "unset",
           tools: Object.fromEntries(config.tools.map((x) => [x.id, "active" as const])),
         }),
+  /** On Linux the desktop's shortcut portal let go of open, hide and mic (the dialog was turned down, or the desktop closed the session): the shortcuts are registered again (linux/shortcuts.rs). */
+  onPortalEnded: (handler: () => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen("shortcuts://portal-ended", handler);
+    return () => void off.then((f) => f());
+  },
   /** The Find on screen shortcut. */
   onFindKey: (handler: () => void): (() => void) => {
     if (!isNative) return () => {};

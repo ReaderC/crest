@@ -383,14 +383,13 @@ function ToolHotkeys() {
   const known = s.tools.filter((x) => findTab(x.id));
   const rows = known.filter((x) => saved[x.id] || x.id === adding).map((x) => x.id);
   const free = known.filter((x) => x.enabled && !saved[x.id] && x.id !== adding);
-  // With the desktop choosing the keys (linux/shortcuts.rs) a tool has no shortcut of its own to record.
-  if (byDesktop) return null;
   return (
     <>
       {rows.map((id) => (
         <ToolHotkeyRow key={id} id={id} adding={id === adding} onStop={() => setAdding(null)} />
       ))}
-      {free.length > 0 && (
+      {/* With the desktop choosing the keys (linux/shortcuts.rs) a new tool shortcut has no key to record; the ones saved before stay. */}
+      {free.length > 0 && !byDesktop && (
         <Row icon="keyboard" label={t("Tool direkt öffnen")} hint={t("Ein eigenes Tastenkürzel öffnet die Notch gleich auf einem Tool")}>
           <Select<string>
             value=""

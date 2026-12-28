@@ -160,7 +160,7 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
     let (mut open, mut hide, mut resize, mut find, mut mic, mut search, mut todo_done) = (None, None, Vec::new(), None, None, None, None);
     // On a Wayland session the desktop's portal holds open, hide and mic (linux/shortcuts.rs), not the plugin.
     #[cfg(target_os = "linux")]
-    let by_desktop = crate::linux::shortcuts::start(&app, &config.open);
+    let by_desktop = crate::linux::shortcuts::start(&app, [&config.open, &config.hide, &config.mic]);
     #[cfg(not(target_os = "linux"))]
     let by_desktop = false;
     let mut status = HotkeyStatus {
@@ -267,12 +267,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     if event.state() != ShortcutState::Pressed {
         return;
     }
-    // Shown, the window takes the keyboard before the page asks for it: the app in front is noted now, for the close and for a paste.
-    if display::is_hidden(app) {
-        if let Some(notch) = app.get_webview_window("notch") {
-            crate::remember_foreground(&notch, None);
-        }
-    }
+    note_foreground(app);
     let id = shortcut.id();
     let action = {
         let b = app.state::<Hotkeys>();
@@ -292,6 +287,22 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     if let Some(action) = action {
         run(app, action);
     }
+}
+
+/// Shown, the window takes the keyboard before the page asks for it: the app in front is noted now, for the close and for a paste.
+fn note_foreground(app: &AppHandle) {
+    if display::is_hidden(app) {
+        if let Some(notch) = app.get_webview_window("notch") {
+            crate::remember_foreground(&notch, None);
+        }
+    }
+}
+
+/// A shortcut the desktop's portal reported pressed (linux/shortcuts.rs): the same as one the plugin heard.
+#[cfg(target_os = "linux")]
+pub fn run_pressed(app: &AppHandle, action: Action) {
+    note_foreground(app);
+    run(app, action);
 }
 
 /// Does what a shortcut stands for.

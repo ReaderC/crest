@@ -15,11 +15,12 @@
 //! to one id, and a tool's own shortcut needs the recorder, which the desktop's dialog replaces.
 
 use std::collections::HashMap;
-use std::sync::{mpsc, OnceLock};
+use std::path::PathBuf;
+use std::sync::{mpsc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter, Manager};
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 
@@ -46,29 +47,144 @@ fn wayland_session() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
 }
 
-/// Starts the session, once, with `preferred_open` (the saved text of the open shortcut) as the key it would like. Returns whether the
-/// portal is in charge of open, hide and mic: a Wayland session whose desktop has the interface, knows this app and gave a session. It
-/// answers in a moment (the user's dialog comes after, on the session's own thread). False leaves the shortcuts to the plugin, for
-/// good: it is decided once per run.
-pub fn start(app: &AppHandle, preferred_open: &str) -> bool {
-    static BY_DESKTOP: OnceLock<bool> = OnceLock::new();
-    *BY_DESKTOP.get_or_init(|| {
-        if !wayland_session() {
-            return false;
+/// Where the portal's session stands. The generation names one attempt, so a late thread of an earlier one changes nothing.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Phase {
+    Idle,
+    /// Asked, no session yet: `start` is waiting for the answer.
+    Starting(u64),
+    /// The portal has a session and holds open, hide and mic: the plugin leaves those three keys alone.
+    Active(u64),
+}
+
+struct State {
+    phase: Phase,
+    generation: u64,
+    /// The three saved keys at the time the user turned the desktop's dialog down: not asked again until they change.
+    refused: Option<String>,
+    refused_loaded: bool,
+}
+
+static STATE: Mutex<State> = Mutex::new(State { phase: Phase::Idle, generation: 0, refused: None, refused_loaded: false });
+
+fn state() -> MutexGuard<'static, State> {
+    STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What `start` does for the three saved keys, from where things stand.
+#[derive(Debug, PartialEq)]
+enum Decision {
+    /// The portal has a session already.
+    Keep,
+    /// Nothing to ask: all three keys are cleared, or this dialog was turned down for these very keys.
+    DontAsk,
+    Ask,
+}
+
+fn decide(st: &State, keys: &[&str; 3]) -> Decision {
+    if matches!(st.phase, Phase::Active(_)) {
+        Decision::Keep
+    } else if keys.iter().all(|k| k.is_empty()) || st.refused.as_deref() == Some(keys.join("|").as_str()) {
+        Decision::DontAsk
+    } else {
+        Decision::Ask
+    }
+}
+
+/// The portal gave a session for attempt `generation`: the three keys are its, unless `start` has given up waiting for it.
+fn claim(st: &mut State, generation: u64) -> bool {
+    let waiting = st.phase == Phase::Starting(generation);
+    if waiting {
+        st.phase = Phase::Active(generation);
+    }
+    waiting
+}
+
+/// Attempt `generation` is over. None when it was not the current one (a late thread of an earlier attempt, or a second end of this
+/// one); else whether the session had been Active, which is when the page has to apply the shortcuts again.
+fn finish(st: &mut State, generation: u64, refused: bool, snapshot: &str) -> Option<bool> {
+    if !matches!(st.phase, Phase::Active(g) | Phase::Starting(g) if g == generation) {
+        return None;
+    }
+    let was_active = matches!(st.phase, Phase::Active(_));
+    st.phase = Phase::Idle;
+    if refused {
+        st.refused = Some(snapshot.to_string());
+    }
+    Some(was_active)
+}
+
+/// What the desktop's dialog was turned down for is remembered in a file, so Crest does not ask again at every start.
+fn refusal_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|dir| dir.join("shortcuts-portal-refused"))
+}
+
+/// What the plugin must leave to the portal: true while the portal has a session. Decides on the first call and after every end of a
+/// session (the page applies the shortcuts again when `ENDED` is emitted), never twice at once.
+///
+/// - A session in being is kept.
+/// - Not on a Wayland session, nothing is asked.
+/// - With open, hide and mic all cleared nothing is asked either: there is nothing to give.
+/// - A dialog the user turned down is not shown again until the three keys are different.
+///
+/// Otherwise it asks, and waits a few seconds for the portal to say it knows the app and gave a session (the dialog itself comes
+/// after, on the session's own thread). A portal that answers after that finds the attempt closed and does nothing.
+pub fn start(app: &AppHandle, keys: [&str; 3]) -> bool {
+    if !wayland_session() {
+        return false;
+    }
+    let snapshot = keys.join("|");
+    let generation = {
+        let mut st = state();
+        if !st.refused_loaded {
+            st.refused_loaded = true;
+            st.refused = refusal_file(app).and_then(|f| std::fs::read_to_string(f).ok());
         }
-        // Nothing saved (it starts empty where it was never recorded) offers the same key as on Windows.
-        let preferred = preferred_trigger(if preferred_open.is_empty() { "Ctrl+Alt+Space" } else { preferred_open });
-        let app = app.clone();
-        let (ready, answer) = mpsc::channel();
-        thread::spawn(move || {
-            if let Err(error) = run(&app, preferred, &ready) {
-                // Before the session exists the caller is still waiting; after it, this is the end of a session that had begun.
-                let _ = ready.send(false);
-                eprintln!("shortcuts portal: {error}");
+        match decide(&st, &keys) {
+            Decision::Keep => return true,
+            Decision::DontAsk => return false,
+            Decision::Ask => {}
+        }
+        st.generation += 1;
+        st.phase = Phase::Starting(st.generation);
+        st.generation
+    };
+    let (ready, answer) = mpsc::channel();
+    let (thread_app, preferred) = (app.clone(), preferred_trigger(keys[0]));
+    thread::spawn(move || {
+        if let Err(error) = run(&thread_app, generation, preferred, &snapshot, &ready) {
+            eprintln!("shortcuts portal: {error}");
+        }
+        // Before the session exists the caller is still waiting; after it, this is the end of a session that was Active.
+        let _ = ready.send(false);
+        end(&thread_app, generation, false, &snapshot);
+    });
+    let given = answer.recv_timeout(Duration::from_secs(5)).unwrap_or(false);
+    let mut st = state();
+    if !given && st.phase == Phase::Starting(generation) {
+        st.phase = Phase::Idle;
+    }
+    given && st.phase == Phase::Active(generation)
+}
+
+/// The page asks for the shortcuts again when a session ends (the plugin takes the three keys back).
+pub const ENDED: &str = "shortcuts://portal-ended";
+
+/// A session is over, by the user's refusal (`refused`), the desktop closing it or the connection going. The plugin gets the three keys
+/// back, and the page is told to register them.
+fn end(app: &AppHandle, generation: u64, refused: bool, snapshot: &str) {
+    let Some(was_active) = finish(&mut state(), generation, refused, snapshot) else { return };
+    if refused {
+        if let Some(file) = refusal_file(app) {
+            if let Some(dir) = file.parent() {
+                let _ = std::fs::create_dir_all(dir);
             }
-        });
-        answer.recv_timeout(Duration::from_secs(5)).unwrap_or(false)
-    })
+            let _ = std::fs::write(file, snapshot);
+        }
+    }
+    if was_active {
+        let _ = app.emit(ENDED, ());
+    }
 }
 
 /// A key as the portal writes it ("CTRL+ALT+space"), from the saved text ("Ctrl+Alt+Space"). None for one that has no such spelling:
@@ -109,7 +225,7 @@ fn register(conn: &Connection, app_id: &str) {
 }
 
 /// The whole life of the session: creates it, asks for the shortcuts, then runs what the desktop reports pressed.
-fn run(app: &AppHandle, preferred_open: Option<String>, ready: &mpsc::Sender<bool>) -> Result<(), String> {
+fn run(app: &AppHandle, generation: u64, preferred_open: Option<String>, snapshot: &str, ready: &mpsc::Sender<bool>) -> Result<(), String> {
     let conn = Connection::session().map_err(|e| e.to_string())?;
     register(&conn, &app.config().identifier);
     let portal = Proxy::new(&conn, DESKTOP, PATH, INTERFACE).map_err(|e| e.to_string())?;
@@ -123,8 +239,22 @@ fn run(app: &AppHandle, preferred_open: Option<String>, ready: &mpsc::Sender<boo
         return Err(format!("the desktop refused a session ({})", created.code));
     }
     let session = session_of(&created.results)?;
-    // The portal knows this app and gave a session: the shortcuts are its from here on.
+    // The portal knows this app and gave a session: the three keys are its from here on, unless `start` has given up waiting.
+    if !claim(&mut state(), generation) {
+        return Err("the portal answered after the wait was over".into());
+    }
     let _ = ready.send(true);
+
+    // The desktop closing the session (its settings, a restart of the portal) ends it as a refusal does.
+    let closed = Proxy::new(&conn, DESKTOP, session.clone(), "org.freedesktop.portal.Session").and_then(|p| p.receive_signal("Closed")).map_err(|e| e.to_string())?;
+    {
+        let (app, snapshot) = (app.clone(), snapshot.to_string());
+        thread::spawn(move || {
+            if closed.into_iter().next().is_some() {
+                end(&app, generation, false, &snapshot);
+            }
+        });
+    }
 
     let token = new_token();
     let shortcuts: Vec<(&str, HashMap<&str, Value>)> = SHORTCUTS
@@ -142,9 +272,14 @@ fn run(app: &AppHandle, preferred_open: Option<String>, ready: &mpsc::Sender<boo
     let bound = ask_on(&conn, INTERFACE, "BindShortcuts", &(ObjectPath::try_from(session.as_str()).map_err(|e| e.to_string())?, shortcuts, "", options), &token)?;
     if bound.code != 0 {
         // 1 is the user closing the dialog, 2 anything else the desktop did not like.
+        end(app, generation, bound.code == 1, snapshot);
         return Err(format!("the shortcuts were not given: the answer was {} ({})", bound.code, if bound.code == 1 { "the dialog was cancelled" } else { "the desktop refused" }));
     }
-    eprintln!("shortcuts portal: bound {:?}", bound.results.keys().collect::<Vec<_>>());
+    // Asked, answered and given: a dialog turned down earlier for other keys is forgotten.
+    state().refused = None;
+    if let Some(file) = refusal_file(app) {
+        let _ = std::fs::remove_file(file);
+    }
 
     for message in activated {
         let body = message.body();
@@ -153,7 +288,7 @@ fn run(app: &AppHandle, preferred_open: Option<String>, ready: &mpsc::Sender<boo
             continue;
         }
         if let Some(action) = action_of(&id) {
-            shell::run(app, action);
+            shell::run_pressed(app, action);
         }
     }
     Ok(())
@@ -188,6 +323,53 @@ mod tests {
         assert_eq!(preferred_trigger("Space"), None, "a bare key is not a shortcut");
         assert_eq!(preferred_trigger("Ctrl+Backquote"), None);
         assert_eq!(preferred_trigger("Hyper+KeyA"), None);
+    }
+
+    fn fresh() -> State {
+        State { phase: Phase::Idle, generation: 0, refused: None, refused_loaded: true }
+    }
+
+    #[test]
+    fn it_asks_only_when_there_is_something_to_give_and_the_user_has_not_just_said_no() {
+        let mut st = fresh();
+        assert_eq!(decide(&st, &["Ctrl+Alt+Space", "", ""]), Decision::Ask);
+        assert_eq!(decide(&st, &["", "", ""]), Decision::DontAsk, "all three cleared");
+        st.refused = Some("Ctrl+Alt+Space||".into());
+        assert_eq!(decide(&st, &["Ctrl+Alt+Space", "", ""]), Decision::DontAsk, "turned down for these keys");
+        assert_eq!(decide(&st, &["Ctrl+Alt+Space", "Ctrl+Alt+H", ""]), Decision::Ask, "other keys, a new question");
+        st.phase = Phase::Active(1);
+        assert_eq!(decide(&st, &["", "", ""]), Decision::Keep, "a session is kept, whatever the keys say meanwhile (recording pauses them)");
+    }
+
+    #[test]
+    fn a_portal_that_answers_after_the_wait_is_over_takes_nothing() {
+        let mut st = fresh();
+        st.phase = Phase::Starting(3);
+        // `start` gave up: the attempt is closed.
+        assert_eq!(finish(&mut st, 3, false, ""), Some(false));
+        assert!(!claim(&mut st, 3), "the late answer finds nothing to claim");
+        assert_eq!(st.phase, Phase::Idle);
+        // A new attempt is not claimed by the old one's thread.
+        st.phase = Phase::Starting(4);
+        assert!(!claim(&mut st, 3));
+        assert!(claim(&mut st, 4));
+        assert_eq!(st.phase, Phase::Active(4));
+    }
+
+    #[test]
+    fn a_session_that_ends_gives_the_keys_back_once_and_a_refusal_is_remembered() {
+        let mut st = fresh();
+        st.phase = Phase::Active(5);
+        // The dialog was cancelled: back to the plugin, and not asked again for these keys.
+        assert_eq!(finish(&mut st, 5, true, "Ctrl+Alt+Space||"), Some(true));
+        assert_eq!(st.phase, Phase::Idle);
+        assert_eq!(decide(&st, &["Ctrl+Alt+Space", "", ""]), Decision::DontAsk);
+        // The second end of the same attempt (the thread's, after the signal's) changes nothing.
+        assert_eq!(finish(&mut st, 5, false, ""), None);
+        // The desktop closing a session that was Active is not a refusal.
+        st.phase = Phase::Active(6);
+        assert_eq!(finish(&mut st, 6, false, "x"), Some(true));
+        assert_eq!(st.refused.as_deref(), Some("Ctrl+Alt+Space||"));
     }
 
     #[test]
