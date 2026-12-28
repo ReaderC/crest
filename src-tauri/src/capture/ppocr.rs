@@ -1,6 +1,8 @@
-//! Enhanced OCR: PP-OCRv5 mobile (PaddlePaddle, Apache-2.0) as an optional component the user
-//! downloads once (~28 MB to download, ~39 MB on disk: two models, the dictionary, and
-//! Microsoft's ONNX Runtime library, MIT). One multilingual model reads mixed-script text in
+//! Enhanced OCR: PP-OCR (PaddlePaddle, Apache-2.0) as an optional component the user
+//! downloads once, in one of two models the settings choose between: v5 mobile (~28 MB to
+//! download, ~39 MB on disk) or v6 small (~38 MB, ~49 MB; 50 languages in one model and
+//! somewhat more accurate, somewhat slower). Both share Microsoft's ONNX Runtime library
+//! (MIT), downloaded once. One multilingual model reads mixed-script text in
 //! one pass, where Windows' OCR picks one language and garbles the rest. The component lives
 //! in the local app data folder; every file is checked against a pinned SHA-256 when it is
 //! downloaded, again before an existing copy is trusted, and again before the runtime loads,
@@ -12,7 +14,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -26,12 +28,48 @@ use super::math::Rect;
 /// library is Microsoft's official NuGet package, but only the one DLL inside it is fetched
 /// (HTTP range requests into the zip, ~6.4 MB instead of the whole 160 MB package); its
 /// version matches the `ort` crate's API level (1.31).
-const DET_URL: &str = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx";
-const DET_SHA: &str = "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d";
-const REC_URL: &str = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx";
-const REC_SHA: &str = "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092";
-const DICT_URL: &str = "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml";
-const DICT_SHA: &str = "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e";
+/// One downloadable model: its files (name on disk, official address, pinned SHA-256) and
+/// the detection thresholds its inference.yml names. v5 mobile keeps the component folder's
+/// root (where it has always lived); v6 small sits in its own subfolder, so both can be
+/// downloaded side by side and switching back needs no new download.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Model {
+    V5,
+    V6,
+}
+
+impl Model {
+    fn parse(name: &str) -> Model {
+        if name == "v6" { Model::V6 } else { Model::V5 }
+    }
+    fn folder(self, dir: &Path) -> PathBuf {
+        match self {
+            Model::V5 => dir.to_path_buf(),
+            Model::V6 => dir.join("v6"),
+        }
+    }
+    fn files(self) -> [(&'static str, &'static str, &'static str); 3] {
+        match self {
+            Model::V5 => [
+                ("det.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx", "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"),
+                ("rec.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx", "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092"),
+                ("dict.yml", "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml", "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e"),
+            ],
+            Model::V6 => [
+                ("det.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/main/inference.onnx", "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"),
+                ("rec.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.onnx", "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"),
+                ("dict.yml", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.yml", "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"),
+            ],
+        }
+    }
+    /// (probability threshold, mean box score, unclip ratio) from the model's inference.yml.
+    fn detection(self) -> (f32, f32, f32) {
+        match self {
+            Model::V5 => (0.3, 0.5, 1.5),
+            Model::V6 => (0.2, 0.45, 1.4),
+        }
+    }
+}
 const NUPKG_URL: &str =
     "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.31.0/microsoft.ml.onnxruntime.1.31.0.nupkg";
 #[cfg(target_arch = "aarch64")]
@@ -42,13 +80,17 @@ const DLL_SHA: &str = "b6da671624bce049c13c34a3b48b7ddfd1b521dbf07d20e83ff9af444
 const DLL_ENTRY: &str = "runtimes/win-x64/native/onnxruntime.dll";
 #[cfg(not(target_arch = "aarch64"))]
 const DLL_SHA: &str = "0c42dc4e278f0968fdf9ebf1b1e54a74c657a9942e70803e453c91993451cf4c";
-/// Each file with the hash it must match before it is trusted or loaded.
-const PINNED: [(&str, &str); 4] = [("det.onnx", DET_SHA), ("rec.onnx", REC_SHA), ("dict.yml", DICT_SHA), ("onnxruntime.dll", DLL_SHA)];
-const FILES: [&str; 4] = ["det.onnx", "rec.onnx", "dict.yml", "onnxruntime.dll"];
+const MODEL_FILES: [&str; 3] = ["det.onnx", "rec.onnx", "dict.yml"];
 /// No single download may grow past this: the largest file is the runtime at ~17 MB.
 const FILE_MAX: usize = 64 * 1024 * 1024;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
+/// The model the settings chose (0 = v5 mobile, 1 = v6 small), synced by `ppocr_set_enabled`.
+static MODEL: AtomicU8 = AtomicU8::new(0);
+
+fn chosen() -> Model {
+    if MODEL.load(Ordering::SeqCst) == 1 { Model::V6 } else { Model::V5 }
+}
 static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 static DOWNLOADING: AtomicBool = AtomicBool::new(false);
 
@@ -69,19 +111,21 @@ fn file_matches(dir: &Path, name: &str, sha256: &str) -> bool {
     std::fs::read(dir.join(name)).is_ok_and(|body| body.len() <= FILE_MAX && sha256_matches(&body, sha256))
 }
 
-/// All four files present and matching their pinned hashes.
-fn verified_in(dir: &Path) -> bool {
-    PINNED.iter().all(|(name, sha)| file_matches(dir, name, sha))
+/// The model's files and the shared runtime present and matching their pinned hashes.
+fn verified_in(dir: &Path, model: Model) -> bool {
+    let folder = model.folder(dir);
+    model.files().iter().all(|(name, _, sha)| file_matches(&folder, name, sha)) && file_matches(dir, "onnxruntime.dll", DLL_SHA)
 }
 
-fn ready_in(dir: &Path) -> bool {
-    FILES.iter().all(|name| dir.join(name).is_file())
+fn ready_in(dir: &Path, model: Model) -> bool {
+    let folder = model.folder(dir);
+    MODEL_FILES.iter().all(|name| folder.join(name).is_file()) && dir.join("onnxruntime.dll").is_file()
 }
 
 /// Whether the enhanced engine should read instead of Windows' OCR: switched on in the
 /// settings (synced here by `ppocr_set_enabled`) and the component downloaded.
 pub(crate) fn active() -> bool {
-    ENABLED.load(Ordering::SeqCst) && known_dir().is_some_and(|d| ready_in(&d))
+    ENABLED.load(Ordering::SeqCst) && known_dir().is_some_and(|d| ready_in(&d, chosen()))
 }
 
 /// Switched on in the settings, whether or not the component is usable: a fallback to
@@ -102,20 +146,24 @@ pub struct PpocrStatus {
 /// settings switch alone, so a component deleted or damaged behind Crest's back cannot
 /// keep showing as downloaded.
 #[tauri::command]
-pub async fn ppocr_status(app: AppHandle) -> PpocrStatus {
+pub async fn ppocr_status(app: AppHandle, model: String) -> PpocrStatus {
     tauri::async_runtime::spawn_blocking(move || {
+        let model = Model::parse(&model);
         let Ok(dir) = dir(&app) else { return PpocrStatus { state: "absent", bytes: 0 } };
-        let bytes = FILES.iter().filter_map(|name| std::fs::metadata(dir.join(name)).ok()).map(|m| m.len()).sum();
-        PpocrStatus { state: if verified_in(&dir) { "ready" } else { "absent" }, bytes }
+        let folder = model.folder(&dir);
+        let bytes = MODEL_FILES.iter().filter_map(|name| std::fs::metadata(folder.join(name)).ok()).map(|m| m.len()).sum::<u64>()
+            + std::fs::metadata(dir.join("onnxruntime.dll")).map(|m| m.len()).unwrap_or(0);
+        PpocrStatus { state: if verified_in(&dir, model) { "ready" } else { "absent" }, bytes }
     })
     .await
     .unwrap_or(PpocrStatus { state: "absent", bytes: 0 })
 }
 
 #[tauri::command]
-pub async fn ppocr_set_enabled(app: AppHandle, enabled: bool) {
+pub async fn ppocr_set_enabled(app: AppHandle, enabled: bool, model: String) {
     let _ = tauri::async_runtime::spawn_blocking(move || {
         let _ = dir(&app);
+        MODEL.store(if Model::parse(&model) == Model::V6 { 1 } else { 0 }, Ordering::SeqCst);
         ENABLED.store(enabled, Ordering::SeqCst);
     })
     .await;
@@ -138,34 +186,47 @@ fn busy() -> Result<Busy, String> {
 }
 
 #[tauri::command]
-pub async fn ppocr_download(app: AppHandle) -> Result<(), String> {
+pub async fn ppocr_download(app: AppHandle, model: String) -> Result<(), String> {
     let _busy = busy()?;
-    download_all(&app).await
+    download_all(&app, Model::parse(&model)).await
 }
 
 /// Off the main thread: dropping the sessions waits for a recognition in flight.
 #[tauri::command]
-pub async fn ppocr_remove(app: AppHandle) -> Result<(), String> {
+pub async fn ppocr_remove(app: AppHandle, model: String) -> Result<(), String> {
     let _busy = busy()?;
     tauri::async_runtime::spawn_blocking(move || {
+        let model = Model::parse(&model);
         let dir = dir(&app)?;
-        // Drop the sessions first; the runtime library itself stays mapped once loaded, so its
-        // file may refuse deletion until Crest restarts — say so instead of faking success.
-        *SESSIONS.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        // The library goes first: it is the one file that can refuse (still mapped), and if
-        // it does, nothing else has been touched — the component stays whole for the removal
-        // after a restart instead of losing its models now and reporting "absent" then.
-        let dll = dir.join("onnxruntime.dll");
-        if dll.is_file() && std::fs::remove_file(&dll).is_err() {
-            return Err("in-use".into());
+        let folder = model.folder(&dir);
+        // Drop the sessions if they hold this model; the runtime library itself stays mapped
+        // once loaded, so its file may refuse deletion until Crest restarts.
+        {
+            let mut slot = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.as_ref().is_some_and(|(held, _)| *held == model) {
+                *slot = None;
+            }
         }
-        for name in FILES {
-            let file = dir.join(name);
+        // The library goes only when no model remains to need it, and first: it is the one
+        // file that can refuse (still mapped), and if it does, nothing else has been touched
+        // — the component stays whole for the removal after a restart instead of losing its
+        // models now and reporting "absent" then.
+        let other = if model == Model::V5 { Model::V6 } else { Model::V5 };
+        if !ready_in(&dir, other) {
+            let dll = dir.join("onnxruntime.dll");
+            if dll.is_file() && std::fs::remove_file(&dll).is_err() {
+                return Err("in-use".into());
+            }
+        }
+        for name in MODEL_FILES {
+            let file = folder.join(name);
             if file.is_file() && std::fs::remove_file(&file).is_err() {
                 return Err("in-use".into());
             }
         }
-        ENABLED.store(false, Ordering::SeqCst);
+        if chosen() == model {
+            ENABLED.store(false, Ordering::SeqCst);
+        }
         Ok(())
     })
     .await
@@ -230,12 +291,13 @@ fn place(dir: &Path, name: &str, body: &[u8], sha256: &str) -> Result<(), String
     std::fs::rename(&part, dir.join(name)).map_err(|e| e.to_string())
 }
 
-async fn download_all(app: &AppHandle) -> Result<(), String> {
+async fn download_all(app: &AppHandle, model: Model) -> Result<(), String> {
     let dir = dir(app)?;
+    let folder = model.folder(&dir);
     let client = client()?;
-    for (name, url, sha) in [("det.onnx", DET_URL, DET_SHA), ("rec.onnx", REC_URL, REC_SHA), ("dict.yml", DICT_URL, DICT_SHA)] {
-        if !file_matches(&dir, name, sha) {
-            place(&dir, name, &fetch(&client, url, None).await?, sha)?;
+    for (name, url, sha) in model.files() {
+        if !file_matches(&folder, name, sha) {
+            place(&folder, name, &fetch(&client, url, None).await?, sha)?;
         }
     }
     if !file_matches(&dir, "onnxruntime.dll", DLL_SHA) {
@@ -347,23 +409,24 @@ struct Sessions {
     dict: Vec<String>,
 }
 
-static SESSIONS: Mutex<Option<Sessions>> = Mutex::new(None);
+static SESSIONS: Mutex<Option<(Model, Sessions)>> = Mutex::new(None);
 // One environment per process (ort rc.15); it lives here for the process's life, as a
 // dropped one cannot be rebuilt after the component is removed and downloaded again. Only a
 // successful build is kept: a failure (a wrong-architecture library, say) can be retried
 // after the component is fixed, instead of failing until restart.
 static ENV: Mutex<Option<ort::environment::Environment>> = Mutex::new(None);
 
-fn sessions(dir: &Path) -> Result<(), String> {
+fn sessions(dir: &Path, model: Model) -> Result<(), String> {
     let mut slot = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
-    if slot.is_some() {
+    if slot.as_ref().is_some_and(|(held, _)| *held == model) {
         return Ok(());
     }
     // Nothing loads that does not match its pinned hash — the folder is user-writable, and
     // the DLL would run in this process.
-    if !verified_in(dir) {
+    if !verified_in(dir, model) {
         return Err("checksum".into());
     }
+    let folder = model.folder(dir);
     let mut env_slot = ENV.lock().unwrap_or_else(|e| e.into_inner());
     if env_slot.is_none() {
         // The runtime loads once per process, from the downloaded library; telemetry off.
@@ -379,10 +442,10 @@ fn sessions(dir: &Path) -> Result<(), String> {
     let build = |name: &str| -> Result<ort::session::Session, String> {
         let builder = ort::session::Session::builder(env).map_err(|e| e.to_string())?;
         let mut builder = builder.with_intra_threads(4).map_err(|e| e.to_string())?;
-        builder.commit_from_file(dir.join(name)).map_err(|e| e.to_string())
+        builder.commit_from_file(folder.join(name)).map_err(|e| e.to_string())
     };
-    let yml = std::fs::read_to_string(dir.join("dict.yml")).map_err(|e| e.to_string())?;
-    *slot = Some(Sessions { det: build("det.onnx")?, rec: build("rec.onnx")?, dict: parse_dict(&yml) });
+    let yml = std::fs::read_to_string(folder.join("dict.yml")).map_err(|e| e.to_string())?;
+    *slot = Some((model, Sessions { det: build("det.onnx")?, rec: build("rec.onnx")?, dict: parse_dict(&yml) }));
     Ok(())
 }
 
@@ -451,11 +514,11 @@ fn unclip(b: Box2, ratio: f32, max_w: i32, max_h: i32) -> Box2 {
 }
 
 /// Boxes from a probability map: pixels over the threshold, grouped by connection.
-fn boxes_from(prob: &[f32], w: usize, h: usize) -> Vec<Box2> {
+fn boxes_from(prob: &[f32], w: usize, h: usize, thresh: f32, box_thresh: f32) -> Vec<Box2> {
     let mut seen = vec![false; w * h];
     let mut out = Vec::new();
     for start in 0..w * h {
-        if seen[start] || prob[start] <= 0.3 {
+        if seen[start] || prob[start] <= thresh {
             continue;
         }
         let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0usize, 0usize);
@@ -472,7 +535,7 @@ fn boxes_from(prob: &[f32], w: usize, h: usize) -> Vec<Box2> {
             for (nx, ny) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
                 if nx < w && ny < h {
                     let next = ny * w + nx;
-                    if !seen[next] && prob[next] > 0.3 {
+                    if !seen[next] && prob[next] > thresh {
                         seen[next] = true;
                         stack.push(next);
                     }
@@ -480,7 +543,7 @@ fn boxes_from(prob: &[f32], w: usize, h: usize) -> Vec<Box2> {
             }
         }
         // Specks and faint blobs are not text lines.
-        if count >= 8 && sum / count as f32 > 0.5 && max_x > min_x && max_y > min_y {
+        if count >= 8 && sum / count as f32 > box_thresh && max_x > min_x && max_y > min_y {
             out.push(Box2 {
                 x: min_x as i32,
                 y: min_y as i32,
@@ -555,13 +618,14 @@ fn run(session: &mut ort::session::Session, shape: [usize; 4], data: Vec<f32>) -
 /// engine could not read, so the caller's fallback to Windows' OCR can log it.
 pub(crate) fn read_lines(rgba: &image::RgbaImage) -> Result<Vec<(String, Rect)>, String> {
     let dir = known_dir().ok_or("component folder unknown")?;
-    if !ready_in(&dir) {
+    let model = chosen();
+    if !ready_in(&dir, model) {
         return Err("component files missing".into());
     }
-    sessions(&dir)?;
+    sessions(&dir, model)?;
     let mut slot = SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
-    let sessions = slot.as_mut().ok_or("sessions not built")?;
-    read_lines_with(sessions, rgba).ok_or_else(|| "detection failed".to_string())
+    let (_, sessions) = slot.as_mut().ok_or("sessions not built")?;
+    read_lines_with(sessions, model, rgba).ok_or_else(|| "detection failed".to_string())
 }
 
 /// Detection tiles for a picture: one tile up to 1600 a side; wider or taller picks (an
@@ -718,7 +782,7 @@ fn drop_ruby(boxes: Vec<Box2>) -> Vec<Box2> {
         .collect()
 }
 
-fn read_lines_with(sessions: &mut Sessions, rgba: &image::RgbaImage) -> Option<Vec<(String, Rect)>> {
+fn read_lines_with(sessions: &mut Sessions, model: Model, rgba: &image::RgbaImage) -> Option<Vec<(String, Rect)>> {
     let (width, height) = (rgba.width() as i32, rgba.height() as i32);
     // Detection at native size per tile (sides multiples of 32): shrinking a wide pick to
     // one 1600 picture breaks lines into fragments and loses small text outright.
@@ -732,11 +796,11 @@ fn read_lines_with(sessions: &mut Sessions, rgba: &image::RgbaImage) -> Option<V
         if prob.len() < dw * dh {
             return None;
         }
-        boxes.extend(boxes_from(&prob, dw, dh).into_iter().map(|b| {
+        boxes.extend(boxes_from(&prob, dw, dh, model.detection().0, model.detection().1).into_iter().map(|b| {
             let back = |v: i32, from: usize, to: i32| (v as f32 * to as f32 / from as f32).round() as i32;
             unclip(
                 Box2 { x: tx + back(b.x, dw, tw), y: ty + back(b.y, dh, th), w: back(b.w, dw, tw).max(1), h: back(b.h, dh, th).max(1) },
-                1.5,
+                model.detection().2,
                 width,
                 height,
             )
@@ -796,7 +860,7 @@ mod tests {
                 prob[y * w + x] = 0.9;
             }
         }
-        assert_eq!(boxes_from(&prob, w, h), [Box2 { x: 5, y: 5, w: 20, h: 5 }]);
+        assert_eq!(boxes_from(&prob, w, h, 0.3, 0.5), [Box2 { x: 5, y: 5, w: 20, h: 5 }]);
     }
 
     #[test]

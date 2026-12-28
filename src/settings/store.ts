@@ -219,7 +219,7 @@ export interface Settings {
   /** Note tool: lines that start with "- ", "1. " or "- [ ] " are drawn as bullets, numbers and checkboxes (ListNote in NotesView). Off by default: the note stays the plain text field. */
   noteLists: boolean;
   /** Translate tool and selection: the target language ("" = Crest's own), whether DeepL (with saved API key, #207) or the Ask provider translates (both off by default: text would leave the PC), a model of its own for translating, the card's length and speed, direct selection reading, and double Ctrl+C. */
-  translate: { target: string; provider: boolean; deepl: boolean; model: string; cardMax: number; cardSpeed: number; uia: boolean; doubleCopy: boolean; ocrEnhanced: boolean };
+  translate: { target: string; provider: boolean; deepl: boolean; model: string; cardMax: number; cardSpeed: number; uia: boolean; doubleCopy: boolean; ocrEnhanced: boolean; ocrModel: "v5" | "v6" };
   /** Crest's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
   /** Screen Time records which app is in front, per hour, only on this PC and only once turned on (src/features/screentime). */
@@ -307,7 +307,7 @@ const defaults: Settings = {
   clipChips: true,
   clipPaste: false,
   noteLists: false,
-  translate: { target: "", provider: false, deepl: false, model: "", cardMax: 160, cardSpeed: 24, uia: true, doubleCopy: false, ocrEnhanced: false },
+  translate: { target: "", provider: false, deepl: false, model: "", cardMax: 160, cardSpeed: 24, uia: true, doubleCopy: false, ocrEnhanced: false, ocrModel: "v5" },
   taskbar: TASKBAR_DEFAULTS,
   screenTime: { on: false },
   wallpapers: WALLPAPER_DEFAULTS,
@@ -468,6 +468,8 @@ function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s 
       doubleCopy: s.translate?.doubleCopy === true,
       // Only an explicit true switches the enhanced OCR component on.
       ocrEnhanced: s.translate?.ocrEnhanced === true,
+      // Which enhanced model reads; anything but an explicit v6 is the smaller v5.
+      ocrModel: s.translate?.ocrModel === "v6" ? "v6" : "v5",
     },
     behavior: normalizeWindow(s.behavior, s.display?.visibility),
     dock: normalizeDock(s.dock),

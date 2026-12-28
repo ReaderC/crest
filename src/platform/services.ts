@@ -2565,14 +2565,14 @@ export const capture = {
   ocrRemove: (lang: string): Promise<void> =>
     isNative ? invoke("ocr_remove", { lang }) : new Promise((done) => setTimeout(done, 800)),
   /** The enhanced OCR component (PP-OCR, capture/ppocr.rs): downloaded or not, and its size. */
-  ppocrStatus: (): Promise<{ state: "absent" | "ready"; bytes: number }> =>
-    isNative ? invoke("ppocr_status") : Promise.resolve({ state: "absent", bytes: 0 }),
+  ppocrStatus: (model: "v5" | "v6"): Promise<{ state: "absent" | "ready"; bytes: number }> =>
+    isNative ? invoke("ppocr_status", { model }) : Promise.resolve({ state: "absent", bytes: 0 }),
   /** Downloads the enhanced OCR component (~28 MB, hash-checked in Rust). Rejects with "busy", "unavailable" or "checksum". */
-  ppocrDownload: (): Promise<void> => (isNative ? invoke("ppocr_download") : new Promise((done) => setTimeout(done, 800))),
+  ppocrDownload: (model: "v5" | "v6"): Promise<void> => (isNative ? invoke("ppocr_download", { model }) : new Promise((done) => setTimeout(done, 800))),
   /** Removes the component; "in-use" while its library is still loaded (until Crest restarts). */
-  ppocrRemove: (): Promise<void> => (isNative ? invoke("ppocr_remove") : Promise.resolve()),
+  ppocrRemove: (model: "v5" | "v6"): Promise<void> => (isNative ? invoke("ppocr_remove", { model }) : Promise.resolve()),
   /** Tells Rust whether the enhanced engine reads instead of Windows' OCR. */
-  ppocrSetEnabled: (enabled: boolean): Promise<void> => (isNative ? invoke("ppocr_set_enabled", { enabled }) : Promise.resolve()),
+  ppocrSetEnabled: (enabled: boolean, model: "v5" | "v6"): Promise<void> => (isNative ? invoke("ppocr_set_enabled", { enabled, model }) : Promise.resolve()),
   /** The recognising card was closed: the read's answer is dropped instead of bringing a card back. */
   ocrCancel: (): Promise<void> => (isNative ? invoke("ocr_cancel") : Promise.resolve()),
   /** Recording state from Rust: start, pause, resume, end. */

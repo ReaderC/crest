@@ -65,7 +65,7 @@ export function TranslateSettings() {
           </div>
         </Row>
       )}
-      {!noWinApis && <OcrSection nameOf={nameOf} enabled={s.translate.ocrEnhanced} onEnabled={(ocrEnhanced) => set({ ocrEnhanced })} />}
+      {!noWinApis && <OcrSection nameOf={nameOf} enabled={s.translate.ocrEnhanced} onEnabled={(ocrEnhanced) => set({ ocrEnhanced })} model={s.translate.ocrModel} onModel={(ocrModel) => set({ ocrModel })} />}
       {!noWinApis && (
         <Row icon="visibility" label={t("Auswahl lesen")} hint={`${t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage; schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Zweimal kopieren löst die Übersetzung ebenfalls aus.")} ${t("Ein solcher Kopiervorgang kann wie jeder andere in der Zwischenablagegeschichte von Windows (Win+V) oder einer Cloud-Zwischenablage landen; ein Bild, Dateien oder Formatierung in der Zwischenablage gehen dabei verloren, und schlägt das Wiederherstellen fehl, bleibt die Auswahl in der Zwischenablage.")}`}>
           <div className="flex items-center gap-4">
@@ -130,7 +130,7 @@ const OCR_PACKS: { tag: string; installed: string[]; name: string; mb: number }[
  * Which OCR reads the screen region: Windows' own, with its language packs, or the enhanced component.
  * One row picks, the row below it is whichever was picked; picking Windows turns the component off.
  */
-function OcrSection({ nameOf, enabled, onEnabled }: { nameOf: (code: string) => string; enabled: boolean; onEnabled: (v: boolean) => void }) {
+function OcrSection({ nameOf, enabled, onEnabled, model, onModel }: { nameOf: (code: string) => string; enabled: boolean; onEnabled: (v: boolean) => void; model: "v5" | "v6"; onModel: (v: "v5" | "v6") => void }) {
   const [view, setView] = useState<"windows" | "enhanced">(enabled ? "enhanced" : "windows");
   // The setting can change elsewhere (another window, a restore): the switch follows it.
   useEffect(() => setView(enabled ? "enhanced" : "windows"), [enabled]);
@@ -151,7 +151,7 @@ function OcrSection({ nameOf, enabled, onEnabled }: { nameOf: (code: string) => 
           }}
         />
       </Row>
-      {view === "windows" ? <OcrPacks nameOf={nameOf} /> : <EnhancedOcr />}
+      {view === "windows" ? <OcrPacks nameOf={nameOf} /> : <EnhancedOcr model={model} onModel={onModel} />}
     </>
   );
 }
@@ -182,6 +182,7 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   };
   useEffect(() => {
     void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const has = (pack: (typeof OCR_PACKS)[number]) =>
     installed?.some((tag) => pack.installed.some((prefix) => tag.toLowerCase() === prefix || tag.toLowerCase().startsWith(`${prefix}-`))) ?? false;
@@ -255,7 +256,7 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
  * mixed-script text in one pass. The Windows/Enhanced switch above is the choice; until the
  * component is downloaded, Windows' OCR reads instead.
  */
-function EnhancedOcr() {
+function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5" | "v6") => void }) {
   const [status, setStatus] = useState<{ state: "absent" | "ready"; bytes: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -263,21 +264,23 @@ function EnhancedOcr() {
   const loads = useRef(0);
   const load = () => {
     const mine = ++loads.current;
-    return capture.ppocrStatus().then(
+    return capture.ppocrStatus(model).then(
       (next) => mine === loads.current && setStatus(next),
       () => mine === loads.current && setStatus({ state: "absent", bytes: 0 }),
     );
   };
   useEffect(() => {
+    setStatus(null);
     void load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model]);
   const ready = status?.state === "ready";
   const change = (remove: boolean) => {
     if (ocrBusy) return;
     ocrBusy = true;
     setBusy(true);
     setError(null);
-    (remove ? capture.ppocrRemove() : capture.ppocrDownload())
+    (remove ? capture.ppocrRemove(model) : capture.ppocrDownload(model))
       .then(load)
       .catch((e: unknown) =>
         setError(
@@ -297,11 +300,22 @@ function EnhancedOcr() {
         icon="screen_search_desktop"
         label={t("Erweiterte Texterkennung")}
         hint={
-          t("Optionale Komponente (ca. 28 MB Download, 39 MB auf der Platte): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.") +
+          (model === "v6"
+            ? t("Optionale Komponente (ca. 38 MB Download, 49 MB auf der Platte): PP-OCRv6 small von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang und deckt 50 Sprachen ab, darunter Französisch, Deutsch und Vietnamesisch, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.")
+            : t("Optionale Komponente (ca. 28 MB Download, 39 MB auf der Platte): PP-OCRv5 mobile von PaddlePaddle (Apache-2.0) liest gemischten Text in einem Durchgang, ganz ohne Sprachpakete oder Administratorrechte. Die Erkennung bleibt auf diesem PC.")) +
           (status === null ? "" : ` ${ready ? t("Heruntergeladen ({mb} MB)", { mb: Math.round(status.bytes / 1e6) }) : t("Nicht heruntergeladen; bis dahin liest Windows OCR")}.`)
         }
       >
         <div className="flex items-center gap-2">
+          <Select
+            value={model}
+            options={[
+              { value: "v5", label: "PP-OCRv5 mobile" },
+              { value: "v6", label: "PP-OCRv6 small" },
+            ]}
+            onChange={(v) => onModel(v as "v5" | "v6")}
+            disabled={busy}
+          />
           <Button onClick={() => setExplain(true)}>{t("Unterschied")}</Button>
           {status !== null && !ready && (
             <Button disabled={busy} onClick={() => change(false)}>
@@ -331,7 +345,7 @@ function EnhancedOcr() {
             <h3 className="mb-3 text-body font-semibold text-label">{t("Der Unterschied zwischen Windows-OCR und erweiterter Texterkennung")}</h3>
             <div className="space-y-3 text-body text-label-2">
               <p>{t("Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.")}</p>
-              <p>{t("Die erweiterte Texterkennung ist eine optionale Komponente von ca. 28 MB Download (39 MB auf der Platte). Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch, Japanisch und Koreanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR.")}</p>
+              <p>{t("Die erweiterte Texterkennung ist eine optionale Komponente. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch und Japanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR. Zwei Modelle stehen zur Wahl: PP-OCRv5 mobile (ca. 28 MB Download, 39 MB auf der Platte) ist kleiner und schneller; PP-OCRv6 small (ca. 38 MB Download, 49 MB auf der Platte) deckt zusätzlich 46 Sprachen mit lateinischer Schrift ab, darunter Französisch, Deutsch, Spanisch und Vietnamesisch, erkennt etwas genauer und braucht dafür etwas länger. Beide lassen sich herunterladen; ein Wechsel lädt nichts erneut. Koreanisch, Russisch und Arabisch deckt keines der beiden ab; dafür bleibt Windows-OCR mit dem passenden Sprachpaket zuständig.")}</p>
               <p>{t("Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.")}</p>
             </div>
             <div className="mt-4 flex justify-end">

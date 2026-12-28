@@ -285,13 +285,14 @@ export function startTranslateSelection() {
   started = true;
   // The enhanced OCR switch lives in the settings; Rust reads it from here, now and on change.
   // A failed sync is retried on the next settings change, not remembered as done.
-  let lastEnhanced: boolean | null = null;
+  let lastEnhanced: string | null = null;
   const syncEnhanced = () => {
-    const on = settings.get().translate.ocrEnhanced;
-    if (on === lastEnhanced) return;
-    lastEnhanced = on;
-    Promise.resolve(capture.ppocrSetEnabled(on)).catch(() => {
-      if (lastEnhanced === on) lastEnhanced = null;
+    const { ocrEnhanced: on, ocrModel: model } = settings.get().translate;
+    const key = `${on}:${model}`;
+    if (key === lastEnhanced) return;
+    lastEnhanced = key;
+    Promise.resolve(capture.ppocrSetEnabled(on, model)).catch(() => {
+      if (lastEnhanced === key) lastEnhanced = null;
     });
   };
   syncEnhanced();
