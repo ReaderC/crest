@@ -500,9 +500,12 @@ pub fn ocr_cancel() {
 }
 
 /// The text in a screen region the user picks, read by OCR (find.rs, enhanced when on): the OCR translate
-/// shortcut (shell.rs). The copy stays in memory — nothing is saved and the clipboard is untouched.
+/// shortcut, the standalone OCR shortcut (shell.rs) and the text recognition tool's button
+/// (`ocr_region_pick`). The copy stays in memory — nothing is saved and the clipboard is untouched.
 /// None when the pick was cancelled; "no-ocr" without an OCR language, "failed" when the read fails.
-pub(crate) fn ocr_region(app: &AppHandle) -> Result<Option<(String, find::OcrRead)>, String> {
+/// `reading` names the event told once the region is picked and the read starts, for the caller's
+/// recognising card; the tool's button already shows its busy state and passes None.
+pub(crate) fn ocr_region(app: &AppHandle, reading: Option<&str>) -> Result<Option<(String, find::OcrRead)>, String> {
     // One pick at a time: a second press while the overlay is up does nothing.
     static PICKING: AtomicBool = AtomicBool::new(false);
     if PICKING.swap(true, Ordering::SeqCst) {
@@ -513,12 +516,12 @@ pub(crate) fn ocr_region(app: &AppHandle) -> Result<Option<(String, find::OcrRea
     // of the app behind the pick overlay (clipboard::mask_alt).
     #[cfg(windows)]
     crate::clipboard::mask_alt();
-    let done = ocr_pick(app);
+    let done = ocr_pick(app, reading);
     PICKING.store(false, Ordering::SeqCst);
     done
 }
 
-fn ocr_pick(app: &AppHandle) -> Result<Option<(String, find::OcrRead)>, String> {
+fn ocr_pick(app: &AppHandle, reading: Option<&str>) -> Result<Option<(String, find::OcrRead)>, String> {
     let owner = app.get_webview_window("notch").map(|w| own_hwnd(&w)).unwrap_or(0);
     let _hold = Hold::new(app);
     unsafe {
@@ -536,12 +539,34 @@ fn ocr_pick(app: &AppHandle) -> Result<Option<(String, find::OcrRead)>, String> 
     drop(dib);
     // A big region on a dense screen takes a while to read; say so on the notch instead of
     // leaving the user to guess whether anything is happening.
-    let _ = app.emit_to("notch", "notch://translate-ocr-reading", ());
+    if let Some(reading) = reading {
+        let _ = app.emit_to("notch", reading, ());
+    }
     let read = find::read_picture(&rgba);
     if OCR_CANCELLED.swap(false, Ordering::SeqCst) {
         return Ok(None);
     }
     read.map(Some)
+}
+
+/// What `ocr_region_pick` answers: the whole recognised text and the engine that read it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrRegion {
+    text: String,
+    engine: &'static str,
+}
+
+/// The text recognition tool's button: pick a region and read it, as the standalone OCR
+/// shortcut does. None when the pick was cancelled, or when its card was closed while reading
+/// (`ocr_cancel`); the frontend keeps the text it already had either way.
+#[tauri::command]
+pub async fn ocr_region_pick(app: AppHandle) -> Result<Option<OcrRegion>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ocr_region(&app, None).map(|read| read.map(|(text, read_by)| OcrRegion { text, engine: read_by.as_str() }))
+    })
+    .await
+    .map_err(|_| "failed".to_string())?
 }
 
 // ---------- Recording ----------

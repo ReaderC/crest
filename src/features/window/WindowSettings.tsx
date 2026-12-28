@@ -202,6 +202,7 @@ const hotkeyLabel: Record<HotkeyKind, string> = {
   todoDone: "Nächstes To-do abhaken",
   translateSelection: "Auswahl übersetzen",
   translateOcr: "Bildschirmbereich übersetzen",
+  ocr: "Bildschirmbereich erkennen",
 };
 const hotkeyHint: Record<HotkeyKind, string> = {
   open: "Öffnet und schließt die Notch von überall",
@@ -215,6 +216,7 @@ const hotkeyHint: Record<HotkeyKind, string> = {
   todoDone: "Hakt das nächste offene To-do im Widget „Nächstes To-do“ der Leiste als erledigt ab",
   translateSelection: "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch",
   translateOcr: "Bereich auf dem Bildschirm ziehen, den Text darin erkennen und die Übersetzung in der geschlossenen Notch zeigen",
+  ocr: "Bereich auf dem Bildschirm ziehen und den erkannten Text in der geschlossenen Notch zeigen",
 };
 const recordErrors: Record<RecordError, string> = {
   "need-modifier": isMac ? "Buchstaben und Ziffern brauchen Ctrl, Option oder Cmd; F1 bis F24 gehen allein" : isLinux ? "Buchstaben und Ziffern brauchen Strg, Alt oder Super; F1 bis F24 gehen allein" : "Buchstaben und Ziffern brauchen Strg, Alt oder Win; F1 bis F24 gehen allein",
@@ -235,6 +237,7 @@ function Shortcuts() {
       {!noWinApis && <HotkeyRow kind="todoDone" icon="check_circle" />}
       {!noWinApis && <HotkeyRow kind="translateSelection" icon="translate" />}
       {!noWinApis && <HotkeyRow kind="translateOcr" icon="screen_search_desktop" />}
+      {!noWinApis && <HotkeyRow kind="ocr" icon="screen_search_desktop" />}
       <ToolHotkeys />
     </Group>
   );

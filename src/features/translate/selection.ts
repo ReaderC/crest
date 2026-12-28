@@ -35,6 +35,8 @@ export interface SelectionCard {
   note?: string;
   /** How long the card stays, when it goes by itself: its bottom line warns over the last stretch. */
   ms?: number;
+  /** When the card went up: with a text recognition card up too, the newer of the two shows (NoticeLayer). */
+  at: number;
 }
 
 export const selectionCard = createStore<SelectionCard | null>(null);
@@ -56,6 +58,20 @@ export const pendingSelection = createStore<{ id: number; source: string; text: 
 export const liveSelection = createStore<{ id: number; source: string } | null>(null);
 /** Which OCR engine read the current source (null for a plain selection): the tool's bottom line names it, like it names the translation engine. */
 export const ocrEngine = createStore<"enhanced" | "windows" | "fallback" | null>(null);
+/**
+ * Recognised text sent from the Text recognition tool (its card's or panel's Translate
+ * button) into this tool: shown as the source and translated there, memory only. It never
+ * enters the draft — clearing it brings the draft back as it was — and is never persisted.
+ */
+export const ocrSource = createStore<{ id: number; text: string; from: string } | null>(null);
+let ocrSourceId = 0;
+export function sendOcrToTranslate(text: string, engine?: "enhanced" | "windows" | "fallback" | null) {
+  if (!text.trim()) return;
+  ocrEngine.set(engine ?? null);
+  pendingSelection.set(null);
+  ocrSource.set({ id: ++ocrSourceId, text, from: "auto" });
+  selectionPanel.set(true);
+}
 
 function clearLive(id: number) {
   if (liveSelection.get()?.id === id) liveSelection.set(null);
@@ -102,13 +118,13 @@ export function onTranslateRunSuperseded(fn: (id: number) => void) {
   superseded = fn;
 }
 
-function show(card: SelectionCard, ms?: number) {
+function show(card: Omit<SelectionCard, "ms" | "at">, ms?: number) {
   window.clearTimeout(timer);
   // A pause left over from the card before (its actions unmounted under the pointer, so no leave ever came)
   // must not hold this card's clock for good; the layer re-pauses at once if it is still covered.
   cardPauses.clear();
   cardLeft = ms ?? 0;
-  selectionCard.set({ ...card, ms });
+  selectionCard.set({ ...card, ms, at: Date.now() });
   if (ms) armCardTimer(card.id);
 }
 
@@ -127,6 +143,7 @@ export function beginTranslateRun(source: string, origin: SelectionCard["origin"
   // mirror goes with the run it showed.
   if (origin === "selection") {
     liveSelection.set({ id, source });
+    ocrSource.set(null);
     // The busy card replaces whatever card was up; its pending text must not outlive it and land in
     // the tool if this run is cancelled.
     pendingSelection.set(null);
@@ -283,20 +300,8 @@ let started = false;
 export function startTranslateSelection() {
   if (started) return;
   started = true;
-  // The enhanced OCR switch lives in the settings; Rust reads it from here, now and on change.
-  // A failed sync is retried on the next settings change, not remembered as done.
-  let lastEnhanced: string | null = null;
-  const syncEnhanced = () => {
-    const { ocrEnhanced: on, ocrModel: model } = settings.get().translate;
-    const key = `${on}:${model}`;
-    if (key === lastEnhanced) return;
-    lastEnhanced = key;
-    Promise.resolve(capture.ppocrSetEnabled(on, model)).catch(() => {
-      if (lastEnhanced === key) lastEnhanced = null;
-    });
-  };
-  syncEnhanced();
-  settings.subscribe(syncEnhanced);
+  // The enhanced OCR switch is synced to Rust by the text recognition tool (ocr/store.ts
+  // startOcr), which both OCR shortcuts share.
   windowShell.onTranslateOcrReading(() => {
     if (selectionCard.get()?.state === "busy") return;
     // A watchdog, so a read whose answer never comes cannot leave this card up for good.
@@ -334,6 +339,7 @@ export function startTranslateSelection() {
               ? t("Texterkennung fehlgeschlagen")
               : t("Nichts markiert");
       ocrEngine.set(engine ?? null);
+      ocrSource.set(null);
       pendingSelection.set({ id, source: "", text: "", error: note });
       return show({ id, state: "error", origin: "selection", source: "", text: note, truncated: false }, 4000);
     }

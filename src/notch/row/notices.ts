@@ -46,6 +46,13 @@ export const SAVED = { showMs: 4000 } as const;
 // A new version or what it changed waits the longest: it is news, never urgent.
 export type NoticeKind = "recording" | "power" | "timer" | "ask" | "translate" | "saved" | "download" | "status" | "notice" | "quota" | "track" | "calendar" | "breaks" | "refused" | "reminder" | "water" | "whatsnew";
 const ORDER: NoticeKind[] = ["recording", "power", "timer", "ask", "translate", "saved", "download", "status", "notice", "quota", "track", "calendar", "breaks", "refused", "reminder", "water", "whatsnew"];
+/** Which of two cards that share the row shows: the newer one; the other waits, its clock held (NoticeLayer). */
+export function newerCard<A extends { at: number }, B extends { at: number }>(a: A | null, b: B | null): { card: A; second: false } | { card: B; second: true } | null {
+  if (!a) return b ? { card: b, second: true } : null;
+  if (!b || a.at > b.at) return { card: a, second: false };
+  return { card: b, second: true };
+}
+
 /** `hidden`: the notch is out only for its notice, and for a refused power action only a moment. */
 export function topNotice(active: Record<NoticeKind, boolean>, powerFinal = false, hidden = false): NoticeKind | null {
   if (active.power && powerFinal) return "power";

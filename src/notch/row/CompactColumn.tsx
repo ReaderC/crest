@@ -13,12 +13,14 @@ import { ringing, timerActions, useSecondTick } from "../../features/timer/store
 import { pauseRecording, recording, stopRecording } from "../../features/capture/store";
 import { elapsedAt, formatElapsed } from "../../features/capture/clock";
 import { statusAlert } from "../../features/status/store";
-import { topNotice } from "./notices";
+import { newerCard, topNotice } from "./notices";
 import { partTool } from "./parts";
 import { asks, popping } from "../../features/notices/store";
 import { askColumn } from "../../features/notices/AskNotice";
 import { selectionCard } from "../../features/translate/selection";
 import { selectionColumn } from "../../features/translate/SelectionNotice";
+import { ocrCard } from "../../features/ocr/store";
+import { ocrColumn } from "../../features/ocr/OcrNotice";
 import { AppIcon } from "../../features/notices/NoticePop";
 import { dueTasks } from "../../features/todos/store";
 import { colorVar } from "../../features/todos/colors";
@@ -76,6 +78,8 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
   const pop = popping.use();
   const ask = asks.use()[0];
   const translate = selectionCard.use();
+  const ocr = ocrCard.use();
+  const shownCard = newerCard(translate, ocr);
   const due = dueTasks.use();
   const rec = recording.use();
   const recRunning = rec.phase === "recording";
@@ -90,7 +94,7 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
     const Icon = info.icon;
     return line("notice-power-mark", () => <button aria-label={t("Planen: {action}", { action: info.label })} className="pointer-events-auto flex items-center justify-center text-orange" onClick={() => openOn("overview")}><Icon size={NOTICE_ICON} weight="bold" /></button>);
   }
-  const kind = topNotice({ recording: rec.phase !== "idle", power: powerFinal, timer: finished, ask: !!ask, translate: !!translate, saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, refused: !!refusal, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false }, powerFinal, hidden);
+  const kind = topNotice({ recording: rec.phase !== "idle", power: powerFinal, timer: finished, ask: !!ask, translate: !!shownCard, saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, refused: !!refusal, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false }, powerFinal, hidden);
   if (kind === "recording") {
     // Stacked: dot, time, pause or resume, stop. The width is the time's, measured with zeros so it only changes with a new digit.
     const label = formatElapsed(elapsedAt(rec, Date.now()));
@@ -138,7 +142,7 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
     };
   }
   if (kind === "ask" && ask) return { id: `notice-ask-${ask.id}`, ...askColumn(ask) };
-  if (kind === "translate" && translate) return { id: `notice-translate-${translate.id}-${translate.state}`, ...selectionColumn(translate) };
+  if (kind === "translate" && shownCard) return shownCard.second ? { id: `notice-ocr-${shownCard.card.id}-${shownCard.card.state}`, ...ocrColumn(shownCard.card) } : { id: `notice-translate-${shownCard.card.id}-${shownCard.card.state}`, ...selectionColumn(shownCard.card) };
   if (kind === "timer")
     return line("notice-timer", () => (
       <button

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { quotaLevel, newQuotaTracker, detectRise, armTrack, observeTrack, topNotice } from "./notices.ts";
+import { quotaLevel, newQuotaTracker, detectRise, armTrack, observeTrack, newerCard, topNotice } from "./notices.ts";
 
 const p = (used: number, error: string | null = null) => [{ id: "claude" as const, plan: null, error, updatedAt: 0, windows: [{ kind: "session", usedPercent: used, resetsAt: null, windowSecs: null }] }];
 
@@ -24,6 +24,14 @@ test("track gate", () => {
   assert.equal(observeTrack(g, true, 4100), false);
   armTrack(g, 0, true); assert.equal(observeTrack(g, true, 6000), false);
   armTrack(g, 0, false); assert.equal(observeTrack(g, true, 100), false);
+});
+
+test("the newer of two cards sharing the row shows", () => {
+  assert.equal(newerCard(null, null), null);
+  assert.deepEqual(newerCard({ at: 1 }, null), { card: { at: 1 }, second: false });
+  assert.deepEqual(newerCard(null, { at: 1 }), { card: { at: 1 }, second: true });
+  assert.deepEqual(newerCard({ at: 2 }, { at: 1 }), { card: { at: 2 }, second: false });
+  assert.deepEqual(newerCard({ at: 1 }, { at: 2 }), { card: { at: 2 }, second: true });
 });
 
 test("priority", () => {

@@ -72,7 +72,7 @@ export type RulesPayload = WindowSettings["rules"] & { apps: AppRule[] };
 export const WINDOW_DEFAULTS: WindowSettings = {
   rules: { maximized: "normal", borderless: "normal", exclusive: "normal", background: true },
   apps: [],
-  hotkeys: { open: "Ctrl+Alt+Space", hide: "", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "", translateSelection: "Ctrl+Alt+Shift+KeyT", translateOcr: "Ctrl+Alt+Shift+KeyO" },
+  hotkeys: { open: "Ctrl+Alt+Space", hide: "", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "", todoDone: "", translateSelection: "Ctrl+Alt+Shift+KeyT", translateOcr: "Ctrl+Alt+Shift+KeyO", ocr: "" },
   toolHotkeys: {},
   sizes: {},
   textSizes: {},
@@ -178,6 +178,8 @@ export function normalizeWindow(saved: unknown, legacyVisibility?: string): Wind
       // A saved empty text is "unset" on purpose; only a missing one takes the default.
       translateSelection: typeof h.translateSelection === "string" ? normalize("translateSelection", h.translateSelection) : d.hotkeys.translateSelection,
       translateOcr: typeof h.translateOcr === "string" ? normalize("translateOcr", h.translateOcr) : d.hotkeys.translateOcr,
+      // The standalone text recognition starts unbound; only a recorded combination turns it on.
+      ocr: normalize("ocr", text(h.ocr)),
     },
     toolHotkeys: toolHotkeys(s.toolHotkeys),
     sizes: normalizeSizes(s.sizes),

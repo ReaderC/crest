@@ -50,6 +50,8 @@ struct Bound {
     translate_selection: Option<Shortcut>,
     /// Translating the text in a screen region (capture `ocr_region`).
     translate_ocr: Option<Shortcut>,
+    /// Recognising the text in a screen region, without translating it (capture `ocr_region`).
+    ocr: Option<Shortcut>,
     /// Whether the selection is read through UI Automation before copying (clipboard.rs).
     translate_uia: bool,
     /// The tools' own shortcuts and the tool id each opens.
@@ -87,6 +89,9 @@ pub struct HotkeyConfig {
     /// Optional like `mic`: translate a screen region read with OCR, apart from the Translate tool.
     #[serde(default)]
     translate_ocr: String,
+    /// Optional like `mic`: recognise a screen region read with OCR, without translating it; unbound until recorded.
+    #[serde(default)]
+    ocr: String,
     /// Read the selection through UI Automation first (clipboard.rs); on unless switched off.
     #[serde(default = "yes")]
     translate_uia: bool,
@@ -118,6 +123,7 @@ pub struct HotkeyStatus {
     todo_done: &'static str,
     translate_selection: &'static str,
     translate_ocr: &'static str,
+    ocr: &'static str,
     /// By tool id, for the tools sent.
     tools: HashMap<String, &'static str>,
 }
@@ -171,15 +177,15 @@ fn bind_arrows(app: &AppHandle, text: &str, slots: &mut Vec<(Shortcut, &'static 
 pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_, Hotkeys>) -> Result<HotkeyStatus, String> {
     // Not locked while registering: that waits for the main thread, where the shortcut handler locks too.
     // Only Crest's own keys are taken out; the launcher's stay as they are (`bind_launch`).
-    let (open, hide, resize, find, mic, search, todo_done, translate_selection, translate_ocr, tools) = {
+    let (open, hide, resize, find, mic, search, todo_done, translate_selection, translate_ocr, ocr, tools) = {
         let mut b = state.0.lock().unwrap();
-        (b.open.take(), b.hide.take(), std::mem::take(&mut b.resize), b.find.take(), b.mic.take(), b.search.take(), b.todo_done.take(), b.translate_selection.take(), b.translate_ocr.take(), std::mem::take(&mut b.tools))
+        (b.open.take(), b.hide.take(), std::mem::take(&mut b.resize), b.find.take(), b.mic.take(), b.search.take(), b.todo_done.take(), b.translate_selection.take(), b.translate_ocr.take(), b.ocr.take(), std::mem::take(&mut b.tools))
     };
-    let old = open.into_iter().chain(hide).chain(find).chain(mic).chain(search).chain(todo_done).chain(translate_selection).chain(translate_ocr).chain(resize.into_iter().map(|(s, _)| s)).chain(tools.into_iter().map(|(s, _)| s));
+    let old = open.into_iter().chain(hide).chain(find).chain(mic).chain(search).chain(todo_done).chain(translate_selection).chain(translate_ocr).chain(ocr).chain(resize.into_iter().map(|(s, _)| s)).chain(tools.into_iter().map(|(s, _)| s));
     for s in old {
         let _ = app.global_shortcut().unregister(s);
     }
-    let (mut open, mut hide, mut resize, mut find, mut mic, mut search, mut todo_done, mut translate_selection, mut translate_ocr) = (None, None, Vec::new(), None, None, None, None, None, None);
+    let (mut open, mut hide, mut resize, mut find, mut mic, mut search, mut todo_done, mut translate_selection, mut translate_ocr, mut ocr) = (None, None, Vec::new(), None, None, None, None, None, None, None);
     let mut status = HotkeyStatus {
         open: bind(&app, &config.open, &mut open),
         hide: bind(&app, &config.hide, &mut hide),
@@ -192,6 +198,7 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
         // swallowed system-wide for a handler that does nothing.
         translate_selection: if cfg!(windows) { bind(&app, &config.translate_selection, &mut translate_selection) } else { "active" },
         translate_ocr: if cfg!(windows) { bind(&app, &config.translate_ocr, &mut translate_ocr) } else { "active" },
+        ocr: if cfg!(windows) { bind(&app, &config.ocr, &mut ocr) } else { "active" },
         tools: HashMap::new(),
     };
     // After Crest's own, which the frontend never lets a tool take.
@@ -208,7 +215,7 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
     if let Some(item) = &b.tray_open {
         let _ = item.set_text(label_text(&b.open_text, &b.open_label));
     }
-    (b.open, b.hide, b.resize, b.find, b.mic, b.search, b.todo_done, b.translate_selection, b.translate_ocr, b.tools) = (open, hide, resize, find, mic, search, todo_done, translate_selection, translate_ocr, tools);
+    (b.open, b.hide, b.resize, b.find, b.mic, b.search, b.todo_done, b.translate_selection, b.translate_ocr, b.ocr, b.tools) = (open, hide, resize, find, mic, search, todo_done, translate_selection, translate_ocr, ocr, tools);
     b.translate_uia = config.translate_uia;
     drop(b);
     #[cfg(windows)]
@@ -236,6 +243,7 @@ pub fn bind_launch(app: &AppHandle, keys: Vec<(Shortcut, String)>) -> Vec<bool> 
         old.extend(b.todo_done.take_if(taken));
         old.extend(b.translate_selection.take_if(taken));
         old.extend(b.translate_ocr.take_if(taken));
+        old.extend(b.ocr.take_if(taken));
         let (lost, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut b.tools).into_iter().partition(|(s, _)| keys.iter().any(|(k, _)| k.id() == s.id()));
         b.tools = kept;
         old.extend(lost.into_iter().map(|(s, _)| s));
@@ -287,7 +295,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         }
     }
     let id = shortcut.id();
-    let (open, hide, resize, find, mic, search, todo_done, translate_selection, translate_ocr, translate_uia, tool, launch, bar_key) = {
+    let (open, hide, resize, find, mic, search, todo_done, translate_selection, translate_ocr, ocr, translate_uia, tool, launch, bar_key) = {
         let b = app.state::<Hotkeys>();
         let b = b.0.lock().unwrap();
         (
@@ -300,6 +308,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
             b.todo_done.is_some_and(|s| s.id() == id),
             b.translate_selection.is_some_and(|s| s.id() == id),
             b.translate_ocr.is_some_and(|s| s.id() == id),
+            b.ocr.is_some_and(|s| s.id() == id),
             b.translate_uia,
             b.tools.iter().find(|(s, _)| s.id() == id).map(|(_, tool)| tool.clone()),
             b.launch.iter().find(|(s, _)| s.id() == id).map(|(_, app_id)| app_id.clone()),
@@ -373,7 +382,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         #[cfg(windows)]
         {
             let app = app.clone();
-            std::thread::spawn(move || match crate::capture::ocr_region(&app) {
+            std::thread::spawn(move || match crate::capture::ocr_region(&app, Some("notch://translate-ocr-reading")) {
                 Ok(Some((text, read_by))) if !text.trim().is_empty() => {
                     let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": false, "ocrEngine": read_by.as_str() }));
                 }
@@ -383,6 +392,25 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
                 Ok(None) => {}
                 Err(error) => {
                     let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": "", "password": false, "error": error }));
+                }
+            });
+        }
+    } else if ocr {
+        // As the OCR translate shortcut, but the text is recognised only: it goes to the text
+        // recognition tool and its card, never to a translation engine. A cancelled pick says nothing.
+        #[cfg(windows)]
+        {
+            let app = app.clone();
+            std::thread::spawn(move || match crate::capture::ocr_region(&app, Some("notch://ocr-reading")) {
+                Ok(Some((text, read_by))) if !text.trim().is_empty() => {
+                    let _ = app.emit_to("notch", "notch://ocr-result", serde_json::json!({ "text": text, "ocrEngine": read_by.as_str() }));
+                }
+                Ok(Some((_, read_by))) => {
+                    let _ = app.emit_to("notch", "notch://ocr-result", serde_json::json!({ "text": "", "error": "no-text", "ocrEngine": read_by.as_str() }));
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    let _ = app.emit_to("notch", "notch://ocr-result", serde_json::json!({ "text": "", "error": error }));
                 }
             });
         }

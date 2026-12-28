@@ -125,6 +125,7 @@ import { hueVar, useIconColors, type Hue } from "../themes/hues";
 import { HUE_PILL } from "../themes/themes";
 import { ClipboardSettings } from "../clipboard/ClipboardSettings";
 import { TranslateSettings } from "../translate/TranslateSettings";
+import { OcrSettings } from "../ocr/OcrSettings";
 import { NotesSettings } from "../notes/NotesSettings";
 import { ResourcesSettings } from "./ResourcesSettings";
 import { TaskbarApps, TaskbarGeneral, TaskbarItems, TaskbarLook, useTaskbarShown } from "../taskbar/TaskbarSettings";
@@ -283,6 +284,7 @@ const sectionPage: Record<string, PageId> = {
   system: "tools",
   launcher: "tools",
   translate: "tools",
+  ocr: "tools",
   files: "tools",
   github: "accounts",
   stripe: "accounts",
@@ -392,7 +394,6 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
   const [titleRoom, setTitleRoom] = useState(() => showsHeaderTitle(820, true));
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [fieldFocused, setFieldFocused] = useState(false);
   // Null until the index has been read.
   const [rows, setRows] = useState<Hit[] | null>(null);
   const [target, setTarget] = useState<Hit | null>(null);
@@ -413,8 +414,11 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
     .filter((p) => scopeOf(p.id) !== "pomelo" || schemaRead)
     .map((p) => p.id)
     .join("\n");
-  // The index is there as soon as a search is on its way (the field focused, text in it), so no key waits for it.
-  const indexOn = useDeferredValue(fieldFocused || typed);
+  // The index builds once text is typed, not on focus alone: in the compact layout the field
+  // takes focus by itself as the panel opens, and building every page hidden then made the
+  // opening itself stutter (and repaint the navigation over itself). The page stays until
+  // the first results are read, so the first keystroke waits in place instead.
+  const indexOn = useDeferredValue(typed);
   // The rows go with it. Not when it only mounts anew, as with a new style: the results on screen stay until it is read again.
   useEffect(() => {
     if (!indexOn) setRows(null);
@@ -444,8 +448,6 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
   // In the rail and the row on top the search is a button, which opens the field.
   const compact = layout !== "list";
   const fieldShown = !compact || searchOpen || typed;
-  // A focused field that is taken away sends no blur: React holds the events back while it changes the page.
-  useEffect(() => setFieldFocused(document.activeElement === field.current), [material, layout, fieldShown]);
 
   // Decided once when the page shown changes, so a later render cannot take the labels away from groups still rising. Back from
   // the search to the same page is not a change of page.
@@ -536,9 +538,7 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
         e.stopPropagation();
         setQuery("");
       }}
-      onFocus={() => setFieldFocused(true)}
       onBlur={(e) => {
-        setFieldFocused(false);
         if (!e.currentTarget.value) setSearchOpen(false);
       }}
       autoFocus={compact}
@@ -907,6 +907,7 @@ const PageContent = memo(function PageContent({ page }: { page: PageId; lang: st
           {findTab("files") && <FilesSettings />}
           <ClipboardSettings />
           <TranslateSettings />
+          {findTab("ocr") && <OcrSettings />}
           {findTab("notes") && <NotesSettings />}
         </>
       )}

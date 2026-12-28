@@ -26,6 +26,8 @@ import { breakShown } from "../../features/breaks/store";
 import { breaksNotice } from "../../features/breaks/BreakNotice";
 import { pauseSelectionCard, selectionCard } from "../../features/translate/selection";
 import { selectionNotice } from "../../features/translate/SelectionNotice";
+import { ocrCard, pauseOcrCard } from "../../features/ocr/store";
+import { ocrNotice } from "../../features/ocr/OcrNotice";
 import { calendarDue } from "../../features/calendar/store";
 import { calendarNotice } from "../../features/calendar/CalendarNotice";
 import { useWhatsNew } from "../../features/whatsnew/store";
@@ -33,7 +35,7 @@ import { whatsNewNotice } from "../../features/whatsnew/WhatsNewNotice";
 import { brandName } from "../../ui/brands";
 import { formatIn } from "../../lib/format";
 import { t } from "../../i18n";
-import { QUOTA, SAVED, TRACK, armTrack, detectRise, newQuotaTracker, observeTrack, topNotice, type QuotaRise, type TrackGate } from "./notices";
+import { QUOTA, SAVED, TRACK, armTrack, detectRise, newerCard, newQuotaTracker, observeTrack, topNotice, type QuotaRise, type TrackGate } from "./notices";
 import { trackCaption } from "./parts";
 import { fontEpoch, measureTabular, measureText } from "./measure";
 import { Marquee } from "./Marquee";
@@ -152,6 +154,9 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const drink = waterDue.use();
   const brk = breakShown.use();
   const sel = selectionCard.use();
+  const ocr = ocrCard.use();
+  // A translation card and a text recognition card share this slot: the newer shows, the other waits with its clock held.
+  const shownCard = newerCard(sel, ocr);
   const meeting = calendarDue.use();
   const news = useWhatsNew();
   const rec = recording.use();
@@ -173,7 +178,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     ask: !!ask,
     // Asked for by the shortcut just now: shows on the idle line too, like a question.
     // The card's title is the selected text itself: not while presenting, like the thumbnail.
-    translate: !!sel && !presenting,
+    translate: !!shownCard && !presenting,
     saved: !urgentOnly && !!shot && !presenting,
     download: !urgentOnly && !!download && !presenting,
     status: !!status,
@@ -192,10 +197,16 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   // The translation card's clock runs only while it is the notice on show. Unmounting (the panel opened
   // over it) pauses it too, with the time already shown deducted; mounting again resumes what is left,
   // instead of the whole life starting over on every open-and-close.
+  const shownSecond = shownCard?.second ?? null;
+  const shownId = shownCard?.card.id ?? null;
   useEffect(() => {
-    pauseSelectionCard("hidden", kind !== "translate");
+    pauseSelectionCard("hidden", !(kind === "translate" && shownSecond === false));
     return () => pauseSelectionCard("hidden", true);
-  }, [kind]);
+  }, [kind, shownSecond, shownId]);
+  useEffect(() => {
+    pauseOcrCard("hidden", !(kind === "translate" && shownSecond === true));
+    return () => pauseOcrCard("hidden", true);
+  }, [kind, shownSecond, shownId]);
 
   // Notices on one line keep the row's 30; a card (NoticeCard.tsx) is taller and the notch grows to it.
   let width = 0, height = ROW_H, key = "", body: ReactNode = null;
@@ -332,8 +343,8 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
         <span dir="auto" className={`truncate text-footnote font-medium ${bar ? "tabular" : ""}`} style={{ width: textW }}>{status.text}</span>
       </span>
     );
-  } else if (kind === "translate" && sel) {
-    ({ width, height, key, body } = selectionNotice(sel, max));
+  } else if (kind === "translate" && shownCard) {
+    ({ width, height, key, body } = shownCard.second ? ocrNotice(shownCard.card, max) : selectionNotice(shownCard.card, max));
   } else if (kind === "ask" && ask) {
     ({ width, height, key, body } = askNotice(ask, max));
   } else if (kind === "notice" && pop) {
