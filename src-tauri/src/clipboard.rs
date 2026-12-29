@@ -465,7 +465,16 @@ pub fn mask_alt() {
 /// lost to the copy, as with any Ctrl+C. The restore is marked private (vault.rs), so histories do
 /// not record it; the selection itself may still land in one (not Crest's own, see CAPTURING).
 #[cfg(windows)]
+fn dbg_log(line: String) {
+    use std::io::Write;
+    let _ = std::fs::OpenOptions::new().create(true).append(true)
+        .open(std::env::temp_dir().join("crest-pw-debug.log"))
+        .and_then(|mut f| f.write_all(line.as_bytes()));
+}
+
+#[cfg(windows)]
 pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
+    dbg_log(format!("capture uia={uia}\n"));
     let lock = CAPTURE_LOCK.lock();
     // The generation is taken under the lock. Taking over CAPTURING here drops any flag a panicked
     // capture left, so a capture that never copies leaves no stale flag behind either; a late-copy
@@ -473,7 +482,15 @@ pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
     let generation = CAPTURE_GEN.fetch_add(1, Ordering::Relaxed) + 1;
     CAPTURING.store(0, Ordering::Relaxed);
     let front = unsafe { GetForegroundWindow() };
-    match uia_selection(uia) {
+    let uia_result = uia_selection(uia);
+    dbg_log(format!("uia -> {}\n", match &uia_result {
+        Uia::Text(t) => format!("Text({} chars)", t.chars().count()),
+        Uia::Empty => "Empty".into(),
+        Uia::Password => "Password".into(),
+        Uia::Unconfirmed => "Unconfirmed".into(),
+        Uia::Copy => "Copy".into(),
+    }));
+    match uia_result {
         Uia::Text(text) => (text, false, None),
         // UI Automation positively said nothing is selected: answer at once instead of simulating a
         // copy and waiting out its timeout (twice, with the retry) to learn the same thing. In a
@@ -508,6 +525,7 @@ pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
                 (String::new(), false, Some("clipboard-other"))
             } else {
                 let (text, password) = copy_selection(front.0 as isize, generation, lock);
+                dbg_log(format!("copy -> {} chars password={password}\n", text.chars().count()));
                 (text, password, None)
             }
         }
@@ -1668,6 +1686,12 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
     // than being left with the selection on it. When nothing could be fixed at first sight,
     // both the translation and the restore are given up (below).
     let candidate = first_seen_copy(Duration::from_millis(200));
+    dbg_log(format!("candidate -> {}\n", match &candidate {
+        Some(RestoreExpected::Text(t)) => format!("Text({t:?})"),
+        Some(RestoreExpected::Files) => "Files".into(),
+        Some(RestoreExpected::Picture) => "Picture".into(),
+        None => "None".into(),
+    }));
     // The private marks are read while the copy is the clipboard's content, before the
     // restore puts `before` back over them: a marked copy (a password manager's entry)
     // is refused whatever the focus check said. Read again after the settle when the
@@ -1683,6 +1707,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
         // a marked secret — and the restore below leaves that copy alone either way.
         private = copied_is_private();
     }
+    dbg_log(format!("private={private} secret={}\n", crate::vault::secret_on_clipboard()));
     if crate::vault::secret_on_clipboard() {
         // The Vault's secret landed during the copy window: restoring over it would leave
         // it on the clipboard past its 30 s clear, so nothing is put back and nothing is
