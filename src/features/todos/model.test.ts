@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_PROJECT, completeNextTask, migrate, nextTask, sortTasks, todoLine, type Task } from "./model.ts";
+import { DEFAULT_PROJECT, completeNextTask, migrate, moveTask, nextTask, sortTasks, todoLine, type Task } from "./model.ts";
 
 test("old flat list moves into the default project, order kept", () => {
   const legacy = [
@@ -83,4 +83,23 @@ test("completeNextTask marks the current next open task done and leaves empty or
 
   const after3 = completeNextTask(after2, "p", 3000);
   assert.equal(after3, after2);
+});
+
+test("a moved task keeps everything but its project", () => {
+  const { tasks } = migrate(null, [{ id: "a", text: "A", starred: true, color: "red", due: 50 }, { id: "b", text: "B", done: true }], 1000);
+  // Snoozed: the reminder is later than the due time.
+  tasks[0].alertAt = 90;
+  const s = { projects: [DEFAULT_PROJECT, { id: "w", name: "Work" }], active: DEFAULT_PROJECT.id, tasks };
+  const moved = moveTask(s, "a", "w");
+  assert.deepEqual(moved, { ...s, tasks: [{ ...tasks[0], projectId: "w" }, tasks[1]] });
+  assert.equal(nextTask(moved.tasks, "w")?.id, "a");
+  assert.equal(nextTask(moved.tasks, DEFAULT_PROJECT.id), null);
+  assert.deepEqual(moveTask(s, "b", "w").tasks[1], { ...tasks[1], projectId: "w" });
+});
+
+test("a move to nowhere changes nothing", () => {
+  const s = migrate(null, [{ id: "a", text: "A" }], 1000);
+  assert.equal(moveTask(s, "a", DEFAULT_PROJECT.id), s);
+  assert.equal(moveTask(s, "a", "gone"), s);
+  assert.equal(moveTask(s, "gone", DEFAULT_PROJECT.id), s);
 });

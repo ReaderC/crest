@@ -98,6 +98,8 @@ export interface TaskbarSettings {
   combine: Combine;
   /** A double click on the bar beside its buttons, or in the gap under it. */
   emptyDouble: EmptyDouble;
+  /** The other buttons there drive the music: the middle one plays or pauses, a mouse's side ones go to the previous and the next track (#160). */
+  emptyMedia: boolean;
   /** An app asking for attention pulses and holds the bar up, as Windows' "Show flashing on taskbar apps". */
   flashing: boolean;
   /** The middle button on an app with windows: a new instance (Windows' default) or close them all. */
@@ -201,6 +203,7 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   endTask: false,
   combine: "always",
   emptyDouble: "none",
+  emptyMedia: false,
   flashing: true,
   middleClick: "new",
   windowCount: false,
@@ -370,6 +373,7 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     endTask: s.endTask === true,
     combine: COMBINES.includes(s.combine as Combine) ? (s.combine as Combine) : d.combine,
     emptyDouble: EMPTY_DOUBLES.includes(s.emptyDouble as EmptyDouble) ? (s.emptyDouble as EmptyDouble) : d.emptyDouble,
+    emptyMedia: s.emptyMedia === true,
     flashing: s.flashing !== false,
     middleClick: s.middleClick === "close" || s.middleClick === "none" ? s.middleClick : "new",
     windowCount: s.windowCount === true,

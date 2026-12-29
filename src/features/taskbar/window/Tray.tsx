@@ -1,16 +1,17 @@
-import { useEffect, type MouseEvent, type MouseEventHandler, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useState, type MouseEvent, type MouseEventHandler, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { CaretDown, CaretUp } from "../../../ui/iconset";
 import { t } from "../../../i18n";
 import { taskbar } from "../../../platform/services";
 import { updateSettings } from "../../../settings/store";
 import { AppIcon } from "../../launcher/AppIcon";
 import { trayIcon, type TrayIcon } from "../model";
-import { panel, panelHeld, togglePanel, trayDrag } from "../panel";
+import { closePanel, panel, panelHeld, togglePanel, trayDrag } from "../panel";
 import { dropSlot, gridSlot } from "../panelModel";
 import { followWhite, startTray, trayFolded, trayPictures, trayState, trayWhite } from "../tray";
 import { demote, placeHidden, promote, shownSlot, splitTray } from "../trayModel";
 import { beyond } from "../position";
 import { barEdgeNow, useBarEdge } from "./barEdge";
+import { CrestMenu, ROWS, Row } from "./BarMenu";
 import { holdBriefly } from "./hold";
 import { Item, type ItemProps } from "./Item";
 import { startPress, pressDragged } from "./press";
@@ -127,7 +128,13 @@ export function Tray({
   const open = panel.use();
   const toggle: MouseEventHandler<HTMLButtonElement> = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    togglePanel({ kind: "tray" }, { x: r.x, w: r.width });
+    const show = () => togglePanel({ kind: "tray" }, { x: r.x, w: r.width });
+    if (!e.shiftKey) return show();
+    closePanel();
+    holdBriefly();
+    void taskbar.nativeTray().catch(() => false).then((opened) => {
+      if (!opened && !panel.get() && moreRef.current?.isConnected) show();
+    });
   };
   const more = t("Ausgeblendete Symbole anzeigen");
   const glyph = trayIcon(size);
@@ -161,6 +168,46 @@ export function Tray({
       <Item {...item("tray-more", more)} ref={moreRef} tile={tile(visible.length)} expanded={open?.content.kind === "tray"} width={slot} onClick={toggle} onContextMenu={onMenu}>
         {edge === "top" ? <CaretDown size={glyph} weight="regular" /> : <CaretUp size={glyph} weight="regular" />}
       </Item>
+    </>
+  );
+}
+
+/**
+ * The ^ button's right-click menu: on Windows 11, when Explorer's own overflow button is reachable, offers
+ * "Show Windows' hidden icons" above the Crest menu (#182); otherwise shows only the Crest menu.
+ */
+export function TrayMoreMenu({ close }: { close: () => void }) {
+  const [native, setNative] = useState(false);
+  useEffect(() => {
+    let live = true;
+    taskbar.nativeTrayAvailable().then(
+      (ok) => live && setNative(ok),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  // When the extra row appears after BarMenu's initial focus, move focus to it so keyboard navigation starts at the top.
+  useLayoutEffect(() => {
+    if (native) document.querySelector<HTMLElement>(`[role=menu]:not([inert]) ${ROWS}`)?.focus({ preventScroll: true });
+  }, [native]);
+  return (
+    <>
+      {native && (
+        <>
+          <Row
+            label={t("Ausgeblendete Symbole von Windows anzeigen")}
+            onClick={() => {
+              close();
+              holdBriefly();
+              void taskbar.nativeTray().catch(() => {});
+            }}
+          />
+          <div className="h-px bg-separator my-1" />
+        </>
+      )}
+      <CrestMenu close={close} />
     </>
   );
 }

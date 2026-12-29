@@ -12,7 +12,7 @@ import { altGrRisk, conflicts, keycaps, record, toolConflicts, type Holder, type
 import { keyText } from "./keyText";
 import { CONTEXTS, MAX_APP_RULES, addRule, newRule, ruleKey, type AppRule, type Behavior, type ScreenContext } from "./model";
 import { PANEL_SCALES, currentQuick, quickSize, stepScale, type QuickSize } from "./panelSize";
-import { activeToolHotkeys, hotkeyStatus, pauseHotkeys, takenByLauncher, toolHotkeyStatus, updateBehavior, usableHotkeys } from "./store";
+import { activeToolHotkeys, hotkeyStatus, pauseHotkeys, shortcutsByDesktop, takenByLauncher, toolHotkeyStatus, updateBehavior, usableHotkeys } from "./store";
 import { barWidgets } from "../taskbar/widgets";
 
 const contextLabel: Record<ScreenContext, string> = {
@@ -353,10 +353,11 @@ function useHotkey(kind: HotkeyKind) {
   const value = s.behavior.hotkeys[kind];
   const save = (text: string) => updateBehavior((b) => ({ hotkeys: { ...b.hotkeys, [kind]: text } }));
   const rec = useRecorder(kind, save);
+  const byDesktop = shortcutsByDesktop.use() && (kind === "open" || kind === "hide" || kind === "mic");
   const clash = conflicts(usableHotkeys(s), takenByLauncher(s))[kind];
   // AltGr is a Windows and Linux key; a Mac types its characters with Option alone.
   const altGr = !isMac && altGrRisk(kind, value);
-  return { s, status, value, save, rec, clash, altGr };
+  return { s, status, value, save, rec, byDesktop, clash, altGr };
 }
 
 /**
@@ -377,7 +378,7 @@ export function HotkeyField({ kind }: { kind: HotkeyKind }) {
 }
 
 function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
-  const { s, status, value, save, rec, clash, altGr } = useHotkey(kind);
+  const { s, status, value, save, rec, byDesktop, clash, altGr } = useHotkey(kind);
   const off =
     kind === "todoDone" && value
       ? !s.taskbar.enabled
@@ -386,6 +387,8 @@ function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
           ? t("Das Widget „Nächstes To-do“ ist nicht auf der Leiste; das Tastenkürzel wirkt, sobald du es hinzufügst")
           : undefined
       : undefined;
+  // The desktop's portal gives the keys (its own dialog and settings), so there is nothing to record here.
+  if (byDesktop) return <Row icon={icon} label={t(hotkeyLabel[kind])} hint={t("Das Tastenkürzel legt der Desktop fest, in seinen Einstellungen unter Tastenkürzel")} />;
   return (
     <Row icon={icon} label={t(hotkeyLabel[kind])} hint={shortcutHint({ error: rec.error, clash, status, altGr, off }, t(hotkeyHint[kind]))}>
       <ShortcutBox rec={rec} value={value} name={t(hotkeyLabel[kind])} onClear={() => save("")} />
@@ -399,6 +402,7 @@ function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
  */
 function ToolHotkeys() {
   const s = settings.use();
+  const byDesktop = shortcutsByDesktop.use();
   const [adding, setAdding] = useState<string | null>(null);
   const saved = s.behavior.toolHotkeys;
   // Tools in the dock that exist here (a removed plugin's shortcut stays saved but has no row).
@@ -410,7 +414,8 @@ function ToolHotkeys() {
       {rows.map((id) => (
         <ToolHotkeyRow key={id} id={id} adding={id === adding} onStop={() => setAdding(null)} />
       ))}
-      {free.length > 0 && (
+      {/* With the desktop choosing the keys (linux/shortcuts.rs) a new tool shortcut has no key to record; the ones saved before stay. */}
+      {free.length > 0 && !byDesktop && (
         <Row icon="keyboard" label={t("Tool direkt öffnen")} hint={t("Ein eigenes Tastenkürzel öffnet die Notch gleich auf einem Tool")}>
           <Select<string>
             value=""

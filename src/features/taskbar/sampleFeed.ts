@@ -129,6 +129,7 @@ export function sampleFeed(on: ClosedSettings["readings"]): BarFeed {
       { letter: "E:", name: "USB", total: 58 * 1024 ** 3, free: 31 * 1024 ** 3, removable: true, system: false },
     ],
     script: [{ id: "deploy", source: "deploy.sh", text: "Deploy 3/5", icon: "rocket", progress: 60, open: null, expires: null, at: Date.now() }],
+    plugin: [{ id: "tides", source: "Tides", text: "↓ 17:54", icon: "waves", progress: null, open: null, expires: null, at: Date.now() }],
     netSpark: { down: NET_DOWN, up: NET_UP },
     topApps: [
       { id: "code.exe", name: "Visual Studio Code", path: null, share: 12, mem: 1536 * 1024 ** 2 },

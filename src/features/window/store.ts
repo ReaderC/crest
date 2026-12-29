@@ -21,6 +21,8 @@ export function effectiveIdleStyle(idle: Settings["display"]["idleStyle"], behav
 
 /** Each shortcut's state for the settings; "duplicate" = an earlier Crest shortcut has the combination. */
 export const hotkeyStatus = createStore<Record<HotkeyKind, HotkeyState | "duplicate">>({ open: "active", hide: "unset", resize: "unset", find: "unset", mic: "unset", search: "unset", todoDone: "unset", translateSelection: "unset" });
+/** Open, hide and mic are held by the desktop (a Wayland session on Linux, linux/shortcuts.rs): there is no key to record. */
+export const shortcutsByDesktop = createStore<boolean>(false);
 /** The same for the tools' own shortcuts, by tool id; a tool that is off has none registered and no entry. */
 export const toolHotkeyStatus = createStore<Record<string, HotkeyState | "duplicate">>({});
 
@@ -93,6 +95,7 @@ function applyHotkeys() {
     .then(() => windowShell.applyHotkeys(config))
     .then((r) => {
       if (wasPaused) return;
+      shortcutsByDesktop.set(r.byDesktop === true);
       const status = (k: HotkeyKind) => (clash[k] ? "duplicate" : (r[k] ?? "unset"));
       hotkeyStatus.set({ open: status("open"), hide: status("hide"), resize: status("resize"), find: status("find"), mic: status("mic"), search: status("search"), todoDone: status("todoDone"), translateSelection: status("translateSelection") });
       toolHotkeyStatus.set(Object.fromEntries(tools.map(([id]) => [id, toolClash[id] ? "duplicate" : (r.tools?.[id] ?? "unset")])));
@@ -131,4 +134,9 @@ export function startWindowBehavior() {
   applyHotkeys();
   settings.subscribe(applyHotkeys);
   fullscreen.subscribe(applyHotkeys);
+  // The desktop let go of the keys it held: register them with the plugin, which the same set of keys would not otherwise cause.
+  windowShell.onPortalEnded(() => {
+    lastHotkeys = "";
+    applyHotkeys();
+  });
 }

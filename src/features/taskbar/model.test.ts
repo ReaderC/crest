@@ -302,6 +302,12 @@ test("a double click on the empty bar does nothing at first, and junk is repaire
   for (const v of ["x", 1, null, true]) assert.equal(normalizeTaskbar({ emptyDouble: v }).emptyDouble, "none");
 });
 
+test("the mouse's buttons leave the music alone on the empty bar until switched on (#160)", () => {
+  assert.equal(normalizeTaskbar({}).emptyMedia, false);
+  assert.equal(normalizeTaskbar({ emptyMedia: true }).emptyMedia, true);
+  for (const v of ["true", 1, null]) assert.equal(normalizeTaskbar({ emptyMedia: v }).emptyMedia, false);
+});
+
 test("the combine setting is repaired and defaults to one button per app", () => {
   assert.equal(normalizeTaskbar({}).combine, "always");
   for (const c of ["never", "full"]) assert.equal(normalizeTaskbar({ combine: c }).combine, c);

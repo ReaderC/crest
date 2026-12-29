@@ -8,7 +8,7 @@ import { GLOW_PIXEL, pixelGrid } from "../taskbar/window/glow";
 import { mapTile, openMeetingLink } from "../../platform/services";
 import { settings, updateSettings } from "../../settings/store";
 import { CENTRE, MAP_COLS, MAP_ROWS, RAIN_COLOURS, RAIN_RADII, hourIndex, mapTiles, normalizeRainRadius, rainBand, stepKm, type MapTile, type RainRadius } from "./rain";
-import { useRainMap } from "./store";
+import { mapWait, useRainMap } from "./store";
 
 /** Auto-play moves one hour on this often: slow enough to read each hour's map. */
 const PLAY_MS = 900;
@@ -20,10 +20,10 @@ const MASK = pixelGrid();
  * place ringed in the middle. Under it a slider over the hours
  * and, unless motion is reduced, a play button that loops through them.
  */
-export function RainMapView() {
-  const { map, failed } = useRainMap();
-  const { weather: place, rainRadius } = settings.use();
-  const tiles = useTiles(place?.lat, place?.lon, rainRadius);
+export function RainMapView({ place }: { place: { lat: number; lon: number } }) {
+  const { map, failed } = useRainMap(place);
+  const { rainRadius } = settings.use();
+  const tiles = useTiles(place.lat, place.lon, rainRadius);
   const still = useStill();
   const [hour, setHour] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -188,18 +188,20 @@ export function MapToggle({ on, onChange, className = "" }: { on: boolean; onCha
 }
 
 /** OpenStreetMap under the grid around a place: all of its tiles or none, so a half-drawn map never shows. Asked once per place and radius. */
-function useTiles(lat: number | undefined, lon: number | undefined, radius: RainRadius): (MapTile & { src: string })[] | null {
-  const key = lat === undefined || lon === undefined ? "" : `${lat},${lon},${radius}`;
+function useTiles(lat: number, lon: number, radius: RainRadius): (MapTile & { src: string })[] | null {
+  const key = `${lat},${lon},${radius}`;
   const [got, setGot] = useState<{ key: string; tiles: (MapTile & { src: string })[] } | null>(null);
   useEffect(() => {
-    if (lat === undefined || lon === undefined) return;
     let alive = true;
-    const { z, tiles } = mapTiles(lat, lon, stepKm(radius));
-    void Promise.all(tiles.map((t) => mapTile(z, t.x, t.y))).then((srcs) => {
-      if (alive && srcs.every((src) => src !== null)) setGot({ key, tiles: tiles.map((t, i) => ({ ...t, src: srcs[i]! })) });
-    });
+    const id = window.setTimeout(() => {
+      const { z, tiles } = mapTiles(lat, lon, stepKm(radius));
+      void Promise.all(tiles.map((t) => mapTile(z, t.x, t.y))).then((srcs) => {
+        if (alive && srcs.every((src) => src !== null)) setGot({ key, tiles: tiles.map((t, i) => ({ ...t, src: srcs[i]! })) });
+      });
+    }, mapWait(key));
     return () => {
       alive = false;
+      window.clearTimeout(id);
     };
   }, [key]);
   return got?.key === key ? got.tiles : null;

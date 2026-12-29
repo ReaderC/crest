@@ -81,4 +81,6 @@ test("Keep awake reaches the bar with the feed's stores, so its widget hears it 
   const line = (name: string) => src.match(new RegExp(`export const ${name} = \\{([^}]*)\\}`))?.[1].split(",").map((s) => s.trim()) ?? [];
   assert.ok(line("feedStores").includes("awake"));
   assert.ok(!line("panelStores").includes("awake"));
+  // The installed plugins too: the search offers their widget only with one that uses it, and at rest its click opens the first.
+  assert.ok(line("feedStores").includes("plugins"));
 });

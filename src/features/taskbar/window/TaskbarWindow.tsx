@@ -7,7 +7,7 @@ import { springs } from "../../../design/motion";
 import { t } from "../../../i18n";
 import { partInfo } from "../../../notch/row/partInfo";
 import type { PartId } from "../../../notch/row/parts";
-import { isNative } from "../../../platform/native";
+import { isNative, settingsWindow } from "../../../platform/native";
 import { BarRest } from "./BarRest";
 import { postFiles } from "../../../platform/drop";
 import { launcher, openCloudflareDashboard, openStripeDashboard, systemControls, taskbar } from "../../../platform/services";
@@ -18,11 +18,15 @@ import { AppIcon } from "../../launcher/AppIcon";
 import { useIcons } from "../../launcher/store";
 import { useThemedAccent } from "../../themes/store";
 import { convertMode } from "../../convert/mode";
+import { partPlugins } from "../../notices/pluginParts";
 import { awakeOn } from "../../overview/awake";
 import { awake, startAwake, stopAwake } from "../../overview/store";
+import { toolId } from "../../plugins/model";
+import { plugins } from "../../plugins/store";
 import { stepWallpaper } from "../../wallpapers/store";
 import { stopwatchActions, timerTab } from "../../timer/store";
 import { PREVIEW_CLOSE, PREVIEW_DELAY, bridge, zones as hitZones, type Rect } from "../autoHide";
+import { barFeed } from "../barStores";
 import { COMPACT_PAD, DRAG_REST, buttonBoxes, shiftMenu, WHEEL_STEP, appState, barArrow, barButtons, buttonAt, buttonIcon, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
 import { barGap, cornerButtons, groupBoxes, hitBoxes, itemGap, labelRise, tilePlaces, type Box } from "../look";
 import { barMargin, slideBy, toEdge } from "../position";
@@ -38,7 +42,7 @@ import { barStatus } from "../status";
 import { batteryGlyph, netGlyph, soundGlyph } from "../statusModel";
 import { barBadges, barDecor, decorPictures, trayFolded, trayState } from "../tray";
 import { appBadge, badgeShown, buttonDecor, type Progress } from "../decorModel";
-import type { FaceKey } from "../faceKeys";
+import { emptyKey, type FaceKey } from "../faceKeys";
 import { splitTray } from "../trayModel";
 import { hasWidgetMenu, isSys, isTool, isWidget, shownZones, sysOf, sysPrimaryOnly, toolOf, trashable, weatherWanted, widgetPanel, widgetScale, widgetTool } from "../widgets";
 import { toolInfo } from "../toolInfo";
@@ -63,7 +67,7 @@ import { PreviewCard } from "./Preview";
 import { RecentMenu } from "./RecentMenu";
 import { Status } from "./Status";
 import { SYS_INFO, SysButton } from "./SysItems";
-import { Tray, TrayDrop, trayLeave } from "./Tray";
+import { Tray, TrayDrop, TrayMoreMenu, trayLeave } from "./Tray";
 import { openUnread } from "./UnreadFaces";
 import { useAppFit } from "./useAppFit";
 import { useAutoHide } from "./useAutoHide";
@@ -85,13 +89,15 @@ export const primary = !isNative || getCurrentWebviewWindow().label === "taskbar
  * folder's, a folder's own, the Crest menu, the Recycle Bin's, the files opened last, the drives Eject can eject, the hotspot's, or a
  * widget's own.
  */
-type Menu = { kind: "app" | "list" | "window" | "group" | "move" | "folder"; b: BarButton } | { kind: "crest" } | { kind: "recycle" } | { kind: "recent" } | { kind: "eject" } | { kind: "hotspot" } | { kind: "widget"; id: PartId };
+type Menu = { kind: "app" | "list" | "window" | "group" | "move" | "folder"; b: BarButton } | { kind: "crest" } | { kind: "tray" } | { kind: "recycle" } | { kind: "recent" } | { kind: "eject" } | { kind: "hotspot" } | { kind: "widget"; id: PartId };
 /** An open menu, the button it opened from (null: a right click beside the buttons) and the span it opens over, CSS px. */
 type OpenMenu = Menu & { anchor: Element | null; x: number; w: number };
 /** The open preview card: the app's button, the span it opens over, CSS px, and whether a rest on the button or a click opened it. */
 type Card = { key: string; x: number; w: number; by: "hover" | "click" };
 /** The menu a right click opens on an app's button or cell: a folder's own, with Shift its window's or its group's (shiftMenu), else the app's. */
 const menuKind = (b: BarButton, shift: boolean) => (shift || b.folder ? shiftMenu(b) : "app");
+/** Whether an event is beside the buttons, on the bar or in the gap under it: not in a menu, a preview or the panel, or a list opened from it. */
+const beside = (e: { target: EventTarget }) => !(e.target as Element).closest("button, [role=menu], [role=dialog], [data-tray-panel], [data-notch-menu]");
 
 /*
  *   ╭──────────────────────────────────────────────────────────────╮
@@ -570,6 +576,12 @@ export function TaskbarWindow() {
     setError(null);
     setMenu(null);
     if (id === "unread") return openUnread(slot);
+    if (id === "plugin") {
+      // The plugin whose text is under the pointer, by keyboard the first. With no text the first that may show one, as opening it brings new ones.
+      const resting = partPlugins(plugins.get(), settings.get().tools)[0];
+      const tool = barFeed.get().plugin[slot ?? 0]?.open ?? (resting && toolId(resting.id));
+      return tool ? openTool(tool, button) : void settingsWindow.open("plugins").catch(() => {});
+    }
     if (key === "wallPrevious" || key === "wallNext") return void stepWallpaper(key === "wallNext" ? 1 : -1).catch(() => openTool("wallpapers", button));
     if (key === "weather") {
       if (primary) return openTool("weather", button);
@@ -941,8 +953,8 @@ export function TaskbarWindow() {
           tile={tilesFor(visible.length + 1)}
           tiles={tiles}
           more={trayMore}
-          // No menu of its own, as a widget: the Crest menu over the pointer.
-          onMenu={(e) => setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 })}
+          // On Windows 11 with Explorer's overflow button available, offers "Show Windows' hidden icons" above the Crest menu (#182).
+          onMenu={(e) => toggle({ kind: "tray" }, e.currentTarget)}
         />
       );
     }
@@ -1040,9 +1052,17 @@ export function TaskbarWindow() {
       // A double click there, as Windows' taskbar takes one: Show desktop or Task Manager when the setting says so. Not in the panel.
       onDoubleClick={(e) => {
         const act = s.taskbar.emptyDouble;
-        if (act === "none" || (e.target as Element).closest("button, [role=menu], [role=dialog], [data-tray-panel]")) return;
+        if (act === "none" || !beside(e)) return;
         holdBriefly();
         void taskbar.shell(act).catch(() => {});
+      }}
+      // The middle button and a mouse's side ones there, once the setting gives them the music. The press is taken away from WebView2,
+      // for which the middle one starts the autoscroll circle and the side ones are the browser's back and forward.
+      onPointerDown={(e) => {
+        const key = s.taskbar.emptyMedia && beside(e) ? emptyKey(e.button) : null;
+        if (!key) return;
+        e.preventDefault();
+        runFaceKey(key, () => {});
       }}
     >
       {/* On the closed notch's black, and always under Liquid Glass +, the bar and its menus keep the closed notch's ink whatever the theme (useBarSurface), and its zones keep their sides in any language. */}
@@ -1127,7 +1147,9 @@ export function TaskbarWindow() {
               title={
                 menu.kind === "crest"
                   ? t("Crest-Menü")
-                  : menu.kind === "recycle"
+                  : menu.kind === "tray"
+                    ? t("Ausgeblendete Symbole anzeigen")
+                    : menu.kind === "recycle"
                     ? t("Papierkorb")
                     : menu.kind === "recent"
                       ? t("Zuletzt geöffnet")
@@ -1148,6 +1170,8 @@ export function TaskbarWindow() {
             >
               {menu.kind === "crest" ? (
                 <CrestMenu close={closeMenu} />
+              ) : menu.kind === "tray" ? (
+                <TrayMoreMenu close={closeMenu} />
               ) : menu.kind === "recycle" ? (
                 <RecycleMenu close={closeMenu} anchor={menu.anchor instanceof HTMLElement ? spanOf(menu.anchor) : { x: menu.x, w: menu.w }} />
               ) : menu.kind === "recent" ? (

@@ -2,13 +2,15 @@
 // answer comes back as one of the search's actions. Only when the row is chosen; never more than the sentence and the catalog.
 
 import { t, tBackend } from "../../../i18n";
-import { PART_IDS } from "../../../notch/row/parts";
 import { secrets } from "../../../platform/services";
 import { settings } from "../../../settings/store";
 import { providerInfo, streamChat } from "../../ask/providers";
 import type { LauncherApp } from "../../launcher/apps";
+import { partNames } from "../../notices/pluginParts";
+import { plugins } from "../../plugins/store";
 import { allThemes } from "../../themes/store";
 import { BUILT_IN_THEMES } from "../../themes/themes";
+import { offeredWidgets } from "../widgets";
 import type { SearchAction } from "./model";
 import { SETTINGS } from "./settingsTable";
 import { askReady, askableTools, intentPrompt, parseIntent, type IntentCatalog } from "./understand";
@@ -29,7 +31,7 @@ const catalog = (): IntentCatalog => ({
   settings: SETTINGS,
   // Crest's own names only: the user's themes are matched here (parseIntent), plugins never named.
   themes: BUILT_IN_THEMES.map((th) => ({ id: th.id, name: th.name })),
-  widgets: PART_IDS,
+  widgets: offeredWidgets(settings.get().taskbar.zones, partNames(plugins.get()) !== ""),
   tools: askableTools(settings.get().tools.filter((x) => x.enabled).map((x) => x.id)),
   sections: SECTIONS,
 });

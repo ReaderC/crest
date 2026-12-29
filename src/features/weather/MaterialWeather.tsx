@@ -9,7 +9,7 @@ import { describe, type Forecast } from "./store";
 import { hourStart } from "./hours";
 import { windArrow } from "./wind";
 import { keepFit, weatherFit } from "./fit";
-import { LRM, WeatherIcon, mm, weekday } from "./WeatherView";
+import { LRM, WeatherIcon, mm, placeTitle, weekday } from "./WeatherView";
 import { MapToggle, RainMapView } from "./RainMap";
 
 // The place as the settings keep it, with the automatic flag that the search results do not carry.
@@ -23,12 +23,11 @@ type Place = NonNullable<Settings["weather"]>;
  *   ( Now 16 17 18 19 20 21 22 …                             )   the next hours
  *   [Today] [Thu] [Fri] [Sat] [Sun] [Mon] [Tue]                  seven day tiles
  */
-export function MaterialWeather({ data, place, onChangePlace }: { data: Forecast; place: Place; onChangePlace: () => void }) {
+export function MaterialWeather({ data, place, onChangePlace, rain, setRain }: { data: Forecast; place: Place; onChangePlace?: () => void; rain: boolean; setRain: (on: boolean) => void }) {
   const body = useRef<HTMLDivElement>(null);
   // The Standard size, for the first render only: the layout effect measures before anything is painted.
   const [fit, setFit] = useState(() => weatherFit(608, 232));
-  // The rain map beside the weather now, in place of the details, hours and days; only the notch reads it from Open-Meteo.
-  const [rain, setRain] = useState(false);
+  // The rain map goes beside the weather now, in place of the details, hours and days.
   const toggle = <MapToggle on={rain} onChange={setRain} className="size-6 bg-fill-1 aria-pressed:bg-secondary-container aria-pressed:text-on-secondary-container" />;
   useLayoutEffect(() => {
     const el = body.current;
@@ -55,7 +54,7 @@ export function MaterialWeather({ data, place, onChangePlace }: { data: Forecast
             <PlaceButton place={place} onChangePlace={onChangePlace} />
             {toggle}
           </div>
-          <RainMapView />
+          <RainMapView place={place} />
         </div>
       </div>
     );
@@ -100,16 +99,16 @@ function NowCard({ data, big }: { data: Forecast; big: boolean }) {
 }
 
 /** The place and the sun on one line, and under them humidity, feels like and wind; below 500 px wide only place and sun. */
-function PlaceButton({ place, onChangePlace }: { place: Place; onChangePlace: () => void }) {
+function PlaceButton({ place, onChangePlace }: { place: Place; onChangePlace?: () => void }) {
   return (
-    <button onClick={onChangePlace} className="pressable flex min-w-0 items-center gap-1 text-footnote font-semibold text-label" title={place.detail ? `${place.detail} · ${t("Ort ändern")}` : t("Ort ändern")}>
+    <button onClick={onChangePlace} disabled={!onChangePlace} className="pressable flex min-w-0 items-center gap-1 text-footnote font-semibold text-label" title={placeTitle(place.detail, onChangePlace)}>
       {place.auto ? <NavigationArrow size={12} weight="fill" className="shrink-0" /> : <MapPin size={12} weight="fill" className="shrink-0" />}
       <span className="truncate">{place.name}</span>
     </button>
   );
 }
 
-function SideBlock({ data, place, details, onChangePlace, toggle }: { data: Forecast; place: Place; details: boolean; onChangePlace: () => void; toggle: ReactNode }) {
+function SideBlock({ data, place, details, onChangePlace, toggle }: { data: Forecast; place: Place; details: boolean; onChangePlace?: () => void; toggle: ReactNode }) {
   const c = data.current;
   const today = data.daily[0];
   const button = (
