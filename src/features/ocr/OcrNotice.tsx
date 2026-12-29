@@ -14,7 +14,8 @@ import { sendOcrToTranslate } from "../translate/selection";
  * Recognised text in the closed notch: the tool's name as the title, the text scrolling
  * through once under it (store.ts times the card to that lap, then it goes). Clicking the
  * card (or expand) opens the tool with the whole text for editing; copy takes the whole
- * text, not the card's capped share, and says so in the notch; Translate hands the whole
+ * text, not the card's capped share, and says so in the notch (the card goes first: the
+ * "Text copied" alert ranks below it and would expire unseen behind it, failure included); Translate hands the whole
  * text to the Translate tool (memory only, its draft untouched) and opens it there. The error card opens and
  * copies the same way. Only the busy card does not open: there is nothing whole to show
  * yet, and its close button cancels the read instead.
@@ -42,7 +43,7 @@ export function ocrNotice(card: OcrCard, max: number) {
       actions: (
         <CardActions>
           {openable && (
-            <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(card.full ?? card.text).then(() => showOwnCopyNotice(), () => showOwnCopyNotice(false))}>
+            <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(card.full ?? card.text).then(() => { dismissOcrCard(card.id); showOwnCopyNotice(); }, () => { dismissOcrCard(card.id); showOwnCopyNotice(false); })}>
               <Copy size={12} weight="bold" />
             </NoticeButton>
           )}

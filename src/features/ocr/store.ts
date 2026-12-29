@@ -125,8 +125,10 @@ let generation = 0;
  * The card's close button, and opening the tool from it. Closing the recognising card cancels
  * the read: its answer must not bring a card back, or replace the text in the tool.
  */
-export function dismissOcrCard() {
+export function dismissOcrCard(id?: number) {
   const card = ocrCard.get();
+  // A copy finishing late takes down only its own card, never a newer one that replaced it.
+  if (id !== undefined && card?.id !== id) return;
   if (card?.state === "busy") {
     generation++;
     ocrState.set((s) => ({ ...s, busy: false }));

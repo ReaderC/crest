@@ -222,8 +222,10 @@ export function showTranslateCard(id: number, source: string, state: "done" | "e
  * The card's close button, and opening the tool from it. Only a busy card cancels its run: closing a done or
  * error card must not abort an unrelated translation (the tool's automatic one, or a newer run) behind it.
  */
-export function dismissSelection(keepPending = false) {
+export function dismissSelection(keepPending = false, id?: number) {
   const card = selectionCard.get();
+  // A copy finishing late takes down only its own card, never a newer one that replaced it.
+  if (id !== undefined && card?.id !== id) return;
   if (card) clearLive(card.id);
   window.clearTimeout(timer);
   cardPauses.clear();

@@ -178,7 +178,9 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     ask: !!ask,
     // Asked for by the shortcut just now: shows on the idle line too, like a question.
     // The card's title is the selected text itself: not while presenting, like the thumbnail.
-    translate: !!shownCard && !presenting,
+    // A copy alert is the answer to a click just made (a card's own copy button included): it goes
+    // over a waiting card for its moment, whose clock holds meanwhile, instead of expiring behind it.
+    translate: !!shownCard && !presenting && status?.kind !== "clip",
     saved: !urgentOnly && !!shot && !presenting,
     download: !urgentOnly && !!download && !presenting,
     status: !!status,

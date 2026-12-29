@@ -13,7 +13,8 @@ import { showOwnCopyNotice } from "../status/store";
  * A translation in the closed notch — the selection's, or one started by hand in the tool and left running:
  * the source as the title, the translation scrolling through once under it (selection.ts times the card to
  * that lap, then it goes). Clicking the card (or expand) opens the tool with the whole text; copy takes the
- * whole translation, not the card's capped share. The error card opens and copies the same way, so a failure
+ * whole translation, not the card's capped share, and the card goes so the "Text copied" alert (which ranks
+ * below it and would expire unseen behind it, failure included) can show. The error card opens and copies the same way, so a failure
  * can be read whole and handed to whoever fixes it. Only the busy card does not open: there is nothing whole
  * to show yet, and its close button cancels the translation instead.
  */
@@ -42,7 +43,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
       actions: (
         <CardActions>
           {openable && (
-            <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(done ? (card.full ?? card.text) : card.text).then(() => showOwnCopyNotice(), () => showOwnCopyNotice(false))}>
+            <NoticeButton label={t("Kopieren")} onClick={() => void navigator.clipboard.writeText(done ? (card.full ?? card.text) : card.text).then(() => { dismissSelection(false, card.id); showOwnCopyNotice(); }, () => { dismissSelection(false, card.id); showOwnCopyNotice(false); })}>
               <Copy size={12} weight="bold" />
             </NoticeButton>
           )}
