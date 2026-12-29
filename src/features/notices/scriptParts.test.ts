@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_SCRIPT_PARTS, applyPart, livePart, nextExpiry, type PartMessage } from "./scriptParts.ts";
+import { MAX_SCRIPT_PARTS, applyPart, livePart, nextExpiry, partAt, type PartMessage } from "./scriptParts.ts";
 
 const m = (id: string, o: Partial<PartMessage> = {}): PartMessage => ({ id, source: "CI", text: id, clear: false, ...o });
 
@@ -33,4 +33,17 @@ test("ttl", () => {
   assert.deepEqual(applyPart(list, m("x"), 7000).map((p) => p.id), ["long", "x"]);
   assert.equal(nextExpiry([]), null);
   assert.equal(applyPart([], m("forever"), 0)[0].expires, null);
+});
+
+test("the part under the pointer, the room between two split halfway", () => {
+  // 40, 100 and 20 px wide with 10 between: the second starts at 50, the third at 160.
+  const at = (x: number | null, rtl = false) => partAt(x, [40, 100, 20], 10, rtl);
+  assert.deepEqual([at(0), at(44), at(46), at(154), at(156), at(179)], [0, 0, 1, 1, 2, 2]);
+  // Past either end the last one there.
+  assert.deepEqual([at(-20), at(500)], [0, 2]);
+  // Right to left the first is at the right end.
+  assert.deepEqual([at(179, true), at(136, true), at(134, true), at(0, true)], [0, 0, 1, 2]);
+  // By keyboard, or while nothing shows, there is none.
+  assert.equal(at(null), null);
+  assert.equal(partAt(3, [], 10, false), null);
 });

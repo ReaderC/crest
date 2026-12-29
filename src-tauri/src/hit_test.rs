@@ -241,6 +241,8 @@ const POLL: Duration = Duration::from_millis(16);
 /// the next poll near the notch is fast again.
 const POLL_FAR: Duration = Duration::from_millis(50);
 const FAR: f64 = 160.0;
+/// How often the app in front is asked for while the pointer rests on the notch. On a Mac, where asking costs more, not on every pass.
+const NOTE_EVERY: Duration = Duration::from_millis(if cfg!(windows) { 0 } else { 500 });
 /// Leaving focus mode: this many clicks on the notch, each within the double-click time of the one before, as the page counts the
 /// clicks that enter it. Windows' own setting; elsewhere the usual default.
 const EXIT_CLICKS: u32 = 3;
@@ -456,6 +458,8 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
     // Taken here on the main thread; the poll must not ask it again (see geometry).
     #[cfg(windows)]
     let Ok(hwnd) = window.hwnd().map(|h| h.0 as isize) else { return };
+    #[cfg(not(windows))]
+    let hwnd = 0;
     thread::spawn(move || {
         // `None` forces a defined state on the first pass.
         let mut last_inside: Option<bool> = None;
@@ -466,6 +470,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
         let mut drag_from: Option<(f64, f64)> = None;
         let mut drag_active = false;
         let mut clicks = Clicks::new(double_click_gap());
+        let mut asked = Instant::now();
         let mut far = false;
         #[cfg(windows)]
         let mut zoned_inside = HashMap::new();
@@ -556,9 +561,14 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
             #[cfg(windows)]
             let (inside, on_pet) =
                 if (inside || on_pet) && (crate::display::covered(hwnd) || (dragging && window_moving())) { (false, false) } else { (inside, on_pet) };
-            let ignore = !inside && !on_pet && !*state.pinned.lock().unwrap();
-            if (on_pet && !last_on_pet) || (inside && last_inside != Some(true)) {
-                crate::remember_foreground(&window);
+            let held = *state.pinned.lock().unwrap();
+            let ignore = !inside && !on_pet && !held;
+            // The app in front is noted as the pointer comes on, and followed while it rests there: a pinned notch pastes into the one
+            // in front by then. Not while the page holds the notch open: Windows Hello's dialog is in front then.
+            let came = (on_pet && !last_on_pet) || (inside && last_inside != Some(true));
+            if came || ((inside || on_pet) && !held && asked.elapsed() >= NOTE_EVERY) {
+                crate::remember_foreground(&window, (!came).then_some(hwnd));
+                asked = Instant::now();
             }
             if on_pet != last_on_pet {
                 let _ = window.emit("notch://pet-hover", on_pet);

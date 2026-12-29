@@ -1,19 +1,20 @@
 import { useEffect, useState } from "react";
 import { Plus, X } from "../../ui/iconset";
 import { t } from "../../i18n";
-import { PART_IDS } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
 import { settings, updateSettings, type Settings } from "../../settings/store";
 import { localEvents } from "../calendar/store";
 import { clocks } from "../clocks/store";
 import { isZone } from "../clocks/zones";
 import { Select, SubSwitch, TextField } from "../../ui/controls";
+import { partNames } from "../notices/pluginParts";
 import { setMusic } from "../now-playing/music";
+import { plugins } from "../plugins/store";
 import { shownIds } from "../usage/cards";
 import { CRYPTO_COINS, TOOL_BUTTONS, stockSymbol, variantOf, type SysItem, type ToolItem, type Zone } from "./model";
 import { setTaskbar } from "./store";
 import { toolInfo } from "./toolInfo";
-import { addableSys, addableTools, addWidget, barWidgets, clockHasSeconds, isSys, isTool, isWidget, removeWidget, sysOf, toolOf, toolShown, type Removable } from "./widgets";
+import { addableSys, addableTools, addWidget, barWidgets, clockHasSeconds, isSys, isTool, isWidget, offeredWidgets, removeWidget, sysOf, toolOf, toolShown, type Removable } from "./widgets";
 import { SYS_INFO } from "./window/SysItems";
 
 /*
@@ -49,6 +50,7 @@ export function WidgetOptions({ id }: { id: Removable }) {
   const zoned = isZone(clocks.use()[0]);
   const hasLocalCalendar = localEvents.use((list) => list.length > 0);
   const needs = widgetNeeds(s, zoned, hasLocalCalendar);
+  const pluginNames = plugins.use(partNames);
   const crypto = variantOf(s.taskbar.variants, "crypto");
   const switches =
     id === "clock" ? (
@@ -84,7 +86,9 @@ export function WidgetOptions({ id }: { id: Removable }) {
         ? !toolShown(toolOf(id), s.tools) && t("In der Notch ausgeschaltet")
         : id === "crypto" && crypto !== "coin"
           ? t(crypto === "stock" ? "Symbol wie bei Yahoo Finance, etwa VWCE.DE" : "Aus dem Depot")
-          : needs[id];
+          : id === "plugin"
+            ? pluginNames
+            : needs[id];
   return (
     <div className="flex min-w-0 items-center gap-3">
       {(switches || caption) && (
@@ -124,7 +128,8 @@ export function StockField({ value }: { value: string }) {
 export function AddWidget({ zone }: { zone: Zone }) {
   const zones = settings.use().taskbar.zones;
   const on = barWidgets(zones);
-  const off: Exclude<Removable, ToolItem | SysItem>[] = PART_IDS.filter((id) => !on.includes(id));
+  const hasPlugins = plugins.use(partNames) !== "";
+  const off: Exclude<Removable, ToolItem | SysItem>[] = offeredWidgets(zones, hasPlugins).filter((id) => !on.includes(id));
   for (const id of ["tray", "status", "crest"] as const) if (!Object.values(zones).some((items) => items.includes(id))) off.push(id);
   if (!off.length) return null;
   return (

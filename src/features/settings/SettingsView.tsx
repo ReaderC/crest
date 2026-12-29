@@ -62,6 +62,7 @@ import { Contours } from "./Contours.tsx";
 import { brandOf, styledPoints } from "../system/hero";
 import { MorphPath } from "../system/Morph";
 import { diagnosticsText } from "./diagnostics";
+import { leaveNews, useSettingsNews } from "./newsStore";
 import { cascades, scopeOptions, shellLayout, showsHeaderTitle } from "./shell";
 import { cascadeDelay } from "../../ui/cascade";
 import { foldEntry, searchSettings, type Folded, type SearchEntry } from "./search";
@@ -69,9 +70,9 @@ import { SearchedContext, SearchIndexContext } from "./searchIndex";
 import { github } from "../github/store";
 import { leetcode } from "../leetcode/store";
 import { settings, updateAsk, updateSettings, type AskProvider } from "../../settings/store";
-import { Button, Group, RoomyContext, Row, Segmented, Select, Slider, StyleCards, SubSwitch, Switch, TextField } from "../../ui/controls";
+import { Button, Group, NewDot, NewsContext, RoomyContext, Row, Segmented, Select, Slider, StyleCards, SubSwitch, Switch, TextField } from "../../ui/controls";
 import type { RowSymbol } from "../../ui/materialNames";
-import { BAR_ONLY, PET_IDS, PET_SIZE, closedLyrics, closedLyricsPatch, type ClosedSettings, type PartId, type PetId } from "../../notch/row/parts";
+import { BAR_ONLY, PET_IDS, PET_SIZE, closedLyrics, closedLyricsPatch, type ClosedSettings, type EyesColor, type PartId, type PetId } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
 import { PetArt } from "../../notch/pet/Nest";
 import { PET_NAMES } from "../../notch/pet/art";
@@ -98,6 +99,7 @@ import { CloudflareSettings } from "../cloudflare/CloudflareSettings";
 import { LeetcodeSettings } from "../leetcode/LeetcodeSettings";
 import { CalendarSettings } from "../calendar/CalendarSettings";
 import { NoticesSettings } from "../notices/NoticesSettings";
+import { partNames } from "../notices/pluginParts";
 import { WindowSettings } from "../window/WindowSettings";
 import { keycaps } from "../window/hotkeys";
 import { keyText } from "../window/keyText";
@@ -131,7 +133,7 @@ import { PomeloMain, PomeloSchemaPage } from "../pomelo/PomeloSettings";
 import { loadSchema, pomeloOffered, schema } from "../pomelo/store";
 import { engine, loadEngine } from "../files/store";
 
-type PageId =
+export type PageId =
   | "general"
   | "display"
   | "window"
@@ -206,9 +208,29 @@ function usePomeloPages(): NavPage[] {
   return [POMELO_MAIN, ...own];
 }
 
+/** The dot of a page with something new, which shrinks away once that page was left. */
+function PageDot({ shown, className }: { shown: boolean; className: string }) {
+  return (
+    <AnimatePresence initial={false}>
+      {shown && (
+        <motion.span
+          className={`flex ${className}`}
+          initial={{ opacity: 0, transform: "scale(0.5)" }}
+          animate={{ opacity: 1, transform: "scale(1)" }}
+          exit={{ opacity: 0, transform: "scale(0.5)" }}
+          transition={springs.snappy}
+        >
+          <NewDot />
+        </motion.span>
+      )}
+    </AnimatePresence>
+  );
+}
+
 /** The switch between the scopes, in the window's title row (or the demo's panel). */
 export function ScopeSwitch({ scopes }: { scopes: Scope[] }) {
   const { scope } = savedPage.use();
+  const news = Object.keys(useSettingsNews()).map((page) => scopeOf(page as PageId));
   const label: Record<Scope, string> = { notch: t("Notch"), taskbar: t("Taskleiste"), pomelo: t("Pomelo") };
   return (
     <Segmented
@@ -216,7 +238,16 @@ export function ScopeSwitch({ scopes }: { scopes: Scope[] }) {
       label={t("Einstellungen")}
       value={scope}
       onChange={(next) => savedPage.set((s) => ({ ...s, scope: next }))}
-      options={scopes.map((value) => ({ value, label: label[value] }))}
+      options={scopes.map((value) => ({
+        value,
+        label: (
+          <>
+            {label[value]}
+            {/* In the segment's own padding, so the switch keeps its width. The open scope's navigation has its dots. */}
+            <PageDot shown={value !== scope && news.includes(value)} className="absolute -end-2.5 -top-0.5" />
+          </>
+        ),
+      }))}
     />
   );
 }
@@ -524,6 +555,15 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
     </label>
   );
 
+  // A page keeps its dots while it is open. One passed on the way to another, or opened behind the search's results, was not seen.
+  const news = useSettingsNews();
+  useEffect(() => {
+    if (searching) return;
+    const opened = performance.now();
+    return () => void (performance.now() - opened > 500 && leaveNews(page));
+  }, [page, searching]);
+  const newHere = useMemo(() => new Set((news[page] ?? []).map((label) => t(label))), [news, page, lang]);
+
   const scopePages = pages.filter((p) => scopeOf(p.id) === scopeOf(page));
   // Material's items: pills with their name in the list, round icons in the rail and the row on top.
   const item = compact ? "size-10 shrink-0 justify-center" : "h-12 shrink gap-3 px-3 text-start text-body font-medium";
@@ -546,7 +586,7 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
             key={p.id}
             onClick={() => show(p.id)}
             aria-current={active ? "page" : undefined}
-            aria-label={compact ? name : undefined}
+            aria-label={compact ? (news[p.id] ? `${name}, ${t("Neu")}` : name) : undefined}
             title={compact ? name : undefined}
             className={`pressable relative flex items-center rounded-full ${item} ${active ? "text-on-secondary-container" : "text-label-2"}`}
           >
@@ -561,6 +601,7 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
             )}
             <p.icon size={20} weight={active ? "fill" : "bold"} className="relative shrink-0" style={iconColors ? { color: hueVar(p.hue) } : undefined} />
             {!compact && <span className="relative">{name}</span>}
+            <PageDot shown={!!news[p.id]} className={compact ? "absolute end-1.5 top-1.5" : "relative ms-auto"} />
           </button>
         );
       })}
@@ -614,7 +655,13 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
             : { initial: { opacity: 0 }, animate: { opacity: 1, transition: content.enter } })}
           exit={{ opacity: 0, transition: content.exit }}
         >
-          {searching ? found : <PageContent page={page} lang={lang} />}
+          {searching ? (
+            found
+          ) : (
+            <NewsContext value={newHere}>
+              <PageContent page={page} lang={lang} />
+            </NewsContext>
+          )}
         </motion.div>
       </AnimatePresence>
     </div>
@@ -707,7 +754,9 @@ export function SettingsView({ chrome }: { chrome?: Chrome }) {
                 {active && <motion.span layoutId="settings-page" className="absolute inset-0 rounded-[8px] bg-fill-2" transition={springs.snappy} />}
                 <p.icon size={15} weight={active ? "fill" : "bold"} className="relative shrink-0" style={iconColors ? { color: hueVar(p.hue) } : undefined} />
                 {/* Wraps like the bug report below: "Apps und Fenster" is longer than the column in most languages. */}
-                <span className="relative leading-tight">{pageName(p)}</span>
+                <span className="relative flex-1 leading-tight">{pageName(p)}</span>
+                {/* Closer to the name than the icon is: a long one pushes the dot into the item's padding, never out of the item. */}
+                <PageDot shown={!!news[p.id]} className="relative -ms-1" />
               </button>
             );
           })}
@@ -1474,6 +1523,22 @@ function Display() {
       >
         <Switch label={t("Augen in der Notch")} checked={s.closed.eyes} onChange={(eyes) => updateSettings((cur) => ({ closed: { ...cur.closed, eyes } }))} />
       </Row>
+      {s.closed.eyes && (
+        <Row icon="palette" label={t("Farbe")} hint={t("Mit Cover nehmen die Augen die Farbe des Covers an, solange Musik läuft, sonst sind sie weiß")}>
+          <Segmented<EyesColor>
+            id="eyes-color"
+            label={t("Farbe")}
+            size="sm"
+            value={s.closed.eyesColor}
+            onChange={(eyesColor) => updateSettings((cur) => ({ closed: { ...cur.closed, eyesColor } }))}
+            options={[
+              { value: "accent", label: t("Akzent") },
+              { value: "cover", label: t("Cover") },
+              { value: "white", label: t("Weiß") },
+            ]}
+          />
+        </Row>
+      )}
       <Row icon="linear_scale" label={t("Fortschritt auf der Linie")} hint={t("Zeigt, wie weit das Lied ist, solange Musik läuft")}>
         <Switch label={t("Fortschritt auf der Linie")} checked={s.closed.lineProgress} onChange={(lineProgress) => updateSettings((cur) => ({ closed: { ...cur.closed, lineProgress } }))} />
       </Row>
@@ -1732,7 +1797,8 @@ function ClosedParts() {
   // Only these always show; battery, power and temperature can be missing, so they cannot keep the part alone. The network
   // counts too, so the part can show only the download and upload speed (issue #11).
   const mainReadings = ["cpu", "ram", "gpu", "net"] as const;
-  const shown = c.order.filter((id) => !BAR_ONLY.includes(id) && !(isMac && NO_MAC_PARTS.has(id)) && !(isLinux && NO_LINUX_PARTS.has(id)));
+  const pluginNames = plugins.use(partNames);
+  const shown = c.order.filter((id) => !BAR_ONLY.includes(id) && !(isMac && NO_MAC_PARTS.has(id)) && !(isLinux && NO_LINUX_PARTS.has(id)) && (id !== "plugin" || pluginNames));
   const readingsOn = mainReadings.filter((k) => c.readings[k]).length;
   const iconColors = useIconColors();
   // What a part shows nothing without; the part itself says so while it is on.
@@ -1758,6 +1824,8 @@ function ClosedParts() {
         {shown.map((id) => {
           const { label, icon: I, hue } = partInfo[id];
           const on = c.parts[id];
+          // The plugins that use the part, also while it is off: its name alone does not say them.
+          const note = id === "plugin" ? pluginNames : on && needs[id];
           return (
             <Reorder.Item
               key={id}
@@ -1773,9 +1841,9 @@ function ClosedParts() {
             >
               <DotsSixVertical size={13} weight="bold" className="-ms-1 text-label-4 transition-colors group-hover:text-label-3" />
               <I size={15} weight="bold" className={on && iconColors ? "" : on ? "text-label-2" : "text-label-4"} style={on && iconColors ? { color: hueVar(hue) } : undefined} />
-              <span className={`flex-1 text-body select-none ${on ? "text-label" : "text-label-3"}`}>
+              <span className={`flex-1 text-body select-none ${id === "plugin" ? "min-w-0 truncate" : ""} ${on ? "text-label" : "text-label-3"}`}>
                 {t(label)}
-                {on && needs[id] && <span className="ms-2 text-caption text-label-3">{needs[id]}</span>}
+                {note && <span className="ms-2 text-caption text-label-3">{note}</span>}
               </span>
               <div onPointerDown={(e) => e.stopPropagation()} className="flex items-center gap-3">
                 {on && id === "readings" &&

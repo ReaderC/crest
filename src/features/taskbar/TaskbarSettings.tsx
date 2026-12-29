@@ -83,9 +83,9 @@ export function TaskbarSwitch() {
   );
 }
 
-/** Taskbar → General: the bar on or off, whether it slides away when a window touches it, what a double click beside its buttons does, and where the system icons it leaves out are. */
+/** Taskbar → General: the bar on or off, whether it slides away when a window touches it, what a double click and the other mouse buttons beside its buttons do, and where the system icons it leaves out are. */
 export function TaskbarGeneral() {
-  const { enabled, autoHide, activeScreenOnly, hideAlways, hideMotion, windowAnimation, shape, emptyDouble, flashing, wheelVolume, batteryPercent, statusIcons, allScreens, appsOn, clockAll, winKeys } = settings.use().taskbar;
+  const { enabled, autoHide, activeScreenOnly, hideAlways, hideMotion, windowAnimation, shape, emptyDouble, emptyMedia, flashing, wheelVolume, batteryPercent, statusIcons, allScreens, appsOn, clockAll, winKeys } = settings.use().taskbar;
   // The Store package cannot hand the Windows keys to the bar (Rust keys.rs): no switch there.
   const store = update.use().store;
   // Bars that stay up with auto-hide on (Rust front.rs `stays_up`), read as the page opens and when the switch changes.
@@ -218,6 +218,13 @@ export function TaskbarGeneral() {
       </Row>
       <Row icon="volume_up" label={<span className="whitespace-normal">{t("Mausrad ändert die Lautstärke")}</span>} hint={t("Über einer App ihre eigene, sonst die von Windows. Über Status immer")}>
         <Switch label={t("Mausrad ändert die Lautstärke")} checked={wheelVolume} onChange={(on) => setTaskbar({ wheelVolume: on })} />
+      </Row>
+      <Row
+        icon="music_note"
+        label={<span className="whitespace-normal">{t("Maustasten steuern die Musik")}</span>}
+        hint={t("Auf einer freien Stelle: Die mittlere Taste spielt ab oder pausiert, die Seitentasten gehen zum vorherigen und nächsten Titel")}
+      >
+        <Switch label={t("Maustasten steuern die Musik")} checked={emptyMedia} onChange={(on) => setTaskbar({ emptyMedia: on })} />
       </Row>
       <Row icon="battery_full" label={t("Akkustand in Prozent")} hint={t("Neben dem Akku in Status und in der Version Klassisch des Akku-Widgets")}>
         <Switch label={t("Akkustand in Prozent")} checked={batteryPercent} onChange={(on) => setTaskbar({ batteryPercent: on })} />

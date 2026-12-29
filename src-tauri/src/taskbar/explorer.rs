@@ -453,6 +453,17 @@ pub(crate) fn on_show(hwnd: HWND) -> bool {
     true
 }
 
+/// Re-hides Explorer's taskbars if Crest is currently hiding them (for example right after Windows 11's native hidden-icons
+/// flyout closes). Never blocks on `SCAN` and never hides a taskbar given back from outside.
+pub(crate) fn rehide_if_hidden() -> bool {
+    let Some(mut scan) = try_lock() else { return false };
+    if scan.mode == Mode::Hidden && !given_back(record_now()) && guarded(&mut scan) {
+        post(&taskbars(shell_pid()), SW_HIDE);
+        super::tray::raise();
+    }
+    true
+}
+
 /// Explorer has made its taskbars anew (`TaskbarCreated`, mod.rs): while Crest hides them, the new ones are hidden too, with the
 /// auto-hide the record calls Crest's set again, unless the taskbar was given back from outside. False when `SCAN` is taken, as
 /// `on_show`.

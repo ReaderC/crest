@@ -64,3 +64,37 @@ test("a sound file picked again under its old name is the one the notch plays (#
   await page.pickSoundFile(() => {});
   assert.equal(await plays(), "[ping, edited]");
 });
+
+test("an app's notice plays its own sound, and Windows' sound goes off only for the apps Crest plays one for (#276)", async () => {
+  const apps: Record<string, string> = { teams: "Teams", mail: "Mail", chat: "Chat", old: "Old" };
+  const notices = { ...NOTICE_DEFAULTS, enabled: true, apps, sounds: { teams: "knock", chat: "off", old: "zap" }, rules: { old: "mute" } };
+  saved.set("settings", JSON.stringify({ notices, presentation: {} }));
+  const own = fakes("notch", () => {});
+  let arrive = (_: object) => {}, muted: unknown[] = [];
+  Object.assign(own.noticeSource, {
+    status: async () => ({ access: "allowed", mode: "event-log" }),
+    onNotice: (handler: typeof arrive) => void (arrive = handler),
+    sounds: async (...sent: unknown[]) => void (muted = sent),
+  });
+  Object.assign(globalThis, { apps: own });
+  const notch = (await import(`${storeUrl}?apps`)) as typeof import("./store");
+  const settled = () => new Promise((done) => setTimeout(done));
+  const heard = async (appId: string) => {
+    played.length = 0;
+    arrive({ source: "windows", appId, appName: apps[appId.toLowerCase()], title: "T", body: "B", at: 0 });
+    await settled();
+    return [...played];
+  };
+  notch.startNotices();
+  await settled();
+  // No sound for every app: only the one with its own loses Windows'. A muted app keeps Windows', whatever its own.
+  assert.deepEqual(muted, [true, ["teams"]]);
+  assert.deepEqual([await heard("Teams"), await heard("mail"), await heard("chat"), await heard("old")], [["knock"], [], [], []]);
+  // With one for every app, the app set to Off is silent here and has Windows' back.
+  own.settings.set((s) => ({ ...s, notices: { ...notices, sound: "ding" } }));
+  assert.deepEqual(muted, [true, ["teams", "mail"]]);
+  assert.deepEqual([await heard("Teams"), await heard("mail"), await heard("chat")], [["knock"], ["ding"], []]);
+  notch.setAppSound("TEAMS", null);
+  assert.deepEqual(await heard("teams"), ["ding"]);
+  notch.dismissPop();
+});

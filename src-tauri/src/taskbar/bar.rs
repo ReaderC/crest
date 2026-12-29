@@ -318,7 +318,7 @@ pub(super) fn reveal(app: &AppHandle, window: WebviewWindow) {
     let _ = app.run_on_main_thread(move || {
         // Every show of every bar comes through here, so no thread can show a new bar before this.
         display::keep_out_of_alt_tab(&window);
-        let _ = window.show();
+        display::show_unfocused(&window);
         let _ = window.set_ignore_cursor_events(true);
         display::raise_topmost(&window);
         // The notch goes back above the bar.

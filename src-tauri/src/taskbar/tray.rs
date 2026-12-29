@@ -94,6 +94,23 @@ static STORE: Mutex<Store> = Mutex::new(Store { icons: Vec::new(), pending_versi
 /// The menu a right click asked for: its app's process, the bar that sent the click and how many of the app's pop-up menus are
 /// open. Set by `taskbar_tray_click`, taken by `on_menu` and `on_front` from the bar's thread (mod.rs) when the menu is over.
 static MENU: Mutex<Option<Menu>> = Mutex::new(None);
+/// Windows 11 native hidden-icons flyout session (#182): pauses display.rs foreground raising while Explorer's overflow flyout
+/// is opening or visible, and ends immediately once it hides, cloaks, closes, or Explorer restarts.
+static NATIVE_PANEL: Mutex<Option<NativePanel>> = Mutex::new(None);
+/// Fast-path check for display.rs and mod.rs so normal ticks take no lock while no native overflow session is active.
+static NATIVE_PAUSED: AtomicBool = AtomicBool::new(false);
+/// Cached Windows 11 check (build >= 22000).
+static IS_WIN11: OnceLock<bool> = OnceLock::new();
+
+/// Maximum time to wait for Explorer's overflow window to appear after UI Automation Invoke succeeds.
+const NATIVE_OPEN_GRACE: Duration = Duration::from_millis(1500);
+const OVERFLOW_CLASS: &str = "TopLevelWindowForOverflowXamlIsland";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum NativePanel {
+    Opening { shell: u32, since: Instant },
+    Open { shell: u32, hwnd: isize },
+}
 
 struct Menu {
     owner: u32,
@@ -190,6 +207,60 @@ fn menu() -> MutexGuard<'static, Option<Menu>> {
     MENU.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn native_lock() -> MutexGuard<'static, Option<NativePanel>> {
+    NATIVE_PANEL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Windows 11 starts at build 22000; Windows 10 has no XAML overflow island.
+fn is_win11_build(build: u32) -> bool {
+    build >= 22000
+}
+
+fn is_windows_11() -> bool {
+    *IS_WIN11.get_or_init(|| is_win11_build(crate::terminal::windows_build()))
+}
+
+/// Pure state transition for the native overflow pause in display.rs (#182): ends as soon as the tray spy stops, Explorer
+/// restarts (shell pid changes or becomes 0), the opening grace period expires without the flyout showing, or the open flyout
+/// hides/cloaks/closes.
+fn next_native_state(
+    state: Option<NativePanel>,
+    spy_on: bool,
+    current_shell: u32,
+    tracked_visible: bool,
+    visible_overflow: Option<isize>,
+    elapsed: Duration,
+) -> Option<NativePanel> {
+    let state = state?;
+    if !spy_on || current_shell == 0 {
+        return None;
+    }
+    match state {
+        NativePanel::Opening { shell, since } => {
+            if current_shell != shell {
+                return None;
+            }
+            if let Some(hwnd) = visible_overflow {
+                Some(NativePanel::Open { shell, hwnd })
+            } else if elapsed < NATIVE_OPEN_GRACE {
+                Some(NativePanel::Opening { shell, since })
+            } else {
+                None
+            }
+        }
+        NativePanel::Open { shell, hwnd } => {
+            if current_shell != shell {
+                return None;
+            }
+            if tracked_visible {
+                Some(NativePanel::Open { shell, hwnd })
+            } else {
+                visible_overflow.map(|other| NativePanel::Open { shell, hwnd: other })
+            }
+        }
+    }
+}
+
 /// A window handle from the payload, 32 bits from 32- and 64-bit apps alike: widened with its sign, as Windows does.
 fn handle(v: u32) -> HWND {
     HWND(v as i32 as isize as _)
@@ -280,6 +351,223 @@ pub async fn taskbar_tray_images(keys: Vec<String>) -> HashMap<String, Option<St
     })
     .await
     .unwrap_or_default()
+}
+
+/// Whether Windows 11's own hidden-icons overflow button is currently reachable on Explorer's taskbar (#182).
+/// Always false off Windows 11 or when Crest's tray is not running.
+#[tauri::command]
+pub async fn taskbar_tray_native_available() -> bool {
+    if !wanted() || !is_windows_11() {
+        return false;
+    }
+    tauri::async_runtime::spawn_blocking(has_windows_overflow).await.unwrap_or(false)
+}
+
+/// Opens Windows 11's own hidden-icons overflow flyout via Explorer's button (#182). UI Automation can wait on Explorer, so it
+/// runs off the bar, main and tray threads.
+#[tauri::command]
+pub async fn taskbar_tray_native() -> bool {
+    if !wanted() || !is_windows_11() {
+        return false;
+    }
+    tauri::async_runtime::spawn_blocking(native_panel).await.unwrap_or(false)
+}
+
+fn with_com_mta<T>(f: impl FnOnce() -> T) -> Option<T> {
+    use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let uninit = if hr.is_ok() {
+        true
+    } else if hr == RPC_E_CHANGED_MODE {
+        false
+    } else {
+        return None;
+    };
+    let out = f();
+    if uninit {
+        unsafe { CoUninitialize() };
+    }
+    Some(out)
+}
+
+fn has_windows_overflow() -> bool {
+    with_com_mta(|| find_windows_overflow().is_some()).unwrap_or(false)
+}
+
+fn native_panel() -> bool {
+    with_com_mta(|| open_windows_overflow().is_some()).unwrap_or(false)
+}
+
+// Windows 11's overflow owns the original clicks, including those for icons that never re-register. Never choose a button by
+// position or translated name.
+fn find_windows_overflow() -> Option<(u32, windows::Win32::UI::Accessibility::IUIAutomationElement)> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants};
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+
+    if !is_windows_11() {
+        return None;
+    }
+    let tray = explorer::explorer_tray()?;
+    let shell = window_pid(tray);
+    unsafe {
+        let bridge = FindWindowExW(Some(tray), None, w!("Windows.UI.Composition.DesktopWindowContentBridge"), PCWSTR::null()).ok()?;
+        if shell == 0 || window_pid(bridge) != shell {
+            return None;
+        }
+        let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        let root = ui.ElementFromHandle(bridge).ok()?;
+        let items = root.FindAll(TreeScope_Descendants, &ui.CreateTrueCondition().ok()?).ok()?;
+        let walker = ui.RawViewWalker().ok()?;
+        let mut target = None;
+        for i in 0..items.Length().ok()? {
+            let button = items.GetElement(i).ok()?;
+            if button.CurrentAutomationId().ok()? != "SystemTrayIcon" || button.CurrentClassName().ok()? != "SystemTray.NormalButton" {
+                continue;
+            }
+            // The language selector has the same class and automation id.
+            let mut next = walker.GetFirstChildElement(&button);
+            for _ in 0..8 {
+                let Ok(child) = next else { break };
+                if child.CurrentAutomationId().ok()? == "InnerTextBlock" && child.CurrentName().ok()? == "\u{e971}" {
+                    if target.is_some() {
+                        return None;
+                    }
+                    target = Some(button);
+                    break;
+                }
+                next = walker.GetNextSiblingElement(&child);
+            }
+        }
+        let button = target?;
+        if button.CurrentProcessId().ok()? as u32 != shell || explorer::explorer_tray()? != tray {
+            return None;
+        }
+        Some((shell, button))
+    }
+}
+
+fn open_windows_overflow() -> Option<()> {
+    use windows::Win32::UI::Accessibility::{IUIAutomationInvokePattern, UIA_InvokePatternId};
+
+    let (shell, button) = find_windows_overflow()?;
+    {
+        let mut guard = native_lock();
+        *guard = Some(NativePanel::Opening { shell, since: Instant::now() });
+        NATIVE_PAUSED.store(true, Ordering::Release);
+    }
+    let invoked = unsafe {
+        let _ = AllowSetForegroundWindow(shell);
+        button.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).ok().and_then(|p| p.Invoke().ok())
+    };
+    if invoked.is_none() {
+        clear_native_panel(false);
+        return None;
+    }
+    // Keep Explorer's own taskbar hidden if invoking its overflow nudged it visible.
+    let _ = explorer::rehide_if_hidden();
+    Some(())
+}
+
+fn overflow_visible(hwnd: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+    (unsafe { IsWindow(Some(hwnd)).as_bool() && IsWindowVisible(hwnd).as_bool() }) && !super::tasks::cloaked(hwnd)
+}
+
+fn visible_overflow_for(shell: u32) -> Option<isize> {
+    if shell == 0 {
+        return None;
+    }
+    // EnumWindows reaches XAML island windows in Explorer's shell band; FindWindowExW skips them on Windows 11 26H2.
+    crate::display::top_windows()
+        .into_iter()
+        .find(|&hwnd| window_pid(hwnd) == shell && overflow_visible(hwnd) && crate::display::class_name(hwnd) == OVERFLOW_CLASS)
+        .map(|hwnd| hwnd.0 as isize)
+}
+
+fn clear_native_panel(rehide: bool) {
+    let was_some = {
+        let mut guard = native_lock();
+        let was = guard.take().is_some();
+        NATIVE_PAUSED.store(false, Ordering::Release);
+        was
+    };
+    if was_some && rehide {
+        let _ = explorer::rehide_if_hidden();
+    }
+}
+
+fn reconcile_native_panel() -> bool {
+    let spy_on = SPY.load(Ordering::SeqCst) != 0;
+    let current_shell = explorer::shell_pid();
+    let now = Instant::now();
+    let (was_some, active) = {
+        let mut guard = native_lock();
+        let was = guard.is_some();
+        let next = match *guard {
+            None => None,
+            Some(state) => {
+                let tracked_visible = match state {
+                    NativePanel::Open { shell, hwnd } => {
+                        let h = HWND(hwnd as _);
+                        window_pid(h) == shell && overflow_visible(h)
+                    }
+                    NativePanel::Opening { .. } => false,
+                };
+                let visible_overflow = if tracked_visible { None } else { visible_overflow_for(current_shell) };
+                let elapsed = match state {
+                    NativePanel::Opening { since, .. } => now.saturating_duration_since(since),
+                    NativePanel::Open { .. } => Duration::ZERO,
+                };
+                next_native_state(Some(state), spy_on, current_shell, tracked_visible, visible_overflow, elapsed)
+            }
+        };
+        *guard = next;
+        let active = next.is_some();
+        NATIVE_PAUSED.store(active, Ordering::Release);
+        (was, active)
+    };
+    if was_some && !active {
+        let _ = explorer::rehide_if_hidden();
+    }
+    active
+}
+
+/// While Windows 11's overflow flyout opened from Crest is visible, it and any context menu opened from it must stay above the
+/// bar and notch (display.rs, #182). Ends automatically when the flyout hides, cloaks, closes, or Explorer restarts.
+pub(crate) fn native_panel_visible() -> bool {
+    if !NATIVE_PAUSED.load(Ordering::Acquire) {
+        return false;
+    }
+    reconcile_native_panel()
+}
+
+/// Tracks Explorer's overflow window events from the taskbar thread (mod.rs `on_event`) so the pause ends as soon as the flyout
+/// hides, cloaks or is destroyed, and Explorer's taskbar stays hidden afterwards.
+pub(super) fn on_native_event(event: u32, hwnd: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED};
+    if !NATIVE_PAUSED.load(Ordering::Acquire) {
+        return;
+    }
+    let h = hwnd.0 as isize;
+    if event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_UNCLOAKED {
+        let opening = matches!(*native_lock(), Some(NativePanel::Opening { .. }));
+        if opening && crate::display::class_name(hwnd) == OVERFLOW_CLASS {
+            let _ = reconcile_native_panel();
+        }
+    } else if matches!(event, EVENT_OBJECT_HIDE | EVENT_OBJECT_CLOAKED | EVENT_OBJECT_DESTROY) {
+        let matches_tracked = matches!(*native_lock(), Some(NativePanel::Open { hwnd: open, .. }) if open == h);
+        if matches_tracked {
+            let _ = reconcile_native_panel();
+        }
+    }
+}
+
+/// Ends any active native overflow pause immediately (called on Explorer's `TaskbarCreated` restart and when the tray stops).
+pub(super) fn end_native_panel() {
+    clear_native_panel(true);
 }
 
 /// A click on the icon `key` (`TrayIcon.key`) at `rect`, in the calling bar's CSS px, or the pointer resting on it ("hover")
@@ -467,6 +755,7 @@ unsafe fn appear() {
 /// `TaskbarCreated` only when one did not (`UNHEARD`) and add theirs again to the tray now first. Told for nothing, some add a
 /// second icon each time, which stays in Windows' tray once Crest has quit (#121).
 unsafe fn vanish(spy: HWND) {
+    end_native_panel();
     unsafe { taskband::vanish(spy) };
     let _ = unsafe { DestroyWindow(spy) };
     SPY.store(0, Ordering::SeqCst);
@@ -1245,5 +1534,40 @@ mod tests {
         assert_eq!(should_reregister(Some(0x1234), Some(1)), Some(0x1234));
         assert_eq!(should_reregister(Some(0x1234), None), Some(0x1234));
         assert_eq!(should_reregister(None, Some(1)), None);
+    }
+
+    #[test]
+    fn native_overflow_requires_windows_11_build() {
+        assert!(!is_win11_build(0));
+        assert!(!is_win11_build(19045)); // Windows 10 22H2
+        assert!(is_win11_build(22000)); // Windows 11 21H2
+        assert!(is_win11_build(26300)); // Windows 11 26H2
+    }
+
+    #[test]
+    fn native_overflow_pause_ends_on_close_timeout_spy_stop_and_explorer_restart() {
+        let start = Instant::now();
+        let opening = Some(NativePanel::Opening { shell: 100, since: start });
+        // Stays paused while waiting for the flyout within the opening grace window.
+        assert_eq!(next_native_state(opening, true, 100, false, None, Duration::from_millis(200)), opening);
+        // Promotes to Open as soon as Explorer's overflow window appears.
+        let open = next_native_state(opening, true, 100, false, Some(0x500), Duration::from_millis(200));
+        assert_eq!(open, Some(NativePanel::Open { shell: 100, hwnd: 0x500 }));
+        // Times out if the flyout never appears.
+        assert_eq!(next_native_state(opening, true, 100, false, None, NATIVE_OPEN_GRACE), None);
+        // Ends Opening immediately if Explorer restarts (pid changes or drops to 0).
+        assert_eq!(next_native_state(opening, true, 200, false, Some(0x600), Duration::from_millis(100)), None);
+        assert_eq!(next_native_state(opening, true, 0, false, None, Duration::from_millis(100)), None);
+        // Stays Open while the tracked flyout stays visible and uncloaked.
+        assert_eq!(next_native_state(open, true, 100, true, None, Duration::ZERO), open);
+        // Follows a recreated overflow window under the same Explorer PID.
+        assert_eq!(next_native_state(open, true, 100, false, Some(0x501), Duration::ZERO), Some(NativePanel::Open { shell: 100, hwnd: 0x501 }));
+        // Ends as soon as the flyout hides/cloaks/closes.
+        assert_eq!(next_native_state(open, true, 100, false, None, Duration::ZERO), None);
+        // Ends immediately if Explorer restarts meanwhile (new PID or 0), even if another window exists.
+        assert_eq!(next_native_state(open, true, 200, true, Some(0x600), Duration::ZERO), None);
+        assert_eq!(next_native_state(open, true, 0, true, None, Duration::ZERO), None);
+        // Ends immediately if Crest's tray spy stops.
+        assert_eq!(next_native_state(open, false, 100, true, Some(0x500), Duration::ZERO), None);
     }
 }

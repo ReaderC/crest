@@ -26,6 +26,8 @@ export interface NoticeSettings {
   quiet: { on: boolean; from: string; to: string };
   /** Keyed by lower-case app id. */
   rules: Record<string, NoticeRule>;
+  /** The apps with a sound of their own instead of `sound`, keyed as `rules`; "off" leaves the app Windows' sound. */
+  sounds: Record<string, NoticeSoundSetting>;
   /** Apps seen so far (lower-case id → name), so a rule can be set before the app's next notice. */
   apps: Record<string, string>;
 }
@@ -40,6 +42,7 @@ export const NOTICE_DEFAULTS: NoticeSettings = {
   soundFile: "",
   quiet: { on: false, from: "22:00", to: "07:00" },
   rules: {},
+  sounds: {},
   apps: {},
 };
 
@@ -68,6 +71,8 @@ export function normalizeNotices(saved: unknown): NoticeSettings {
   const q = isObj(s.quiet) ? s.quiet : {};
   const rules: Record<string, NoticeRule> = {};
   if (isObj(s.rules)) for (const [k, v] of Object.entries(s.rules)) if (RULES.includes(v as NoticeRule) && v !== "show") rules[k.toLowerCase()] = v as NoticeRule;
+  const sounds: Record<string, NoticeSoundSetting> = {};
+  if (isObj(s.sounds)) for (const [k, v] of Object.entries(s.sounds)) if (SOUNDS.includes(v as string)) sounds[k.toLowerCase()] = v as NoticeSoundSetting;
   const apps: Record<string, string> = {};
   if (isObj(s.apps)) for (const [k, v] of Object.entries(s.apps).slice(-MAX_APPS)) if (typeof v === "string") apps[k.toLowerCase()] = v;
   return {
@@ -80,12 +85,18 @@ export function normalizeNotices(saved: unknown): NoticeSettings {
     soundFile: typeof s.soundFile === "string" ? s.soundFile.slice(0, 260) : d.soundFile,
     quiet: { on: bool(q.on, d.quiet.on), from: time(q.from, d.quiet.from), to: time(q.to, d.quiet.to) },
     rules,
+    sounds,
     apps,
   };
 }
 
 export function ruleFor(rules: Record<string, NoticeRule>, appId: string): NoticeRule {
   return rules[appId.toLowerCase()] ?? "show";
+}
+
+/** The sound of an app's notice as it pops up: its own, or the one for every app. */
+export function soundFor(s: Pick<NoticeSettings, "sound" | "sounds">, appId: string): NoticeSoundSetting {
+  return s.sounds[appId.toLowerCase()] ?? s.sound;
 }
 
 /** Whether `now` (minutes after midnight) falls in [from, to). A window that crosses midnight wraps; from = to is empty. */
@@ -126,4 +137,10 @@ export function rememberApp(apps: Record<string, string>, appId: string, name: s
 export function setRule(rules: Record<string, NoticeRule>, appId: string, rule: NoticeRule): Record<string, NoticeRule> {
   const { [appId.toLowerCase()]: _, ...rest } = rules;
   return rule === "show" ? rest : { ...rest, [appId.toLowerCase()]: rule };
+}
+
+/** Sets an app's own sound; null, the one for every app, is stored as no entry. */
+export function setSound(sounds: Record<string, NoticeSoundSetting>, appId: string, sound: NoticeSoundSetting | null): Record<string, NoticeSoundSetting> {
+  const { [appId.toLowerCase()]: _, ...rest } = sounds;
+  return sound === null ? rest : { ...rest, [appId.toLowerCase()]: sound };
 }

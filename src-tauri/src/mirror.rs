@@ -278,7 +278,7 @@ fn sync(app: &AppHandle, mirrors: &mut Vec<Mirror>) {
         if show != m.shown {
             m.shown = show;
             if show {
-                let _ = m.window.show();
+                display::show_unfocused(&m.window);
                 display::stack(&m.window);
                 // Only after show(): it fails on a window that was never shown. Clicks always go through; hover is read here.
                 let _ = m.window.set_ignore_cursor_events(true);

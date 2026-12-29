@@ -170,8 +170,8 @@ const ICON_PX: Record<LauncherIconSize, number> = { small: 24, medium: 32, large
 /** A saved icon size, medium for anything else. */
 export const normalizeIconSize = (raw: unknown): LauncherIconSize => (raw === "small" || raw === "large" ? raw : "medium");
 
-/** A Launcher cell: its icon and its width, CSS px. With the names, room for a short one under the icon; without, just around it. */
+/** A Launcher cell: its icon and its width, CSS px. With the names, room for a short one under the icon; without, a square around it (#150). */
 export const launcherCell = (size: LauncherIconSize, names: boolean): { icon: number; width: number } => {
   const icon = ICON_PX[size];
-  return { icon, width: icon + (names ? 44 : 20) };
+  return { icon, width: icon + (names ? 44 : 16) };
 };

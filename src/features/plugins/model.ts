@@ -12,7 +12,16 @@ export interface PluginManifest {
   icon: string;
   entry: string;
   size: { w: number; h: number };
-  permissions: { network: string[]; storage: boolean; notices: boolean };
+  permissions: Permissions;
+}
+
+/** `part`: a short text in the closed row and on the bar. */
+export interface Permissions { network: string[]; storage: boolean; notices: boolean; part: boolean }
+
+/** What `next` asks for and the installed version did not (null: none installed), so the confirmation can say "new" beside it. */
+export function addedPermissions(next: Permissions, had: Permissions | null): (keyof Permissions)[] {
+  if (!had) return [];
+  return (["network", "storage", "notices", "part"] as const).filter((k) => (k === "network" ? next.network.some((d) => !had.network.includes(d)) : next[k] && !had[k]));
 }
 
 /** The API version a page talks (`crest: 1` in every message). */
@@ -65,6 +74,7 @@ export type PluginRequest =
   | { type: "storage.set"; key: string; value: unknown }
   | { type: "fetch"; url: string; method?: string; headers?: Record<string, string>; body?: string }
   | { type: "notify"; title: string; body?: string }
+  | { type: "part"; entries: unknown[] }
   | { type: "resize"; w: number; h: number };
 
 /** `ignore`: not a Crest message, or one without an id to answer; `error`: answered with the code. */
@@ -90,8 +100,12 @@ const headers = (v: unknown) => isPlain(v) && Object.keys(v).length <= 16 && Obj
 const method = (v: unknown) => typeof v === "string" && METHODS.includes(v);
 
 type Check = (v: unknown) => boolean;
-/** Per type: its fields, each with its check and whether it must be there. Anything else in a message refuses it. */
-const SPEC: Record<PluginRequest["type"], Record<string, [Check, boolean]>> = {
+/** Fields, each with its check and whether it must be there. Any other field refuses the whole. */
+type Spec = Record<string, [Check, boolean]>;
+const fits = (o: Record<string, unknown>, spec: Spec) =>
+  Object.keys(o).every((k) => Object.hasOwn(spec, k)) && Object.entries(spec).every(([k, [check, required]]) => (o[k] === undefined ? !required : check(o[k])));
+/** The fields per type; the entries of `part` are checked by partEntries, which knows the time. */
+const SPEC: Record<PluginRequest["type"], Spec> = {
   hello: {},
   theme: {},
   "storage.keys": {},
@@ -100,6 +114,7 @@ const SPEC: Record<PluginRequest["type"], Record<string, [Check, boolean]>> = {
   "storage.set": { key: [key, true], value: [json, true] },
   fetch: { url: [str(2048, 1), true], method: [method, false], headers: [headers, false], body: [str(64 * 1024), false] },
   notify: { title: [str(80, 1), true], body: [str(300), false] },
+  part: { entries: [Array.isArray, true] },
   resize: { w: [finite, true], h: [finite, true] },
 };
 
@@ -110,12 +125,7 @@ export function parseRequest(data: unknown): Parsed {
   const idOk = (typeof id === "number" && Number.isSafeInteger(id) && id >= 0) || (typeof id === "string" && id.length > 0 && id.length <= 64);
   if (!idOk) return { kind: "ignore" };
   if (typeof type !== "string" || !Object.hasOwn(SPEC, type)) return { kind: "error", id, error: "unknown-type" };
-  const spec = SPEC[type as PluginRequest["type"]];
-  if (Object.keys(rest).some((k) => !Object.hasOwn(spec, k))) return { kind: "error", id, error: "bad-field" };
-  for (const [k, [check, required]] of Object.entries(spec)) {
-    const v = rest[k];
-    if (v === undefined ? required : !check(v)) return { kind: "error", id, error: "bad-field" };
-  }
+  if (!fits(rest, SPEC[type as PluginRequest["type"]])) return { kind: "error", id, error: "bad-field" };
   const req = { type, ...rest } as PluginRequest;
   // Only plain JSON is stored, whatever structured clone carried.
   if (req.type === "storage.set") req.value = JSON.parse(JSON.stringify(req.value));
@@ -127,15 +137,41 @@ export function permitted(req: PluginRequest, m: PluginManifest): boolean {
   if (req.type.startsWith("storage.")) return m.permissions.storage;
   if (req.type === "fetch") return m.permissions.network.length > 0;
   if (req.type === "notify") return m.permissions.notices;
+  if (req.type === "part") return m.permissions.part;
   return true;
 }
 
-/** Notices a plugin may show: at most NOTICE_MAX in NOTICE_WINDOW_MS. `times` is the plugin's own list. */
+/** One line for the closed row and the bar, from `crest.part`: it shows until `until`, in milliseconds since 1970. */
+export interface PartEntry { text: string | null; progress: number | null; until: number }
+
+/** Entries in one `crest.part`, the length of a text (as MAX_PART_TEXT in src-tauri/src/notify_wire.rs) and how far ahead one may end. */
+export const PART_ENTRIES = 64;
+export const PART_TEXT = 48;
+const PART_AHEAD_MS = 14 * 24 * 60 * 60_000;
+const ENTRY: Spec = { text: [str(PART_TEXT), false], progress: [(v) => finite(v) && (v as number) >= 0 && (v as number) <= 100, false], until: [finite, true] };
+
+/** The entries as Crest keeps them, or null when one is wrong: over already, too far ahead, out of order or with nothing to show. */
+export function partEntries(entries: unknown[], now: number): PartEntry[] | null {
+  if (entries.length > PART_ENTRIES) return null;
+  const out: PartEntry[] = [];
+  for (const e of entries) {
+    if (!isPlain(e) || !fits(e, ENTRY)) return null;
+    const { text = "", progress = null, until } = e as { text?: string; progress?: number; until: number };
+    const entry = { text: plainText(text) || null, progress, until };
+    if (entry.text === null && progress === null) return null;
+    if (until <= now || until > now + PART_AHEAD_MS || until < (out.at(-1)?.until ?? 0)) return null;
+    out.push(entry);
+  }
+  return out;
+}
+
+/** Notices and `crest.part` calls a plugin may make in NOTICE_WINDOW_MS. `times` is the plugin's own list. */
 export const NOTICE_MAX = 3;
+export const PART_MAX = 10;
 export const NOTICE_WINDOW_MS = 60_000;
-export function allowNotice(times: number[], now: number): boolean {
+export function allowNotice(times: number[], now: number, max = NOTICE_MAX): boolean {
   while (times.length && now - times[0] >= NOTICE_WINDOW_MS) times.shift();
-  if (times.length >= NOTICE_MAX) return false;
+  if (times.length >= max) return false;
   times.push(now);
   return true;
 }

@@ -51,7 +51,7 @@ TLS is rustls on Linux, so there is no `libssl-dev`. `npm run tauri dev` and `ca
 
 A Wayland client cannot place its own window or read the pointer, so on a Wayland session Crest runs through XWayland (`GDK_BACKEND=x11`, set in `main.rs`). `CREST_WAYLAND=1` keeps native Wayland, where the notch will not stay at the screen edge. The Rust side of the port is `src-tauri/src/linux/`, which mirrors `macos/`; call sites reach either through the `native` alias in `lib.rs`. The app does not look for updates on Linux (`latest.json` has no Linux entry).
 
-Global shortcuts (Settings, Window) are X11 key grabs, and on a Wayland session they did not work from other apps on GNOME 50: the notch opens by hover or from the tray icon instead. The `GlobalShortcuts` portal is the way to make them work there; it is not done yet.
+Global shortcuts (Settings, Window) are X11 key grabs, and on a Wayland session they did not work from other apps on GNOME 50: the notch opens by hover or from the tray icon instead. On a Wayland session whose desktop has the `GlobalShortcuts` portal, open and close, hide and show and the microphone go through it instead (`src-tauri/src/linux/shortcuts.rs`), but only when the desktop knows Crest as an app: it needs an installed desktop entry named `io.github.andrealo20.crest.desktop` (`~/.local/share/applications/` does for a build you run yourself, with `NoDisplay=true` and any `Exec=`). Without one the plugin's shortcuts stay.
 
 ### Microsoft Store build
 
@@ -74,7 +74,7 @@ The Store build never updates itself: the updater plugin is not loaded, and Sett
 
 ### Releasing
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`). First write the notes: an entry for the version at the top of `src/changelog.json` (the app's What's new screen), `docs/releases/v0.2.0.md` (shown on the release page) and, for a feature release, the README's "New in" section. Then bump the version, commit and push; the bump refuses to run while the changelog entry or the release notes file is missing:
+Releases are built by GitHub Actions (`.github/workflows/release.yml`). First write the notes: an entry for the version at the top of `src/changelog.json` (the app's What's new screen), `docs/releases/v0.2.0.md` (shown on the release page) and, for a feature release, the README's "New in" section. List its new settings in `src/features/settings/news.ts` in place of the last ones: they get a red dot. Then bump the version, commit and push; the bump refuses to run while the changelog entry or the release notes file is missing:
 
 ```bash
 npm run bump 0.2.0

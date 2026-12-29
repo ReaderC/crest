@@ -6,10 +6,12 @@ import { pluginApi } from "../../platform/services";
 import { requestSize, sizeOverride } from "../../notch/size";
 import { design } from "../../design/design";
 import { activeTheme } from "../themes/store";
+import { withPart } from "../notices/pluginParts";
 import { receivePluginNotice } from "../notices/store";
 import { lang, t } from "../../i18n";
 import { Empty } from "../../ui/controls";
-import { API, THEME_TOKENS, allowNotice, clampSize, pageUrl, pageVars, parseRequest, permitted, plainText, toolId, type PluginManifest, type PluginRequest } from "./model";
+import { API, PART_MAX, THEME_TOKENS, allowNotice, clampSize, pageUrl, pageVars, parseRequest, partEntries, permitted, plainText, toolId, type PluginManifest, type PluginRequest } from "./model";
+import { pluginParts } from "./store";
 
 /** The theme as a page gets it: the style, the tokens as the browser computes them, forced colours included, and the font. */
 function themeTokens(): Record<string, string> {
@@ -29,7 +31,7 @@ const MAX_FETCHES = 4;
 
 /** Answers one checked request. Errors are short codes the page gets as the message of a rejected promise. */
 function handler(m: PluginManifest) {
-  const notices: number[] = [];
+  const notices: number[] = [], parts: number[] = [];
   let fetching = 0;
   return async (req: PluginRequest): Promise<unknown> => {
     if (!permitted(req, m)) throw "permission";
@@ -60,6 +62,13 @@ function handler(m: PluginManifest) {
         if (!title) throw "bad-field";
         if (!allowNotice(notices, Date.now())) throw "rate-limited";
         receivePluginNotice({ source: "plugin", appId: toolId(m.id), appName: m.name, title, body: plainText(req.body ?? ""), at: Date.now() });
+        return null;
+      }
+      case "part": {
+        const entries = partEntries(req.entries, Date.now());
+        if (!entries) throw "bad-field";
+        if (!allowNotice(parts, Date.now(), PART_MAX)) throw "rate-limited";
+        pluginParts.set((saved) => withPart(saved, m.id, entries));
         return null;
       }
       case "resize": {

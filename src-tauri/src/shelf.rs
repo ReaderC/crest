@@ -14,7 +14,7 @@ use windows::core::HSTRING;
 use windows::Win32::Foundation::{GlobalFree, HWND};
 use windows::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL};
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-use windows::Win32::System::Ole::{IDropSource, OleInitialize, OleUninitialize, CF_UNICODETEXT, DROPEFFECT_COPY, DROPEFFECT_LINK};
+use windows::Win32::System::Ole::{IDropSource, OleInitialize, OleUninitialize, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{ILFree, SHCreateDataObject, SHDoDragDrop, SHParseDisplayName};
 
@@ -22,11 +22,16 @@ use windows::Win32::UI::Shell::{ILFree, SHCreateDataObject, SHDoDragDrop, SHPars
 /// left button is still down over a shelf card.
 #[tauri::command]
 pub async fn shelf_drag_out(paths: Vec<String>, text: Option<String>, window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+    drag_out(paths, text, DROPEFFECT_COPY | DROPEFFECT_LINK, window, app).await
+}
+
+/// The drag itself, for the Clipboard's entries too (clipboard.rs `clipboard_drag_out`).
+pub(crate) async fn drag_out(paths: Vec<String>, text: Option<String>, effects: DROPEFFECT, window: WebviewWindow, app: AppHandle) -> Result<(), String> {
     let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
     let (tx, rx) = tokio::sync::oneshot::channel();
     // OLE drag and drop needs the UI thread; its modal loop keeps the window responsive.
     app.run_on_main_thread(move || {
-        let _ = tx.send(drag(HWND(hwnd as _), &paths, text.as_deref()));
+        let _ = tx.send(drag(HWND(hwnd as _), &paths, text.as_deref(), effects));
     })
     .map_err(|e| e.to_string())?;
     rx.await.map_err(|e| e.to_string())?
@@ -40,13 +45,13 @@ pub async fn shelf_clipboard_text() -> String {
         .unwrap_or_default()
 }
 
-fn drag(hwnd: HWND, paths: &[String], text: Option<&str>) -> Result<(), String> {
+fn drag(hwnd: HWND, paths: &[String], text: Option<&str>, effects: DROPEFFECT) -> Result<(), String> {
     unsafe {
         // Balanced below; a second call on the already initialised UI thread only counts up.
         let ole = OleInitialize(None).is_ok();
         let result = (|| {
             let data = if paths.is_empty() { text_object(text.unwrap_or_default())? } else { files_object(paths)? };
-            SHDoDragDrop(Some(hwnd), &data, None::<&IDropSource>, DROPEFFECT_COPY | DROPEFFECT_LINK)
+            SHDoDragDrop(Some(hwnd), &data, None::<&IDropSource>, effects)
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         })();

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NOTICE_DEFAULTS, MAX_APPS, inQuiet, minutes, normalizeNotices, quietNow, rememberApp, route, ruleFor, setRule } from "./rules.ts";
+import { NOTICE_DEFAULTS, MAX_APPS, inQuiet, minutes, normalizeNotices, quietNow, rememberApp, route, ruleFor, setRule, setSound, soundFor } from "./rules.ts";
 import { HISTORY, addNotice, appOpens, removeApp, removeToasts, type Notice } from "./history.ts";
 import { duration, noticeText, popLine, shortTime } from "./format.ts";
 
@@ -13,6 +13,17 @@ test("rule lookup is case-insensitive and defaults to show", () => {
   assert.equal(ruleFor(rules, "CLI:CI"), "hide");
   assert.equal(ruleFor(rules, "other"), "show");
   assert.deepEqual(setRule(rules, "MICROSOFT.TEAMS", "show"), { "cli:ci": "hide" });
+});
+
+test("an app's own sound, looked up whatever the case, or the one for every app (#276)", () => {
+  const sounds = setSound(setSound({}, "Microsoft.Teams", "knock"), "cli:ci", "off");
+  const s = { sound: "ding" as const, sounds };
+  assert.deepEqual(["microsoft.teams", "CLI:CI", "other"].map((id) => soundFor(s, id)), ["knock", "off", "ding"]);
+  assert.deepEqual(setSound(sounds, "MICROSOFT.TEAMS", null), { "cli:ci": "off" });
+  // The rule is another entry: a muted app stays in the history and keeps its sound for when it shows again.
+  const muted = { ...NOTICE_DEFAULTS, ...s, enabled: true, rules: { "microsoft.teams": "mute" as const } };
+  assert.equal(route("Microsoft.Teams", muted, { presenting: false, now: 12 * 60 }), "history");
+  assert.equal(soundFor(muted, "Microsoft.Teams"), "knock");
 });
 
 test("routing", () => {
@@ -84,6 +95,10 @@ test("normalizing saved settings", () => {
   );
   assert.equal(normalizeNotices({ soundFile: "Ping.mp3" }).soundFile, "Ping.mp3");
   assert.equal(normalizeNotices({ soundFile: 7 }).soundFile, "");
+  // No app has a sound of its own in settings saved before there were any; one this version does not know is dropped.
+  assert.deepEqual(normalizeNotices({ enabled: true, rules: { a: "mute" } }).sounds, {});
+  assert.deepEqual(normalizeNotices({ sounds: { A: "knock", b: "off", c: "file", d: "loud", e: 3 } }).sounds, { a: "knock", b: "off", c: "file" });
+  assert.deepEqual(normalizeNotices({ sounds: "ding" }).sounds, {});
 });
 
 test("apps seen", () => {

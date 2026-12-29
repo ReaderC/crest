@@ -5,7 +5,7 @@ import { t } from "../../i18n";
 import { fontEpoch } from "../../notch/row/measure";
 import { nav } from "../../notch/nav";
 import { secrets } from "../../platform/services";
-import { PART_IDS, type PartId } from "../../notch/row/parts";
+import type { PartId } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
 import { settings, type Settings } from "../../settings/store";
 import type { RowSymbol } from "../../ui/materialNames";
@@ -13,6 +13,8 @@ import { Button, Group, Row, Segmented, Select, Switch } from "../../ui/controls
 import { localEvents } from "../calendar/store";
 import { clocks } from "../clocks/store";
 import { normalizeZones } from "../clocks/zones";
+import { partNames } from "../notices/pluginParts";
+import { plugins } from "../plugins/store";
 import { SearchIndexContext } from "../settings/searchIndex";
 import { liveSupport } from "../../notch/glass/live";
 import { darkInk, useClosedInk } from "../themes/store";
@@ -25,7 +27,7 @@ import { statusPill } from "./statusModel";
 import { setTaskbar } from "./store";
 import { UnreadPicks } from "./UnreadPicks";
 import { StockField, widgetNeeds } from "./WidgetRows";
-import { addWidget, applyChoice, barWidgets, chosenChoice, pillWidget, previewInk, removeWidget, variantKey, widgetChoices, type Removable, type WidgetChoice } from "./widgets";
+import { addWidget, applyChoice, barWidgets, chosenChoice, offeredWidgets, pillWidget, previewInk, removeWidget, variantKey, widgetChoices, type Removable, type WidgetChoice } from "./widgets";
 import { widgetBody } from "./window/Widget";
 
 /*
@@ -146,6 +148,7 @@ const SYMBOL: Record<PartId, RowSymbol> = {
   wallpaper: "image",
   revenue: "attach_money",
   cloudflare: "cloud",
+  plugin: "extension",
 };
 /** Each Windows button's row symbol under Material: the Material glyph of its own icon (SysItems.tsx SYS_INFO). */
 const SYS_SYMBOL: Record<SysId, RowSymbol> = {
@@ -172,15 +175,16 @@ export function WidgetsPage() {
   fontEpoch.use();
   const s = settings.use();
   const zones = normalizeZones(clocks.use());
+  const pluginNames = plugins.use(partNames);
   // The settings search reads only the rows of its hidden copy: the versions, each drawn as on the bar, are most of this page's work.
   const indexed = useContext(SearchIndexContext);
   return (
     <>
       <Group id="settings-taskbar-widgets">
         <SearchBoxRow s={s} />
-        {PART_IDS.map((id) => (
+        {offeredWidgets(s.taskbar.zones, pluginNames !== "").map((id) => (
           <div key={id}>
-            <WidgetRow id={id} s={s} zoned={zones.length > 0} />
+            <WidgetRow id={id} s={s} zoned={zones.length > 0} pluginNames={pluginNames} />
             {!indexed && <Versions id={id} s={s} zones={zones} />}
             {id === "unread" && <UnreadPicks />}
           </div>
@@ -202,12 +206,12 @@ function WindowsButtons({ s }: { s: Settings }) {
   );
 }
 
-/** A widget's name, what it shows nothing without, and its Remove button on the bar or its Add menu off it. */
-function WidgetRow({ id, s, zoned }: { id: PartId; s: Settings; zoned: boolean }) {
+/** A widget's name, what it shows nothing without (or for Plugins the plugins that use it), and its Remove button on the bar or its Add menu off it. */
+function WidgetRow({ id, s, zoned, pluginNames }: { id: PartId; s: Settings; zoned: boolean; pluginNames: string }) {
   const on = barWidgets(s.taskbar.zones).includes(id);
   const hasLocalCalendar = localEvents.use((list) => list.length > 0);
   return (
-    <Row icon={SYMBOL[id]} label={t(partInfo[id].label)} hint={widgetNeeds(s, zoned, hasLocalCalendar)[id] || undefined}>
+    <Row icon={SYMBOL[id]} label={t(partInfo[id].label)} hint={(id === "plugin" ? pluginNames : widgetNeeds(s, zoned, hasLocalCalendar)[id]) || undefined}>
       <AddRemove id={id} on={on} />
     </Row>
   );

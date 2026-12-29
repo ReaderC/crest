@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowSquareOut,
@@ -34,8 +34,9 @@ import { noWinApis } from "../../platform/native";
 import { Redacted, Segmented } from "../../ui/controls";
 import { settings } from "../../settings/store";
 import { usePresenting } from "../privacy/store";
+import { useDragOut, type DragHandlers } from "../../ui/dragOut";
 import { wheelSideways } from "../window/panel";
-import { t } from "../../i18n";
+import { t, tBackend } from "../../i18n";
 import { clickAction } from "./click";
 import { isCode } from "./code";
 import { ClipChip, ClipDecodePane } from "./ClipChip";
@@ -70,6 +71,7 @@ type LoadedPreview = ClipPreview & { w: number; h: number };
  * History as a horizontal card row, newest on the left. The wheel scrolls sideways,
  * edges fade out. Click copies back (with Paste directly on, also pastes), × removes.
  * Images: click opens a large preview; the notch grows down smoothly for it.
+ * A card or the preview dragged out gives the entry to another app, as the Shelf does (Windows).
  */
 export function ClipboardView() {
   const all = useClipboard();
@@ -79,6 +81,8 @@ export function ClipboardView() {
   const [copied, setCopied] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [previewId, setPreviewId] = useState<number | null>(null);
+  /** The last drag out's error (e.g. the files are gone), shown briefly in the header. */
+  const [failed, setFailed] = useState<string | null>(null);
   const code = useCodeIds(all);
   // Text and Code split the text entries between them.
   const items =
@@ -103,20 +107,40 @@ export function ClipboardView() {
   // Vertical wheel → horizontal scroll; the strip comes and goes with an empty history.
   useEffect(() => wheelSideways(scroller.current), [all.length === 0]);
 
-  const pick = async (id: number, paste: boolean) => {
+  // `again`: a double click's second click, by then on the entry that slid into the first one's place. After a paste it only gives the
+  // keyboard back.
+  const pick = async (id: number, paste: boolean, again = false) => {
+    if (again && !paste) return;
     let pasted = false;
     try {
-      if (paste) pasted = await clipboard.paste(id);
+      if (paste) pasted = await clipboard.paste(id, again);
       else await clipboard.copy(id);
     } catch {
       return;
     }
     // The app it went to has the keyboard back, so the notch is closing; "Copied" shows when it was only copied.
-    if (pasted) return;
+    if (pasted || again) return;
     setCopied(id);
     scroller.current?.scrollTo({ left: 0, behavior: "smooth" });
     window.setTimeout(() => setCopied((c) => (c === id ? null : c)), 1200);
   };
+
+  useEffect(() => {
+    if (!failed) return;
+    const timer = window.setTimeout(() => setFailed(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [failed]);
+
+  // Not in presentation mode: the drop would show the hidden entry in the app on screen, as a paste would.
+  const dragOut = useDragOut((id: number) =>
+    hidden || noWinApis ? null : clipboard.dragOut(id).catch((e: unknown) => setFailed(`${t("Ziehen fehlgeschlagen")}: ${tBackend(String(e))}`)),
+  );
+  const dragProps = (id: number) => ({
+    ...dragOut.handlers(id),
+    onClickCapture: (e: MouseEvent) => {
+      if (dragOut.swallowClick()) e.stopPropagation();
+    },
+  });
 
   if (all.length === 0) {
     return (
@@ -130,6 +154,11 @@ export function ClipboardView() {
   return (
     <div className="flex h-full flex-col">
       <HeaderActions>
+        {failed !== null && (
+          <span role="alert" title={failed} className="me-1 max-w-52 truncate text-caption text-red">
+            {failed}
+          </span>
+        )}
         <Segmented label={t("Zwischenablage")} id="clip-filter" size="sm" value={filter} onChange={setFilter} options={filters.map((f) => ({ ...f, label: t(f.label) }))} />
         <HeaderButton
           label={t("Alle löschen")}
@@ -158,6 +187,7 @@ export function ClipboardView() {
               animate={{ opacity: 1, transform: "scale(1)" }}
               exit={{ opacity: 0, transform: "scale(0.94)", transition: fade }}
               className="group relative h-full w-[128px] shrink-0"
+              {...dragProps(item.id)}
             >
               <Card
                 item={item}
@@ -166,15 +196,15 @@ export function ClipboardView() {
                 hidden={hidden}
                 copied={copied === item.id}
                 selected={previewId === item.id}
-                onClick={() => {
+                onClick={(e) => {
                   const action = clickAction(item, { paste: pasteOn, hidden });
                   if (action === "preview") setPreviewId((p) => (p === item.id ? null : item.id));
-                  else void pick(item.id, action === "paste");
+                  else void pick(item.id, action === "paste", e.detail > 1);
                 }}
               />
               <div className="absolute top-2 end-2 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
                 {item.thumbnail && !hidden && (
-                  <CardButton label={pasteOn ? t("Einfügen") : t("Kopieren")} icon={pasteOn ? ClipboardText : Copy} onClick={() => void pick(item.id, pasteOn)} />
+                  <CardButton label={pasteOn ? t("Einfügen") : t("Kopieren")} icon={pasteOn ? ClipboardText : Copy} onClick={(e) => void pick(item.id, pasteOn, e.detail > 1)} />
                 )}
                 <CardButton label={t("Entfernen")} icon={X} onClick={() => clipboard.remove(item.id)} />
               </div>
@@ -186,7 +216,7 @@ export function ClipboardView() {
 
       <AnimatePresence>
         {previewId !== null && preview && (
-          <PreviewPane key="preview" id={previewId} preview={preview} paste={pasteOn} onPick={() => void pick(previewId, pasteOn)} onClose={() => setPreviewId(null)} />
+          <PreviewPane key="preview" id={previewId} preview={preview} paste={pasteOn} drag={dragOut.handlers(previewId)} onPick={(e) => void pick(previewId, pasteOn, e.detail > 1)} onClose={() => setPreviewId(null)} />
         )}
       </AnimatePresence>
       <ClipDecodePane id={previewId} onClose={() => setPreviewId(null)} />
@@ -194,7 +224,7 @@ export function ClipboardView() {
   );
 }
 
-function CardButton({ label, icon: I, onClick }: { label: string; icon: Icon; onClick: () => void }) {
+function CardButton({ label, icon: I, onClick }: { label: string; icon: Icon; onClick: (e: MouseEvent) => void }) {
   return (
     <button
       aria-label={label}
@@ -280,7 +310,7 @@ function useImageWords(id: number) {
   return { action, busy, note, copyText, pressQr };
 }
 
-function PreviewPane({ id, preview, paste, onPick, onClose }: { id: number; preview: LoadedPreview; paste: boolean; onPick: () => void; onClose: () => void }) {
+function PreviewPane({ id, preview, paste, drag, onPick, onClose }: { id: number; preview: LoadedPreview; paste: boolean; drag: DragHandlers; onPick: (e: MouseEvent) => void; onClose: () => void }) {
   const words = useImageWords(id);
   const { action } = words;
   return (
@@ -291,7 +321,7 @@ function PreviewPane({ id, preview, paste, onPick, onClose }: { id: number; prev
       exit={{ opacity: 0, transition: content.exit }}
     >
       {/* Image change: crossfade on top of each other, the area itself stays put. */}
-      <div className="relative" style={{ width: preview.w, height: preview.h }}>
+      <div className="relative" style={{ width: preview.w, height: preview.h }} {...drag}>
         <AnimatePresence initial={false}>
           <motion.img
             key={preview.src}
@@ -337,7 +367,7 @@ function PreviewPane({ id, preview, paste, onPick, onClose }: { id: number; prev
   );
 }
 
-function Card(props: { item: ClipItem; code: boolean; now: number; hidden: boolean; copied: boolean; selected: boolean; onClick: () => void }) {
+function Card(props: { item: ClipItem; code: boolean; now: number; hidden: boolean; copied: boolean; selected: boolean; onClick: (e: MouseEvent) => void }) {
   const { item, now, copied, hidden } = props;
   const KindIcon = props.code ? Code : kindIcon[item.kind];
   // Images and copied image files fill the card (not in presentation mode).

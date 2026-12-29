@@ -10,7 +10,7 @@ import { presentingNow, privacy } from "../privacy/store";
 import { fullscreen } from "../system/gaming";
 import { screen } from "../window/store";
 import { addNotice, removeApp, removeNotice, removeToasts, sameKey, type Notice } from "./history";
-import { quietNow, rememberApp, route, ruleFor, setRule, type Moment, type NoticeRule, type NoticeSoundSetting } from "./rules";
+import { quietNow, rememberApp, route, ruleFor, setRule, setSound, soundFor, type Moment, type NoticeRule, type NoticeSoundSetting } from "./rules";
 import { applyPart, livePart, nextExpiry, type PartMessage, type ScriptPart } from "./scriptParts";
 import { addAsk, removeAsk, type Ask } from "./asks";
 
@@ -120,7 +120,7 @@ function ingest(input: IncomingNotice, m: Moment) {
   // The newest notice takes the closed notch; an update with the same replace key refreshes it there, without a sound.
   if (where === "pop") {
     pop(n);
-    if (!inPlace) playNoticeSound();
+    if (!inPlace) playNoticeSound(soundFor(s, input.appId));
   }
 }
 
@@ -130,7 +130,7 @@ function ingest(input: IncomingNotice, m: Moment) {
  */
 let fileSound: Promise<AudioBuffer | null> | null = null;
 
-export function playNoticeSound(sound: NoticeSoundSetting = settings.get().notices.sound) {
+export function playNoticeSound(sound: NoticeSoundSetting) {
   if (sound === "off") return;
   if (sound !== "file") return playNotice(sound);
   fileSound ??= noticeSource.readSound().then(decodeSound).catch(() => null);
@@ -170,8 +170,8 @@ export async function pickSoundFile(use: (sound: NoticeSoundSetting) => void) {
 /*
  * Windows' banners and sound stay off only while Crest pops the notices up (and plays its own sound) itself: turning
  * off live notices or the Windows source, Windows taking the access back or the source failing brings them back, so
- * nothing is left without any banner or sound. Only apps whose rule is "show" lose theirs. banners.rs marks what it
- * turned off.
+ * nothing is left without any banner or sound. Only apps whose rule is "show" lose theirs, and the sound only those Crest
+ * plays one for (soundFor). banners.rs marks what it turned off.
  */
 let statusSeen = false;
 const sendBanners = whenChanged((hide, apps) =>
@@ -186,15 +186,16 @@ const sendSounds = whenChanged((mute, apps) => noticeSource.sounds(mute, apps).c
 function syncWindows(again = false) {
   const n = settings.get().notices, st = sourceStatus.get();
   const on = n.enabled && n.windows;
+  const shown = Object.keys(n.apps).filter((a) => ruleFor(n.rules, a) === "show");
+  const ringing = shown.filter((a) => soundFor(n, a) !== "off");
   // Before the first status, or while the source is still starting, its state is unknown: wait rather than give the
   // banners and the sound back for a moment.
-  if (on && (n.hideBanners || n.sound !== "off") && (!statusSeen || (st.access === "allowed" && st.mode === "off"))) return;
+  if (on && (n.hideBanners || ringing.length > 0) && (!statusSeen || (st.access === "allowed" && st.mode === "off"))) return;
   const live = on && st.access === "allowed" && st.mode !== "failed";
-  const apps = live ? Object.keys(n.apps).filter((a) => ruleFor(n.rules, a) === "show") : [];
-  const hide = live && n.hideBanners, mute = live && n.sound !== "off";
+  const hide = live && n.hideBanners, mute = live && ringing.length > 0;
   // `again`: an app Windows gave a fresh key (reinstalled, reset) is turned off again; Rust skips the ones already off.
-  sendBanners(hide, hide ? apps : [], again);
-  sendSounds(mute, mute ? apps : [], again);
+  sendBanners(hide, hide ? shown : [], again);
+  sendSounds(mute, mute ? ringing : [], again);
 }
 
 /** `send` only when what it sends changed, or `again` while it turns something off. */
@@ -266,6 +267,11 @@ export function clearHistory() {
 /** Only writes the rule: the notch drops the notices of an app it hides (startNotices), whichever window set it. */
 export function setAppRule(appId: string, rule: NoticeRule) {
   updateSettings((cur) => ({ notices: { ...cur.notices, rules: setRule(cur.notices.rules, appId, rule) } }));
+}
+
+/** An app's own sound; null: the one for every app again. */
+export function setAppSound(appId: string, sound: NoticeSoundSetting | null) {
+  updateSettings((cur) => ({ notices: { ...cur.notices, sounds: setSound(cur.notices.sounds, appId, sound) } }));
 }
 
 /** Windows refused the access request itself (no prompt); the settings then point to Windows Settings. */

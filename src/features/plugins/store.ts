@@ -1,9 +1,13 @@
+import { useEffect, useReducer } from "react";
 import { askNotch } from "../../lib/tauriTransport";
 import { isNotchWindow } from "../../lib/windowKind";
 import { createStore } from "../../lib/store";
 import { holdOpen } from "../../notch/useNotchState";
 import { pluginApi, type StagedPlugin } from "../../platform/services";
 import { settings, updateSettings } from "../../settings/store";
+import { keepParts, pluginPartsNow, type PluginParts } from "../notices/pluginParts";
+import { nextExpiry, type ScriptPart } from "../notices/scriptParts";
+import { usePresenting } from "../privacy/store";
 import { toolId, type PluginManifest } from "./model";
 
 /*
@@ -11,6 +15,24 @@ import { toolId, type PluginManifest } from "./model";
  * its order work as for any tool; installing switches it on, removing takes it out of the list.
  */
 export const plugins = createStore<PluginManifest[]>([]);
+
+/** What plugins gave with `crest.part`. Saved, so the closed row and the bar show it again after a restart without a page running. */
+export const pluginParts = createStore<PluginParts>({}, { persist: "plugin-parts" });
+
+/** What plugins show in the closed row or on the bar now, while `on`; nothing while presenting, since Crest cannot tell what they write. */
+export function usePluginParts(on: boolean): ScriptPart[] {
+  const saved = pluginParts.use(), installed = plugins.use(), tools = settings.use((s) => s.tools), presenting = usePresenting();
+  const [tick, again] = useReducer((n: number) => n + 1, 0);
+  const parts = on && !presenting ? pluginPartsNow(saved, installed, tools, Date.now()) : [];
+  const at = nextExpiry(parts);
+  useEffect(() => {
+    if (at === null) return;
+    // To the next end, at most a minute at a time for standby and clock changes, like the calendar's part.
+    const id = window.setTimeout(again, Math.min(60_000, at - Date.now()) + 20);
+    return () => window.clearTimeout(id);
+  }, [at, tick]);
+  return parts;
+}
 
 /** The install in progress: picking, reading, waiting for the user's yes (with what was staged), or the last error code. */
 export const install = createStore<{ phase: "idle" | "busy" | "confirm"; staged: StagedPlugin | null; error: string | null }>({ phase: "idle", staged: null, error: null });
@@ -22,6 +44,7 @@ export async function refreshPlugins() {
   const list = await pluginApi.list().catch(() => null);
   if (!list) return;
   plugins.set(list);
+  pluginParts.set((saved) => keepParts(saved, list));
   const ids = new Set(list.map((m) => toolId(m.id)));
   const tools = settings.get().tools;
   const stale = tools.some((x) => x.id.startsWith("plugin:") && !ids.has(x.id));

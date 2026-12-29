@@ -24,6 +24,7 @@ import { useLeetcodeViewer } from "../leetcode/store";
 import { history, scriptParts } from "../notices/store";
 import { RELEASE_CAPTURE_MS } from "../now-playing/Equalizer";
 import { useLyricLine } from "../now-playing/lyrics";
+import { usePluginParts } from "../plugins/store";
 import { powerState } from "../status/store";
 import { system } from "../system/store";
 import { usage, useUsageViewer } from "../usage/store";
@@ -211,6 +212,11 @@ function ScriptSource() {
   return null;
 }
 
+function PluginSource() {
+  useSlice("plugin", usePluginParts(true));
+  return null;
+}
+
 /** How often the disk widget's drives are read: never a tight poll, so an idle disk is not kept awake. */
 const DISKS_EVERY = 5 * 60_000;
 
@@ -254,6 +260,7 @@ const SOURCES: Partial<Record<PartId, () => ReactNode>> = {
   github: GithubSource,
   leetcode: LeetcodeSource,
   script: ScriptSource,
+  plugin: PluginSource,
   disk: DiskSource,
   processes: ProcessesSource,
   battery: BatterySource,

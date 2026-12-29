@@ -14,6 +14,8 @@ mod calendar;
 mod camera;
 #[cfg(windows)]
 mod capture;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod clip_drag;
 mod clipboard;
 #[cfg(windows)]
 mod controls;
@@ -190,6 +192,7 @@ const SETTINGS_DENIED: &[&str] = &[
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
     "timer_window_open", "taskbar_apply", "taskbar_hit_rects", "taskbar_window", "taskbar_release", "taskbar_panel", "taskbar_ask",
     "taskbar_auto_hide", "taskbar_slid", "taskbar_shell", "taskbar_windows_pins", "taskbar_tray_on", "taskbar_tray_click",
+    "taskbar_tray_native", "taskbar_tray_native_available",
     "taskbar_settings", "taskbar_wifi_scan", "taskbar_wifi_allow", "taskbar_wifi_focus", "taskbar_wifi_connect", "taskbar_wifi_disconnect", "taskbar_wifi_cancel",
     "taskbar_bt_devices", "taskbar_preview", "taskbar_buttons", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_pick_icon", "taskbar_own_pins_keep",
     "display_rescale", "taskbar_input", "taskbar_app_volume", "taskbar_spread", "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent",
@@ -219,7 +222,7 @@ const SETTINGS_DENIED: &[&str] = &[
 /// `taskbar_tray_on`, `taskbar_spread`, `taskbar_all_desktops`, `taskbar_end_task`).
 const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_hit_rects", "taskbar_windows", "taskbar_window", "taskbar_icons", "taskbar_release", "launcher_open", "launcher_icons",
-    "taskbar_tray", "taskbar_tray_images", "taskbar_tray_click", "taskbar_decor", "taskbar_decor_images", "taskbar_badges",
+    "taskbar_tray", "taskbar_tray_images", "taskbar_tray_click", "taskbar_tray_native", "taskbar_tray_native_available", "taskbar_decor", "taskbar_decor_images", "taskbar_badges",
     "notch_open", "settings_window_open", "autostart_get", "autostart_set", "app_quit", "build_info", "crash_log", "taskbar_front",
     "taskbar_slid", "memory_low", "glass_live_supported", "glass_live_exclude", "glass_live_start", "glass_live_stop", "status_seed",
     "taskbar_panel", "taskbar_ask", "taskbar_hello", "taskbar_calendar", "translate_status", "taskbar_shell", "taskbar_settings",
@@ -241,7 +244,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_hotspot", "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set",
     "secret_has", "portfolio_fetch", "portfolio_record", "agents_list", "colour_pick",
     "clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear",
-    "clipboard_read", "clipboard_open_qr",
+    "clipboard_read", "clipboard_open_qr", "clipboard_drag_out",
     "ai_chat", "ai_cancel", "launcher_apps", "launcher_add_file",
     "capture_list", "capture_details", "capture_start", "capture_stop", "capture_pause", "capture_state", "capture_delete",
     "screentime_days", "wallpaper_current", "wallpaper_list", "wallpaper_set", "wallpaper_step", "wallpaper_fit", "wallpaper_folder",
@@ -468,6 +471,8 @@ pub fn run() {
             clipboard::clipboard_preview,
             clipboard::clipboard_read,
             clipboard::clipboard_open_qr,
+            #[cfg(windows)]
+            clipboard::clipboard_drag_out,
             clipboard::clipboard_paste_files,
             clipboard::clipboard_text,
             keyboard_focus,
@@ -945,6 +950,10 @@ pub fn run() {
             #[cfg(windows)]
             taskbar::tray::taskbar_tray_click,
             #[cfg(windows)]
+            taskbar::tray::taskbar_tray_native,
+            #[cfg(windows)]
+            taskbar::tray::taskbar_tray_native_available,
+            #[cfg(windows)]
             taskbar::taskband::taskbar_decor,
             #[cfg(windows)]
             taskbar::taskband::taskbar_decor_images,
@@ -1210,6 +1219,8 @@ fn on_exit(app: &AppHandle) {
     // Nothing pops notices up once Crest is gone; the next start hides the banners again.
     banners::restore();
     vault::clear_on_exit();
+    // The pictures dragged out of the Clipboard go with its history.
+    clip_drag::prune(&clip_drag::root(), |_| false);
     // What Screen Time counted since its last write, a few KB.
     screentime::stop();
     // Last, after what shows on screen: on a busy PC this writes some MB.
@@ -1300,10 +1311,11 @@ fn keyboard_focus(focus: bool, kept: bool, window: WebviewWindow, state: State<'
 const SETTINGS_KEYBOARD: isize = -1;
 
 /// A paste from the clipboard history (clipboard.rs): gives the keyboard back to the app that had it before the notch
-/// opened, as closing the notch does. Returns that app's window, or None when there is none (0, or closed since).
+/// opened, as closing the notch does. Returns that app's window, or None when there is none (0, or closed since). The app stays noted:
+/// a notch kept open with its pin pastes the next entry there too.
 #[cfg(windows)]
 pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
-    let previous = std::mem::take(&mut *app.state::<FocusState>().0.lock().unwrap());
+    let previous = noted_app(app);
     let window = HWND(previous as *mut _);
     (previous != 0 && unsafe { IsWindow(Some(window)) }.as_bool() && unsafe { SetForegroundWindow(window) }.as_bool()).then_some(previous)
 }
@@ -1311,7 +1323,7 @@ pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
 /// The same on a Mac, with the app's process id.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
-    let previous = std::mem::take(&mut *app.state::<FocusState>().0.lock().unwrap());
+    let previous = noted_app(app);
     (previous > 0 && native::activate_pid(previous as i32)).then_some(previous)
 }
 
@@ -1339,20 +1351,30 @@ pub(crate) fn forget_window(window: &WebviewWindow) {
 /// The pointer came onto the notch or the pet, where a click activates the window, or a shortcut is about to show a hidden one:
 /// notes the app it takes the keyboard from; closing the notch gives it back (keyboard_focus) and a paste goes there. By process:
 /// `hwnd()` waits for the main thread, which the poll in hit_test.rs must not do. Crest's own settings window counts as an app
-/// here; the notch itself keeps the app noted before it.
+/// here. `resting`: the pointer was on the notch already, whose handle this is (`noted`).
 #[cfg(windows)]
-fn remember_foreground(window: &WebviewWindow) {
+fn remember_foreground(window: &WebviewWindow, resting: Option<isize>) {
     use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
     let foreground = unsafe { GetForegroundWindow() };
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(foreground, Some(&mut pid)) };
-    if pid != 0 && (pid != std::process::id() || settings_window::focused()) {
-        *window.state::<FocusState>().0.lock().unwrap() = foreground.0 as isize;
-    }
+    let app = pid != std::process::id() || settings_window::focused();
+    let state = window.state::<FocusState>();
+    let mut previous = state.0.lock().unwrap();
+    *previous = noted(*previous, foreground.0 as isize, app, resting, || display::passing(foreground));
+}
+
+/// The app noted after a look at the window in front, `app` when that is one. While the pointer rests on the notch the note follows it,
+/// so after Alt + Tab a paste goes to the app in front by then. But never to the notch itself, whose click is seen before
+/// `settings_window::focused()` changes, nor to a window in front only in `passing`, where Esc goes back to the one before. Pure.
+#[cfg(windows)]
+fn noted(note: isize, front: isize, app: bool, resting: Option<isize>, passing: impl FnOnce() -> bool) -> isize {
+    let stays = front == 0 || front == note || !app || resting.is_some_and(|own| front == own || passing());
+    if stays { note } else { front }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn remember_foreground(window: &WebviewWindow) {
+fn remember_foreground(window: &WebviewWindow, _resting: Option<isize>) {
     let foreground = native::frontmost_pid() as isize;
     let state = window.state::<FocusState>();
     let mut previous = state.0.lock().unwrap();
@@ -1618,10 +1640,42 @@ mod tests {
         // The window takes the keyboard as it shows, before the page asks for it: noted after, a paste and the close went to the app
         // from before.
         let code = include_str!("shell.rs");
-        let keys = &code[code.find("pub fn on_shortcut(").unwrap()..];
-        let keys = &keys[..keys.find("\n}").unwrap()];
+        let function = |name: &str| {
+            let from = &code[code.find(name).unwrap_or_else(|| panic!("{name}"))..];
+            &from[..from.find("\n}").unwrap()]
+        };
+        // The handler notes it first, then runs the action (which is what shows the notch)...
+        let keys = function("pub fn on_shortcut(");
         let at = |text: &str| keys.find(text).unwrap_or_else(|| panic!("{text}: {keys}"));
-        assert!(at("remember_foreground(") < at("self::open(app") && at("remember_foreground(") < at("display::unhide(app)"), "{keys}");
+        assert!(at("note_foreground(app)") < at("run(app, action)"), "{keys}");
+        // ... and so does a key the desktop's portal reports (linux/shortcuts.rs).
+        let portal = function("pub fn run_pressed(");
+        assert!(portal.find("note_foreground(app)").unwrap() < portal.find("run(app, action)").unwrap(), "{portal}");
+        assert!(function("fn note_foreground(").contains("remember_foreground("));
+        let run = function("pub fn run(");
+        assert!(run.contains("self::open(app") && run.contains("display::unhide(app)"));
+    }
+
+    #[test]
+    fn the_app_noted_is_the_one_in_front_before_the_notch() {
+        use super::noted;
+        const OWN: isize = 1;
+        const WORD: isize = 2;
+        const EXCEL: isize = 3;
+        const SETTINGS: isize = 4;
+        const ALT_TAB: isize = 5;
+        let comes_on = |note, front, app| noted(note, front, app, None, || front == ALT_TAB);
+        let rests = |note, front, app| noted(note, front, app, Some(OWN), || front == ALT_TAB);
+        assert_eq!(comes_on(0, WORD, true), WORD);
+        // A click on the pin gives the notch the keyboard, then Alt+Tab goes to another app with the pointer still there.
+        assert_eq!(rests(WORD, OWN, false), WORD);
+        assert_eq!(rests(WORD, ALT_TAB, true), WORD, "Esc in the switcher goes back to where it was");
+        assert_eq!(rests(WORD, EXCEL, true), EXCEL);
+        // A click on the notch while the settings window has the keyboard, which it is said to have a moment longer.
+        assert_eq!(rests(EXCEL, SETTINGS, true), SETTINGS);
+        assert_eq!(rests(SETTINGS, OWN, true), SETTINGS);
+        // Between two windows none is in front.
+        assert_eq!(rests(WORD, 0, true), WORD);
     }
 
     #[test]
@@ -1726,7 +1780,7 @@ mod tests {
         // The bar's Agents lists the sessions, its Colour picks from the screen with the bar's window as the loupe's owner.
         assert!(ok("taskbar", "agents_list") && ok("taskbar", "colour_pick"));
         // Its Clipboard reads the history, copies, pastes and deletes from it; what the history records stays the notch's to set.
-        assert!(["clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear", "clipboard_read", "clipboard_open_qr"].iter().all(|c| ok("taskbar", c)));
+        assert!(["clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear", "clipboard_read", "clipboard_open_qr", "clipboard_drag_out"].iter().all(|c| ok("taskbar", c)));
         assert!(!ok("taskbar", "clipboard_mode"));
         // Its Ask streams its own conversation and stops it.
         assert!(ok("taskbar", "ai_chat") && ok("taskbar", "ai_cancel"));
@@ -1757,6 +1811,8 @@ mod tests {
         // Every bar reads the tray's icons and their pictures and clicks them; a click places the app's menu by the calling bar,
         // which the settings window is not.
         assert!(ok("taskbar", "taskbar_tray") && ok("taskbar-1", "taskbar_tray_images") && ok("taskbar", "taskbar_tray_click"));
+        assert!(ok("taskbar", "taskbar_tray_native") && ok("taskbar-1", "taskbar_tray_native") && !ok("settings", "taskbar_tray_native"));
+        assert!(ok("taskbar", "taskbar_tray_native_available") && ok("taskbar-1", "taskbar_tray_native_available") && !ok("settings", "taskbar_tray_native_available"));
         assert!(ok("notch", "taskbar_tray_click") && !ok("settings", "taskbar_tray_click"));
         assert!(ok("taskbar", "taskbar_decor") && ok("taskbar-1", "taskbar_decor_images"));
         assert!(!ok("settings", "taskbar_decor") && !ok("settings", "taskbar_decor_images"));

@@ -4,7 +4,7 @@ import { Button, Group, Row, Segmented, Switch, TextField } from "../../ui/contr
 import { t } from "../../i18n";
 import { update } from "../../lib/update";
 import { minutes, ruleFor, type NoticeRule, type NoticeSettings } from "./rules";
-import { SoundRows } from "./SoundRows";
+import { AppSound, SoundRows } from "./SoundRows";
 import { refreshStatus, requestAccess, requestFailed, setAppRule, setNoticesEnabled, sourceStatus } from "./store";
 import { isLinux } from "../../platform/native";
 
@@ -101,6 +101,7 @@ export function NoticesSettings() {
               }
               sound={n.sound}
               set={(sound) => patch(() => ({ sound }))}
+              appFile={!isLinux && Object.values(n.sounds).includes("file")}
             />
             {/* crest-notify is Windows' only. */}
             {!isLinux && <Row icon="code" label="crest-notify" hint={
@@ -142,14 +143,17 @@ export function NoticesSettings() {
           {apps.map(([id, name]) => (
             // The Windows app id only as a tooltip: as a second line it cluttered the list and long ids ran under the buttons (issue #4).
             <Row icon="apps" key={id} label={<span title={id}>{name}</span>}>
-              <Segmented
-                id={`notice-rule-${id}`}
-                label={name}
-                size="sm"
-                value={ruleFor(n.rules, id)}
-                options={ruleOptions.map((o) => ({ value: o.value, label: t(o.label) }))}
-                onChange={(rule) => setAppRule(id, rule)}
-              />
+              <div className="flex shrink-0 items-center gap-2">
+                {ruleFor(n.rules, id) === "show" && <AppSound id={id} name={name} />}
+                <Segmented
+                  id={`notice-rule-${id}`}
+                  label={name}
+                  size="sm"
+                  value={ruleFor(n.rules, id)}
+                  options={ruleOptions.map((o) => ({ value: o.value, label: t(o.label) }))}
+                  onChange={(rule) => setAppRule(id, rule)}
+                />
+              </div>
             </Row>
           ))}
           {apps.length > 0 && <div className="px-3 py-2 text-caption text-label-3">{t("Stumm: nur im Verlauf. Aus: verworfen.")}</div>}

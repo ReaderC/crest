@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MIC, MIC_WIDTH, TRACK, TRACK_WIDTH, WALL, badgeStart, onWeather, widgetKey } from "./faceKeys.ts";
+import { MIC, MIC_WIDTH, TRACK, TRACK_WIDTH, WALL, badgeStart, emptyKey, onWeather, widgetKey } from "./faceKeys.ts";
 
 test("the song's and the microphone's faces are as wide as their parts, so a new song or a mute never moves a neighbour", () => {
   assert.deepEqual(TRACK_WIDTH, { play: 160, cover: 192, disc: 22, track: 160 });
@@ -82,6 +82,11 @@ test("the wallpaper's keys step back and on, each out past the padding on its si
   assert.equal(widgetKey("wallpaper", v, 85), "wallNext");
   assert.equal(widgetKey("wallpaper", v, null), null);
   for (const x of [-3, 10, 40, 70, 85]) assert.equal(widgetKey("wallpaper", { wallpaper: "thumb" }, x), null);
+});
+
+test("beside the buttons the middle button plays or pauses and a mouse's side ones go back and on; the left, the right and any other do nothing (#160)", () => {
+  assert.deepEqual([1, 3, 4].map(emptyKey), ["toggle", "previous", "next"]);
+  for (const button of [0, 2, 5, -1]) assert.equal(emptyKey(button), null);
 });
 
 test("the notices' count sits where the clock ends and the weather begins", () => {
