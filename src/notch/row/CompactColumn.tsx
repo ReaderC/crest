@@ -76,13 +76,6 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
   const pop = popping.use();
   const ask = asks.use()[0];
   const ocr = ocrCard.use();
-  // On a side edge only the card's icon shows, never its text: its clock waits here, and
-  // runs again where the card itself is drawn (or the panel covers it, which pauses anew).
-  const ocrId = ocr?.id ?? null;
-  useEffect(() => {
-    pauseOcrCard("column", ocrId !== null);
-    return () => pauseOcrCard("column", false);
-  }, [ocrId]);
   const due = dueTasks.use();
   const rec = recording.use();
   const recRunning = rec.phase === "recording";
@@ -92,12 +85,24 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
   const line = (id: string, draw: () => ReactNode): Line => ({ id, w: NOTICE_ICON, h: 20, draw });
   // Marks show the action icon. The final countdown gets a Cancel button (a hidden notch the action's icon) and takes priority over a recording.
   const powerFinal = !!scheduledPower && !!powerWarning?.final;
-  if (scheduledPower && powerWarning && !powerWarning.final && rec.phase === "idle") {
+  const powerMark = !!scheduledPower && !!powerWarning && !powerWarning.final && rec.phase === "idle";
+  const kind = topNotice({ recording: rec.phase !== "idle", power: powerFinal, timer: finished, ask: !!ask, ocr: !!ocr && status?.kind !== "clip", saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, refused: !!refusal, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false }, powerFinal, hidden);
+  // On a side edge only the card's icon shows, never its text, but the clock still runs
+  // while the icon is the notice on show: the text stays in the OCR tool, so the icon need
+  // not hang there until clicked, and the busy card's watchdog has to fire here too. Only
+  // something covering it (a higher notice, the power mark) holds the clock, as on top
+  // (NoticeLayer's "hidden"); unmounting leaves no pause behind.
+  const ocrId = ocr?.id ?? null;
+  const ocrCovered = powerMark || kind !== "ocr";
+  useEffect(() => {
+    pauseOcrCard("column", ocrId !== null && ocrCovered);
+    return () => pauseOcrCard("column", false);
+  }, [ocrCovered, ocrId]);
+  if (powerMark && scheduledPower && powerWarning) {
     const info = powerButtonInfo(scheduledPower.action);
     const Icon = info.icon;
     return line("notice-power-mark", () => <button aria-label={t("Planen: {action}", { action: info.label })} className="pointer-events-auto flex items-center justify-center text-orange" onClick={() => openOn("overview")}><Icon size={NOTICE_ICON} weight="bold" /></button>);
   }
-  const kind = topNotice({ recording: rec.phase !== "idle", power: powerFinal, timer: finished, ask: !!ask, ocr: !!ocr && status?.kind !== "clip", saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, refused: !!refusal, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false }, powerFinal, hidden);
   if (kind === "recording") {
     // Stacked: dot, time, pause or resume, stop. The width is the time's, measured with zeros so it only changes with a new digit.
     const label = formatElapsed(elapsedAt(rec, Date.now()));
