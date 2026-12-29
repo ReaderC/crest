@@ -465,14 +465,6 @@ pub fn mask_alt() {
 /// lost to the copy, as with any Ctrl+C. The restore is marked private (vault.rs), so histories do
 /// not record it; the selection itself may still land in one (not Crest's own, see CAPTURING).
 #[cfg(windows)]
-fn dbg_log(line: String) {
-    use std::io::Write;
-    let _ = std::fs::OpenOptions::new().create(true).append(true)
-        .open(std::env::temp_dir().join("crest-restore-debug.log"))
-        .and_then(|mut f| f.write_all(line.as_bytes()));
-}
-
-#[cfg(windows)]
 pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
     let lock = CAPTURE_LOCK.lock();
     // The generation is taken under the lock. Taking over CAPTURING here drops any flag a panicked
@@ -1484,7 +1476,6 @@ fn restore_before(before: Option<&str>, expected: RestoreExpected) {
             (RestoreExpected::Picture, None) => clipboard_holds_image_only(),
             (RestoreExpected::Picture, Some(current)) => current.is_empty() && clipboard_holds_image_only(),
         };
-        dbg_log(format!("restore loop current={current:?} still_ours={still_ours} before={before:?}\n"));
         if !still_ours {
             if current.as_deref().is_some_and(|text| !text.is_empty()) {
                 return;
@@ -1550,7 +1541,6 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
     if !settled {
         return (String::new(), false);
     }
-    dbg_log(format!("before={before:?} seq={seq}\n"));
     // `front` is the window the password check cleared, as an integer: the late-copy watcher below
     // takes it to another thread, and HWND is not Send.
     CAPTURING.store(generation, Ordering::Relaxed);
@@ -1663,12 +1653,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
                 if let Some(expected) = expected {
                     let _ = settle_sequence(Duration::from_millis(300));
                     if unsafe { GetForegroundWindow() }.0 as isize == front {
-                        dbg_log(format!("restore expected={}\n", match &expected {
-        RestoreExpected::Text(t) => format!("Text({t:?})"),
-        RestoreExpected::Files => "Files".into(),
-        RestoreExpected::Picture => "Picture".into(),
-    }));
-    restore_before(before.as_deref(), expected);
+                        restore_before(before.as_deref(), expected);
                     }
                 }
             }
