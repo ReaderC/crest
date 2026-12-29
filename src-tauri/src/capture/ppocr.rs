@@ -310,7 +310,7 @@ fn client() -> Result<reqwest::Client, String> {
 
 /// One file (or range) into memory. `on_chunk` hears the bytes so far of this fetch,
 /// for the progress button; a cancel is honoured between chunks.
-async fn fetch(client: &reqwest::Client, url: &str, range: Option<(u64, u64)>, on_chunk: &mut dyn FnMut(u64)) -> Result<Vec<u8>, String> {
+async fn fetch(client: &reqwest::Client, url: &str, range: Option<(u64, u64)>, on_chunk: &mut (dyn FnMut(u64) + Send)) -> Result<Vec<u8>, String> {
     let mut request = client.get(url);
     if let Some((from, to)) = range {
         request = request.header(reqwest::header::RANGE, format!("bytes={from}-{to}"));
