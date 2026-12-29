@@ -1021,6 +1021,8 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
             let Ok(enclosing) = range.GetEnclosingElement() else {
                 return Sel::Unconfirmed;
             };
+            dbg_log(format!("range enclosing type={} name={:?} class={:?}\n",
+                control_type(&enclosing), prop_text(&enclosing, UIA_NamePropertyId), prop_text(&enclosing, UIA_ClassNamePropertyId)));
             match is_password(&automation, &enclosing) {
                 Pw::Yes => return Sel::Password,
                 Pw::No => {}
@@ -1101,6 +1103,8 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
         let Ok(focused) = automation.GetFocusedElement() else {
             return Uia::Unconfirmed;
         };
+        dbg_log(format!("focused type={} name={:?} class={:?}\n",
+            control_type(&focused), prop_text(&focused, UIA_NamePropertyId), prop_text(&focused, UIA_ClassNamePropertyId)));
         let focused_pw = is_password(&automation, &focused);
         if focused_pw == Pw::Yes || looks_like_password(&automation, &focused) {
             return Uia::Password;
