@@ -407,6 +407,7 @@ export function Button(props: {
   primary?: boolean;
   disabled?: boolean;
   icon?: Icon;
+  ariaLabel?: string;
 }) {
   const I = props.icon;
   const tap = filledPress(design.use(), useReducedMotion() === true);
@@ -415,6 +416,7 @@ export function Button(props: {
     <motion.button
       onClick={props.onClick}
       disabled={props.disabled}
+      aria-label={props.ariaLabel}
       {...press}
       // Motion springs back to the transform it read at rest, and the computed "none" reads as scale(0).
       style={press.whileTap && { transform: "scale(1)" }}

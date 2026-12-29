@@ -337,8 +337,22 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
           />
           <Button onClick={() => setLanguages(true)}>{t("Sprachen")}</Button>
           {status !== null && !ready && (
-            <Button disabled={busy} onClick={() => change(false)}>
-              {downloading && percent !== undefined ? t("Wird geladen … {n} %", { n: percent }) : ownBusy ? t("Wird geladen …") : t("Laden")}
+            <Button
+              disabled={busy}
+              onClick={() => change(false)}
+              ariaLabel={ownBusy ? t("Wird geladen … {n} %", { n: percent ?? 0 }) : undefined}
+            >
+              {ownBusy ? (
+                // Only the percent shows, at the width of "100 %" from the start: an invisible
+                // copy sizes the button and the live value sits over it, so the row beside it
+                // does not move as the digits grow. The full wording stays the aria-label.
+                <span className="tabular relative inline-block text-center">
+                  <span aria-hidden className="invisible">100%</span>
+                  <span className="absolute inset-0">{percent ?? 0}%</span>
+                </span>
+              ) : (
+                t("Laden")
+              )}
             </Button>
           )}
           {downloading && <Button onClick={() => void capture.ppocrCancelDownload()}>{t("Abbrechen")}</Button>}
