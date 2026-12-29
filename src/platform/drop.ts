@@ -17,7 +17,7 @@ import { demo } from "../dev/showcase-data";
 export const drop = createStore<{ dragging: boolean; dropped: string[] | null }>({ dragging: false, dropped: null });
 
 /**
- * A drag out of the shelf is running: its own drop overlay and drops back stay quiet, and it doesn't count as a quick
+ * A drag out of the Shelf or the Clipboard is running: its own drop overlay and drops back stay quiet, and it doesn't count as a quick
  * drop. Counted, it held the notch open, which kept the whole window clickable and swallowed the drop into the app
  * below the panel (issue #22).
  */
@@ -145,6 +145,8 @@ export function startDropListener() {
   window.addEventListener("drop", (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
+    // Let go over Crest itself: a card dragged out stays where it was.
+    if (draggingOut.get()) return;
     depth = 0;
     const files = [...(e.dataTransfer?.files ?? [])];
     const toFiles = filesDrop.get();

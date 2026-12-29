@@ -42,6 +42,7 @@ import { startBarPanels } from "./features/taskbar/barPanels";
 import { WidgetSources, startBarShare } from "./features/taskbar/feed";
 import { startWallpaperShow } from "./features/wallpapers/store";
 import { startSettingsBridge } from "./features/settings/window/shared";
+import { startSettingsNews } from "./features/settings/newsStore";
 import { startPomeloWheel } from "./features/pomelo/store";
 import { demo, showcase } from "./dev/showcase-data";
 import { startShowcase } from "./dev/showcase";
@@ -86,6 +87,7 @@ startTaskbar();
 startBarPanels();
 startBarShare();
 startSettingsBridge();
+startSettingsNews();
 startWallpaperShow();
 
 // Send display settings (monitor, fullscreen, offset, window top, gaming) to Rust on start and on every change.

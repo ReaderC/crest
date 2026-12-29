@@ -99,7 +99,8 @@ export function createNativeMedia(): MediaSource {
     resyncTimer = window.setTimeout(() => void invoke<NativeNowPlaying | null>("media_get").then(apply), 1500);
   };
   const control = (action: string, position?: number, on?: boolean) => {
-    void invoke("media_control", { action, position, on }).finally(resync);
+    // Refused, as with nothing playing: the state read again says so, and it is no crash for the log (startCrashLog).
+    void invoke("media_control", { action, position, on }).catch(() => {}).finally(resync);
   };
 
   return {

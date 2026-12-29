@@ -289,6 +289,7 @@ export const REGULAR = [
   "MusicNotesSimple",
   "NotePencil",
   "NumberSquareOne",
+  "PuzzlePiece",
   "Robot",
   "RocketLaunch",
   "Scroll",

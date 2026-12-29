@@ -1639,6 +1639,10 @@ export const taskbar = {
   jumpOpen: (token: number, id: number): Promise<void> => (isNative ? invoke("taskbar_jump_open", { token, id }) : Promise.resolve()),
   /** The files and folders Windows recorded as opened last, newest first, each opened with jumpOpen; rejects "off" while Windows keeps no list, "failed". The bar only. */
   recent: (): Promise<JumpList> => (isNative ? invoke<JumpList>("taskbar_recent") : Promise.resolve(SAMPLE_RECENT)),
+  /** Whether Windows 11's own hidden-icons overflow button is reachable on Explorer's taskbar. */
+  nativeTrayAvailable: (): Promise<boolean> => (isNative ? invoke<boolean>("taskbar_tray_native_available") : Promise.resolve(false)),
+  /** Opens Windows 11's own hidden-icons overflow flyout via Explorer's button; false when unavailable. */
+  nativeTray: (): Promise<boolean> => (isNative ? invoke<boolean>("taskbar_tray_native") : Promise.resolve(false)),
   /** The tray's icons as Rust last listed them: none while Crest's tray does not run. */
   tray: (): Promise<TrayState> => (isNative ? invoke<TrayState>("taskbar_tray") : Promise.resolve({ icons: [] })),
   /** The tray's icons each time they change, at most every 250 ms; Rust sends them to every bar. */
@@ -2135,8 +2139,8 @@ export function mockPart(p: Partial<PartMessage> & { id: string }) {
 export interface StagedPlugin {
   token: string;
   manifest: PluginManifest;
-  /** The installed version this one replaces. */
-  replaces: string | null;
+  /** The installed plugin this one replaces. */
+  replaces: PluginManifest | null;
 }
 
 export type StorageOp = { op: "get" | "remove"; key: string } | { op: "set"; key: string; value: unknown } | { op: "keys" };
@@ -2197,7 +2201,8 @@ export interface RunningApp {
 /** in-use: another program holds the combination. */
 export type HotkeyState = "unset" | "active" | "in-use" | "invalid";
 /** `tools`: each tool shortcut sent, by tool id (an older backend leaves it out). */
-export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; translateSelection?: HotkeyState; tools?: Record<string, HotkeyState> };
+/** `byDesktop`: on Linux the desktop's shortcut portal holds open, hide and mic, and the desktop chooses their keys. */
+export type HotkeyStates = { byDesktop?: boolean; open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; translateSelection?: HotkeyState; tools?: Record<string, HotkeyState> };
 export interface HotkeyConfig {
   open: string;
   hide: string;
@@ -2262,6 +2267,12 @@ export const windowShell = {
           translateSelection: config.translateSelection ? "active" : "unset",
           tools: Object.fromEntries(config.tools.map((x) => [x.id, "active" as const])),
         }),
+  /** On Linux the desktop's shortcut portal let go of open, hide and mic (the dialog was turned down, or the desktop closed the session): the shortcuts are registered again (linux/shortcuts.rs). */
+  onPortalEnded: (handler: () => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen("shortcuts://portal-ended", handler);
+    return () => void off.then((f) => f());
+  },
   /** The Find on screen shortcut. */
   onFindKey: (handler: () => void): (() => void) => {
     if (!isNative) return () => {};

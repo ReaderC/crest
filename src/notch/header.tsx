@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { content } from "../design/motion";
@@ -43,7 +43,7 @@ export function HeaderActions({ children }: { children: ReactNode }) {
 }
 
 /** Round icon button for the header, same size as the pin. */
-export function HeaderButton(props: { label: string; onClick: () => void; active?: boolean; disabled?: boolean; children: ReactNode }) {
+export function HeaderButton(props: { label: string; onClick: (e: MouseEvent) => void; active?: boolean; disabled?: boolean; children: ReactNode }) {
   return (
     <button
       aria-label={props.label}
