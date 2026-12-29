@@ -352,12 +352,7 @@ function ShortcutBox({ rec, value, name, onClear }: { rec: ReturnType<typeof use
   );
 }
 
-/**
- * One shortcut as a captioned field for a shared row (the Translate settings): the name above the box, and
- * below it only what is wrong with this combination (AltGr risk, clash, taken) — each field keeps its own
- * warning, since it belongs to the combination, not the row.
- */
-/** One shortcut's state, shared by its row and its captioned field. */
+/** One shortcut's state for its row: value, recording, clash and its own AltGr warning. */
 function useHotkey(kind: HotkeyKind) {
   const s = settings.use();
   const status = hotkeyStatus.use()[kind];
@@ -370,19 +365,7 @@ function useHotkey(kind: HotkeyKind) {
   return { s, status, value, save, rec, clash, altGr };
 }
 
-export function HotkeyField({ kind }: { kind: HotkeyKind }) {
-  const { status, value, save, rec, clash, altGr } = useHotkey(kind);
-  const warn = !!rec.error || !!clash || status === "in-use" || status === "invalid" || altGr;
-  return (
-    <div className="flex flex-col items-center gap-1">
-      <span className="text-caption text-label-2">{t(hotkeyLabel[kind])}</span>
-      <ShortcutBox rec={rec} value={value} name={t(hotkeyLabel[kind])} onClear={() => save("")} />
-      {warn && <span className="max-w-56 text-center text-caption">{shortcutHint({ error: rec.error, clash, status, altGr }, "")}</span>}
-    </div>
-  );
-}
-
-export function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
+function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
   const { s, status, value, save, rec, clash, altGr } = useHotkey(kind);
   const off =
     kind === "todoDone" && value

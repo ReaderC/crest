@@ -3,12 +3,12 @@ import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, Row, Segmented, Select } from "../../ui/controls";
 import { capture } from "../../platform/services";
 import { lang, locale, t } from "../../i18n";
-import { HotkeyRow } from "../window/WindowSettings";
 import { SearchIndexContext } from "../settings/searchIndex";
 
 /**
- * Settings > Tools: the text recognition tool's shortcut and which OCR reads a screen region.
- * Always shown on Windows: the shortcut and the OCR translate shortcut use the same engine
+ * Settings > Tools: which OCR reads a screen region.
+ * Always shown on Windows: the recognition shortcut (recorded in Settings > Window, with the
+ * other shortcuts) and the OCR translate shortcut use the same engine
  * with this tool itself off. The engine choice is stored in the translate settings, where it
  * has always been, so saved settings and backups keep working; only the place it is set moved.
  */
@@ -22,7 +22,6 @@ export function OcrSettings() {
   const set = (patch: Partial<typeof s.translate>) => updateSettings((cur) => ({ translate: { ...cur.translate, ...patch } }));
   return (
     <Group id="settings-ocr" title={t("Texterkennung")}>
-      <HotkeyRow kind="ocr" icon="keyboard" />
       <OcrSection nameOf={nameOf} enabled={s.translate.ocrEnhanced} onEnabled={(ocrEnhanced) => set({ ocrEnhanced })} model={s.translate.ocrModel} onModel={(ocrModel) => set({ ocrModel })} />
     </Group>
   );

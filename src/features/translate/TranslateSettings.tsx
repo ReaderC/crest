@@ -5,14 +5,13 @@ import { SecretRow } from "../settings/SettingsView";
 import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
 import { noWinApis } from "../../platform/native";
-import { HotkeyField } from "../window/WindowSettings";
 import { CARD_MAXES, CARD_SPEEDS, LANGS } from "./logic";
 
 /**
  * Settings > Tools: the Translate tool's target language, DeepL API key (#207), and the provider set in Ask.
  * Always shown: translating the selection by shortcut uses the same settings with the tool itself off.
- * Which OCR reads a screen region is set with the text recognition tool (ocr/OcrSettings.tsx);
- * the two shortcuts here are the selection's and the region translation's.
+ * Which OCR reads a screen region is set with the text recognition tool (ocr/OcrSettings.tsx).
+ * The selection and region shortcuts are recorded with the other shortcuts, in Settings > Window.
  */
 export function TranslateSettings() {
   const s = settings.use();
@@ -56,14 +55,6 @@ export function TranslateSettings() {
       {s.translate.provider && (
         <Row icon="smart_toy" label={t("Modell zum Übersetzen")} hint={t("Leer gelassen wird das Modell aus Ask verwendet. Ein eigenes Modell hier gilt nur fürs Übersetzen und muss vom selben Anbieter stammen.")}>
           <TextField value={s.translate.model} onChange={(model) => set({ model })} placeholder={t("Modell aus Ask")} width="w-48" />
-        </Row>
-      )}
-      {!noWinApis && (
-        <Row icon="keyboard" label={t("Tastenkürzel")}>
-          <div className="flex items-start gap-4">
-            <HotkeyField kind="translateSelection" />
-            <HotkeyField kind="translateOcr" />
-          </div>
         </Row>
       )}
       {!noWinApis && (
