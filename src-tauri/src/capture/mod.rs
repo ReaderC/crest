@@ -470,8 +470,6 @@ fn take_shot(mode: &str, monitor: Option<&str>, dir: &Path, owner: isize) -> Res
     };
     let rgba = dib.crop_rgba(crop);
     drop(dib);
-    // The copy is taken: Crest need not stay out of captures for the whole read.
-    drop(hold);
     let path = new_file(dir, "Screenshot", "png")?;
     // Fast compression: a multi-monitor shot saves in a fraction of the time, for slightly larger files.
     let file = std::io::BufWriter::new(std::fs::File::create(&path).map_err(|_| "save-failed")?);
