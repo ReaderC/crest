@@ -245,6 +245,9 @@ export function TranslateView() {
         // it whole where even that is not room enough. A plan that asks for something first (a model
         // to download, a language to pick) outranks it above, so its button is never hidden by it.
         if (pending?.error) return <span className="max-h-24 overflow-y-auto break-words text-red [scrollbar-width:thin]" title={pending.error}>{pending.error}</span>;
+        // Expanded while the card's run is still going: the source stands, the answer is
+        // on its way, and the footer says so instead of sitting empty.
+        if (pending && !pending.text && !pending.stale) return <span>{t("Wird übersetzt …")}</span>;
         return via === "deepl" && shown
           ? <span className="truncate">{t("Übersetzt von {p}", { p: "DeepL" })}</span>
           : via === "provider" && shown
