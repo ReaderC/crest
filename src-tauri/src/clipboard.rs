@@ -2042,13 +2042,17 @@ impl PrivateFormats {
     /// `None` = the clipboard is held by another app right now (retry).
     fn is_private(&self) -> Option<bool> {
         let available = |f: u32| f != 0 && unsafe { IsClipboardFormatAvailable(f) }.is_ok();
+        dbg_log(format!("formats exclude0={} exclude1={} can_include={}\n",
+            available(self.exclude[0]), available(self.exclude[1]), available(self.can_include)));
         if self.exclude.iter().any(|&f| available(f)) {
             return Some(true);
         }
         if !available(self.can_include) {
             return Some(false);
         }
-        Some(read_dword(self.can_include)? == Some(0))
+        let value = read_dword(self.can_include)?;
+        dbg_log(format!("can_include value={value:?}\n"));
+        Some(value == Some(0))
     }
 }
 
