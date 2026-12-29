@@ -6,6 +6,7 @@ import { lang, locale, t } from "../../i18n";
 import { SearchIndexContext } from "../settings/searchIndex";
 import { createStore } from "../../lib/store";
 import { CARD_MAXES, CARD_SPEEDS } from "./logic";
+import { X } from "../../ui/iconset";
 import type { ReactNode } from "react";
 
 /**
@@ -338,24 +339,38 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
           <Button onClick={() => setLanguages(true)}>{t("Sprachen")}</Button>
           {status !== null && !ready && (
             <Button
-              disabled={busy}
-              onClick={() => change(false)}
-              ariaLabel={ownBusy ? t("Wird geladen … {n} %", { n: percent ?? 0 }) : undefined}
+              // While this model downloads the one button is the progress and the stop
+              // together: it stays enabled and a click cancels, instead of a second
+              // button appearing beside it and shifting the row.
+              disabled={busy && !downloading}
+              onClick={() => (downloading ? void capture.ppocrCancelDownload() : change(false))}
+              ariaLabel={
+                downloading
+                  ? `${t("Wird geladen … {n} %", { n: percent ?? 0 })} – ${t("Abbrechen")}`
+                  : undefined
+              }
+              title={downloading ? t("Abbrechen") : undefined}
             >
-              {ownBusy ? (
-                // Only the percent shows, at the width of "100 %" from the start: an invisible
-                // copy sizes the button and the live value sits over it, so the row beside it
-                // does not move as the digits grow. The full wording stays the aria-label.
+              {downloading ? (
+                // Only the percent and the stop mark show, at the width of "100 % ✕" from
+                // the start: an invisible copy sizes the button and the live value sits
+                // over it, so the row beside it does not move as the digits grow. The
+                // full wording stays the aria-label.
                 <span className="tabular relative inline-block text-center">
-                  <span aria-hidden className="invisible">100%</span>
-                  <span className="absolute inset-0">{percent ?? 0}%</span>
+                  <span aria-hidden className="invisible inline-flex items-center gap-1">
+                    100%
+                    <X size={12} weight="bold" />
+                  </span>
+                  <span className="absolute inset-0 inline-flex items-center justify-center gap-1">
+                    {percent ?? 0}%
+                    <X size={12} weight="bold" />
+                  </span>
                 </span>
               ) : (
                 t("Laden")
               )}
             </Button>
           )}
-          {downloading && <Button onClick={() => void capture.ppocrCancelDownload()}>{t("Abbrechen")}</Button>}
           {ready && (
             <Button disabled={busy} onClick={() => change(true)}>
               {ownBusy ? t("Wird geladen …") : t("Entfernen")}
