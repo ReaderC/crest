@@ -50,6 +50,10 @@ struct Bound {
     translate_selection: Option<Shortcut>,
     /// Whether the selection is read through UI Automation before copying (clipboard.rs).
     translate_uia: bool,
+    /// Whether a hidden notch still answers the selection shortcut with a card: the notch
+    /// is off and its alerts are wanted, and no hide rule is in force (the page judges
+    /// both, as only it holds the settings). Without it a hidden notch reads nothing.
+    translate_alerts: bool,
     /// The tools' own shortcuts and the tool id each opens.
     tools: Vec<(Shortcut, String)>,
     /// The launcher's Alt+N keys and the app id each opens.
@@ -86,6 +90,9 @@ pub struct HotkeyConfig {
     /// Read the selection through UI Automation first (clipboard.rs); on unless switched off.
     #[serde(default = "yes")]
     translate_uia: bool,
+    /// A hidden notch answers with a card (see Bound::translate_alerts).
+    #[serde(default)]
+    translate_alerts: bool,
     /// Optional like `mic`: the tools whose shortcut the frontend found free, in dock order.
     #[serde(default)]
     tools: Vec<ToolKey>,
@@ -209,6 +216,7 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
     }
     (b.open, b.hide, b.resize, b.find, b.mic, b.search, b.todo_done, b.translate_selection, b.tools) = (open, hide, resize, find, mic, search, todo_done, translate_selection, tools);
     b.translate_uia = config.translate_uia;
+    b.translate_alerts = config.translate_alerts;
     Ok(status)
 }
 
@@ -277,8 +285,9 @@ pub enum Action {
     Find,
     Mic,
     Search,
-    /// Translate the selection; the flag is whether it may be read directly (clipboard.rs).
-    TranslateSelection(bool),
+    /// Translate the selection: whether it may be read directly (clipboard.rs), and
+    /// whether a hidden notch still answers with a card.
+    TranslateSelection { uia: bool, alerts: bool },
     TodoDone,
     Tool(String),
     Launch(String),
@@ -287,10 +296,15 @@ pub enum Action {
 
 /// For the global-shortcut plugin's handler.
 pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
-    if event.state() != ShortcutState::Pressed {
-        return;
+    // Translating the selection starts when the keys come up, not when they go down:
+    // the capture lifts the modifiers for its Ctrl+C, and a letter still held then
+    // repeats into the app in front as plain typing over the selection. Every other
+    // shortcut acts on the press, as before. On the press the selection shortcut only
+    // sends the menu mask key, while Alt is still held (clipboard.rs mask_alt).
+    let pressed = event.state() == ShortcutState::Pressed;
+    if pressed {
+        note_foreground(app);
     }
-    note_foreground(app);
     let id = shortcut.id();
     let action = {
         let b = app.state::<Hotkeys>();
@@ -304,12 +318,17 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
             .or_else(|| b.find.is_some_and(|s| s.id() == id).then_some(Action::Find))
             .or_else(|| b.mic.is_some_and(|s| s.id() == id).then_some(Action::Mic))
             .or_else(|| b.search.is_some_and(|s| s.id() == id).then_some(Action::Search))
-            .or_else(|| b.translate_selection.is_some_and(|s| s.id() == id).then_some(Action::TranslateSelection(b.translate_uia)))
+            .or_else(|| b.translate_selection.is_some_and(|s| s.id() == id).then_some(Action::TranslateSelection { uia: b.translate_uia, alerts: b.translate_alerts }))
             .or_else(|| b.todo_done.is_some_and(|s| s.id() == id).then_some(Action::TodoDone))
             .or_else(|| b.tools.iter().find(|(s, _)| s.id() == id).map(|(_, tool)| Action::Tool(tool.clone())))
     };
-    if let Some(action) = action {
-        run(app, action);
+    match action {
+        Some(Action::TranslateSelection { .. }) if pressed => {
+            #[cfg(windows)]
+            crate::clipboard::mask_alt();
+        }
+        Some(action) if pressed || matches!(action, Action::TranslateSelection { .. }) => run(app, action),
+        _ => {}
     }
 }
 
@@ -381,15 +400,23 @@ pub fn run(app: &AppHandle, action: Action) {
             #[cfg(windows)]
             crate::taskbar::keys::pressed(app, "search");
         }
-        Action::TranslateSelection(uia) => {
+        Action::TranslateSelection { uia, alerts } => {
+            // A hidden notch does nothing, decided here before anything is read or
+            // copied: the page dropping the result afterwards would still have read
+            // the selection. The one exception is the notch switched off with its
+            // alerts wanted, where the card comes out as an alert (`alerts`).
+            if display::is_hidden(app) && !alerts {
+                return;
+            }
             // Copying the selection waits on the app in front: not on the thread that handles the key.
             // Windows-only; the frontend sends the shortcut only there.
             #[cfg(not(windows))]
             let _ = uia;
             #[cfg(windows)]
             {
-                // Before anything else, while Alt is still held: keep its release from opening
-                // the app in front's menu and moving focus off the selection (clipboard.rs).
+                // The letter may come up while Alt is still held: the mask key again,
+                // so that Alt release does not open the app in front's menu either
+                // (clipboard.rs). Sent on the press already; harmless twice.
                 crate::clipboard::mask_alt();
                 // One capture at a time: holding the key down must not pile up threads behind a
                 // hung app's UIA, each answering out of order when it finally returns.

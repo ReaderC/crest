@@ -6,7 +6,8 @@ import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
 import { noWinApis } from "../../platform/native";
 import { HotkeyField } from "../window/WindowSettings";
-import { CARD_MAXES, CARD_SPEEDS, LANGS } from "./logic";
+import { CARD_MAXES, CARD_SPEEDS } from "./cardLimits";
+import { LANGS } from "./logic";
 
 /**
  * Settings > Tools: the Translate tool's target language, DeepL API key (#207), the provider set in
@@ -62,7 +63,7 @@ export function TranslateSettings() {
         <Row
           icon="visibility"
           label={t("Auswahl lesen")}
-          hint={t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt — außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert.")}
+          hint={t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt — außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren.")}
         >
           <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />
         </Row>

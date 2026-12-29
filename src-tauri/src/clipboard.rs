@@ -23,14 +23,14 @@ use windows::core::w;
 use windows::Win32::Foundation::HGLOBAL;
 #[cfg(windows)]
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    CloseClipboard, CountClipboardFormats, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW,
 };
 #[cfg(windows)]
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 #[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_C, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_C, VK_CONTROL, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_V,
 };
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
@@ -459,7 +459,8 @@ pub fn mask_alt() {
 /// password state UI Automation cannot confirm (a timeout, a failed query): refusing a translation is
 /// recoverable, sending a password to a provider is not. The simulated copy itself is refused (#280)
 /// in a terminal or console, where Ctrl+C interrupts instead of copying, and while the clipboard
-/// holds an image or files, which only text could be put back over; the card then says to copy by
+/// holds an image, files, the Vault's secret or other content only text could not be put back
+/// over; the card then says to copy by
 /// hand. Only text is saved and restored on the fallback: rich-text formatting on the clipboard is
 /// lost to the copy, as with any Ctrl+C. The restore is marked private (vault.rs), so histories do
 /// not record it; the selection itself may still land in one (not Crest's own, see CAPTURING).
@@ -498,8 +499,16 @@ pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
                 // The fallback saves and restores text only, so copying now would destroy the
                 // image or files on the clipboard for good.
                 (String::new(), false, Some("clipboard"))
+            } else if crate::vault::secret_on_clipboard() || clipboard_holds_unrestorable() {
+                // The Vault's secret is cleared after 30 s only while the clipboard sequence
+                // is unchanged (vault.rs clear_if_unchanged); restoring it under a new
+                // sequence would leave it there for good. Content in formats that are
+                // neither text, a picture nor files is the same shape: `before` would be
+                // None and the restore would empty the clipboard over it.
+                (String::new(), false, Some("clipboard-other"))
             } else {
-                (copy_selection(front.0 as isize, generation, lock), false, None)
+                let (text, password) = copy_selection(front.0 as isize, generation, lock);
+                (text, password, None)
             }
         }
     }
@@ -633,16 +642,6 @@ fn password_variant_answer(vt: u16, value: bool) -> Option<bool> {
     (vt == 11).then_some(value)
 }
 
-/// Focus on a window or pane frame, as a self-drawn app reports it (WeChat, a file manager): the
-/// frame itself is not a password field — a field inside it would hold the focus instead — so an
-/// IsPassword the frame never answers does not refuse the copy fallback. A text control (Edit,
-/// Document and their kin) that never answers is refused. The residue is the documented one: a
-/// password drawn inside the frame with no mark of its own cannot be told from ordinary text. Pure.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn frame_focus(control_type: i32) -> bool {
-    matches!(control_type, 50032 | 50033) // Window, Pane
-}
-
 /// A focused document's empty answer is not trusted the way another control's is. A browser
 /// document reports the positive form — a degenerate caret range from a pattern claiming to
 /// track selection, with no text — even over a visible selection it cannot see: one inside
@@ -681,8 +680,9 @@ fn uia_read(read: bool) -> Uia {
     // would read as the element's own No. Only a VT_BOOL is an answer (password_variant_answer);
     // anything else leaves the element Unknown. The price is refusing a copy from a text field
     // whose provider never answers — a chat box in a browser answers false itself, so it is
-    // unaffected — and that is the fail-closed side to err on. A window/pane frame is the one
-    // exception at the caller (frame_focus): it is not itself a field.
+    // unaffected — and that is the fail-closed side to err on. A window/pane frame that never
+    // answers is refused the same way: an embedded terminal or a remote desktop looks exactly
+    // like a self-drawn chat client there, and Ctrl+C in one of those stops a command.
     unsafe fn is_password(automation: &IUIAutomation, element: &IUIAutomationElement) -> Pw {
         unsafe {
             let mut own_no = false;
@@ -1070,15 +1070,18 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
             return Uia::Password;
         }
         // Focus that holds no text selection: the desktop's icon list (a simulated copy there
-        // would take files, not text) and a menu (Alt alone opened it). With no readable selection
-        // on any ancestor these answer "nothing selected", not a copy and not a password refusal;
-        // the copy gates below never see them. A list, data or tree item is deliberately not such
-        // a focus: that type is no evidence about what a copy would take — a file manager's item
-        // copies files, a chat app's message item copies its selected message text, and the two
-        // are the same shape here. Telling them apart needs pattern evidence (a selected item
-        // with no text selection anywhere), not a longer list of types, programs or classes.
+        // would take files, not text), a menu (Alt alone opened it), and a list, tree or data
+        // item. An item is not a text selection: in a password manager Ctrl+C on an entry
+        // copies its password, in a file manager it copies files, and neither may reach the
+        // card or a translation service. With no readable selection on any ancestor these
+        // answer "nothing selected", not a copy and not a password refusal; the copy gates
+        // below never see them. A real text selection inside such an item (renaming, an
+        // editor in a cell) is still read directly by the walk below when direct reading is on — only
+        // the simulated copy is refused, and with direct reading off the answer is empty
+        // at once rather than a copy that cannot be told from the entry itself.
         let no_text_focus = prop_text(&focused, UIA_ClassNamePropertyId) == "SysListView32"
-            || matches!(control_type(&focused), 50009..=50011); // Menu, MenuBar, MenuItem
+            || matches!(control_type(&focused), 50007 | 50008 | 50009..=50011 | 50023 | 50024 | 50028 | 50029);
+        // ListItem, List, Menu, MenuBar, MenuItem, Tree, TreeItem, DataGrid, DataItem
         if !read && no_text_focus {
             return Uia::Empty;
         }
@@ -1187,11 +1190,12 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
             }
         }
         // No pattern answered at all (a self-drawn app): the focused element's own confirmation is
-        // the only one there is, and without it the copy is refused rather than guessed at — unless
-        // the focus is a window/pane frame (frame_focus), which is not itself a field: WeChat and
-        // file managers report exactly that, with no IsPassword answer, and refusing them would
-        // lose the copy fallback where it is most needed. An ancestor answering Yes, or a name
-        // saying password, has already refused above either way.
+        // the only one there is, and without it the copy is refused rather than guessed at. A
+        // window/pane frame is no exception: a terminal inside an IDE, PuTTY inside another
+        // program and a remote desktop all report that shape with no password answer, and there
+        // Ctrl+C stops the running command — the same shape a self-drawn chat client reports,
+        // which is therefore refused too until an opt-in switch for such apps exists. An
+        // ancestor answering Yes, or a name saying password, has already refused above either way.
         // An Empty from the chain is trusted only where no pattern on it answered
         // Unseen: the document that cannot see a cross-element or aria-hidden
         // selection and a wrapper above it reporting its own degenerate caret are
@@ -1206,7 +1210,7 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
             Uia::Unconfirmed
         } else if (saw_empty && !saw_unseen) || no_text_focus {
             Uia::Empty
-        } else if focused_pw == Pw::Unknown && !frame_focus(control_type(&focused)) {
+        } else if focused_pw == Pw::Unknown {
             Uia::Unconfirmed
         } else {
             Uia::Copy
@@ -1226,6 +1230,16 @@ fn clipboard_holds_image_or_files() -> bool {
     // registered PNG format a screenshot copy may carry alone.
     [2u32, 6, 8, 12, 14, 15, 17].iter().any(|&format| unsafe { IsClipboardFormatAvailable(format) }.is_ok())
         || unsafe { IsClipboardFormatAvailable(RegisterClipboardFormatW(w!("PNG"))) }.is_ok()
+}
+
+/// Whether the clipboard holds content in formats that are neither text, a picture nor
+/// files: no text format at all, but something there. The fallback saves and restores text
+/// only, so `before` would be None and the restore would empty the clipboard over content
+/// it cannot put back. Text beside other formats is not this: the text is restored and
+/// only the formatting is lost, as with any Ctrl+C, which the settings line states.
+#[cfg(windows)]
+fn clipboard_holds_unrestorable() -> bool {
+    unsafe { IsClipboardFormatAvailable(13) }.is_err() && unsafe { CountClipboardFormats() } != 0
 }
 
 /// A terminal or console window class, exactly: Windows Terminal, the classic console host (cmd,
@@ -1336,6 +1350,9 @@ fn settle_sequence(limit: Duration) -> (u32, bool) {
 enum RestoreExpected {
     Text(String),
     Files,
+    /// A picture with no text beside it: nothing to translate, but the old text still
+    /// goes back over it, as over a file copy.
+    Picture,
 }
 
 /// Whether the clipboard holds an image but no files: a new image copy, told apart from the file
@@ -1348,8 +1365,8 @@ fn clipboard_holds_image_only() -> bool {
 }
 
 /// The copy's content as first seen, retried briefly while the clipboard is held or its text is
-/// not written yet: the first non-empty text, or files with no text. Fixed at first sight, so a
-/// copy arriving later is a different content, never absorbed as this capture's.
+/// not written yet: the first non-empty text, or files or a picture with no text. Fixed at
+/// first sight, so a copy arriving later is a different content, never absorbed as this capture's.
 #[cfg(windows)]
 fn first_seen_copy(window: Duration) -> Option<RestoreExpected> {
     let end = Instant::now() + window;
@@ -1357,6 +1374,7 @@ fn first_seen_copy(window: Duration) -> Option<RestoreExpected> {
         match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
             Ok(text) if !text.is_empty() => return Some(RestoreExpected::Text(text)),
             _ if unsafe { IsClipboardFormatAvailable(15) }.is_ok() => return Some(RestoreExpected::Files),
+            _ if clipboard_holds_image_only() => return Some(RestoreExpected::Picture),
             _ => {}
         }
         if Instant::now() >= end {
@@ -1430,6 +1448,12 @@ fn restore_before(before: Option<&str>, expected: RestoreExpected) {
                 unsafe { IsClipboardFormatAvailable(15) }.is_ok()
             }
             (RestoreExpected::Files, Some(current)) => current.is_empty(),
+            // A picture was copied: a picture still there (with no text, or the empty text
+            // format some apps put beside it) is this capture's to put back over; a text
+            // that arrived meanwhile is the user's and is protected; nothing there at all
+            // is a manager between formats, retried below.
+            (RestoreExpected::Picture, None) => clipboard_holds_image_only(),
+            (RestoreExpected::Picture, Some(current)) => current.is_empty() && clipboard_holds_image_only(),
         };
         if !still_ours {
             if current.as_deref().is_some_and(|text| !text.is_empty()) {
@@ -1449,8 +1473,27 @@ fn restore_before(before: Option<&str>, expected: RestoreExpected) {
     }
 }
 
+/// Whether what the copy just put on the clipboard carries a private mark (is_private):
+/// a password manager's entry copied by Ctrl+C is marked "don't record", and such a copy
+/// is never used, however the focus check judged the field — the marks are the app's own
+/// statement about the content. A clipboard that stays held through the retries cannot be
+/// told either way and answers private: refusing a translation is recoverable, sending a
+/// marked secret to a provider is not.
 #[cfg(windows)]
-fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> String {
+fn copied_is_private() -> bool {
+    let formats = PrivateFormats::register();
+    for attempt in 0..10 {
+        match formats.is_private() {
+            Some(private) => return private,
+            None if attempt < 9 => thread::sleep(Duration::from_millis(20)),
+            None => return true,
+        }
+    }
+    true
+}
+
+#[cfg(windows)]
+fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (String, bool) {
     // What was on the clipboard before, to put back after. Only a clipboard with no text on it may
     // be restored as empty: a clipboard another process is holding (a manager, Excel) answers
     // ClipboardOccupied, and treating that as "no text" would clear the user's text on the restore.
@@ -1467,7 +1510,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> Stri
         match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
             Ok(text) => before = Some(text),
             Err(arboard::Error::ContentNotAvailable) => before = None,
-            Err(_) => return String::new(),
+            Err(_) => return (String::new(), false),
         }
         if unsafe { GetClipboardSequenceNumber() } == seq {
             settled = true;
@@ -1475,7 +1518,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> Stri
         }
     }
     if !settled {
-        return String::new();
+        return (String::new(), false);
     }
     // `front` is the window the password check cleared, as an integer: the late-copy watcher below
     // takes it to another thread, and HWND is not Send.
@@ -1531,12 +1574,16 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> Stri
             }
             break;
         }
-        if clipboard_holds_image_or_files() {
+        if clipboard_holds_image_or_files() || crate::vault::secret_on_clipboard() || clipboard_holds_unrestorable() {
+            // As in capture_selection, rechecked as late as the send allows: the Vault's
+            // secret and content that cannot be put back must not be copied over, whenever
+            // they arrived.
             foreign = !sent_once;
             break;
         }
-        let sent = unsafe { SendInput(&ctrl_c(), std::mem::size_of::<INPUT>() as i32) };
-        if sent < 11 {
+        let chord = ctrl_c();
+        let sent = unsafe { SendInput(&chord, std::mem::size_of::<INPUT>() as i32) };
+        if (sent as usize) < chord.len() {
             // Blocked (UIPI, a higher-integrity window in front): nothing was pressed this time.
             // With no chord sent at all there is nothing to wait for; after one, it may still land.
             break;
@@ -1555,7 +1602,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> Stri
     }
     if !landed {
         if !sent_once || foreign {
-            return String::new();
+            return (String::new(), false);
         }
         // A slow app may still deliver the copy after this. Watch briefly off-thread: a sequence
         // move within that window, with the same window in front, is taken for ours and put
@@ -1590,7 +1637,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> Stri
                 }
             }
         });
-        return String::new();
+        return (String::new(), false);
     }
     // Fix the candidate as the copy is first seen, before any settle: the settle only lets a
     // second round (rich formats after the text) finish so the restore is not overwritten by a
@@ -1601,10 +1648,23 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> Stri
     // than being left with the selection on it. When nothing could be fixed at first sight,
     // both the translation and the restore are given up (below).
     let candidate = first_seen_copy(Duration::from_millis(200));
+    // The private marks are read while the copy is the clipboard's content, before the
+    // restore puts `before` back over them: a marked copy (a password manager's entry)
+    // is refused whatever the focus check said. Read again after the settle when the
+    // candidate text is still what is there, as an app writing in two rounds may put
+    // the marks in the second one.
+    let mut private = matches!(candidate, Some(RestoreExpected::Text(_))) && copied_is_private();
     let _ = settle_sequence(Duration::from_millis(250));
+    if !private {
+        if let Some(RestoreExpected::Text(text)) = &candidate {
+            let still = arboard::Clipboard::new().and_then(|mut c| c.get_text()).is_ok_and(|current| &current == text);
+            private = still && copied_is_private();
+        }
+    }
     let (text, expected) = match candidate {
         Some(RestoreExpected::Text(text)) => (text.clone(), RestoreExpected::Text(text)),
         Some(RestoreExpected::Files) => (String::new(), RestoreExpected::Files),
+        Some(RestoreExpected::Picture) => (String::new(), RestoreExpected::Picture),
         // Nothing readable at first sight: no candidate was fixed, so nothing here can be
         // told from a copy the user made during the settle. Reading the clipboard now and
         // adopting what is there would translate that copy and then put `before` back over
@@ -1615,20 +1675,24 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> Stri
         // cleared it, which pressing again after copying afresh repairs, where overwriting
         // a fresh copy would not be repairable. The settle above has already run, so a
         // second round still in flight is not left to land after CAPTURING clears.
-        None => return String::new(),
+        None => return (String::new(), false),
     };
-    let files_only = matches!(expected, RestoreExpected::Files);
+    let nothing_to_translate = matches!(expected, RestoreExpected::Files | RestoreExpected::Picture);
     // Back what was there before ("" clears it when there was no text), judged by content over a
     // short window rather than by the sequence value alone (restore_before): a clipboard manager
     // rewriting the copy's formats moves the sequence again, and the restore must not be skipped
     // for that, nor overwrite a different copy the user made meanwhile.
     restore_before(before.as_deref(), expected);
-    if files_only {
-        return String::new();
+    if private {
+        // Refused as a password is, and the card says so: the copy carried a private mark.
+        return (String::new(), true);
+    }
+    if nothing_to_translate {
+        return (String::new(), false);
     }
     // One past the tool's limit, as the direct read caps it: the frontend only needs to know
     // the selection is over-long, not to carry the whole of it. The guard clears CAPTURING on drop.
-    text.chars().take(5001).collect()
+    (text.chars().take(5001).collect(), false)
 }
 
 /// Ctrl+C, with every modifier let go first — Ctrl included — so the chord is clean even while the
@@ -1639,7 +1703,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> Stri
 /// mask key counts as that something else, so neither the synthetic Alt release nor the user's
 /// physical one afterwards opens a menu.
 #[cfg(windows)]
-fn ctrl_c() -> [INPUT; 11] {
+fn ctrl_c() -> [INPUT; 14] {
     let key = |vk: VIRTUAL_KEY, flags| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
@@ -1647,11 +1711,17 @@ fn ctrl_c() -> [INPUT; 11] {
     [
         key(VIRTUAL_KEY(0xE8), Default::default()),
         key(VIRTUAL_KEY(0xE8), KEYEVENTF_KEYUP),
+        // The right-hand modifiers by name too: lifting the generic key does not
+        // lift a right Alt, Shift or Ctrl still physically held, and the chord
+        // would go out with it.
         key(VK_MENU, KEYEVENTF_KEYUP),
+        key(VK_RMENU, KEYEVENTF_KEYUP),
         key(VK_SHIFT, KEYEVENTF_KEYUP),
+        key(VK_RSHIFT, KEYEVENTF_KEYUP),
         key(VK_LWIN, KEYEVENTF_KEYUP),
         key(VK_RWIN, KEYEVENTF_KEYUP),
         key(VK_CONTROL, KEYEVENTF_KEYUP),
+        key(VK_RCONTROL, KEYEVENTF_KEYUP),
         key(VK_CONTROL, Default::default()),
         key(VK_C, Default::default()),
         key(VK_C, KEYEVENTF_KEYUP),

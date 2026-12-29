@@ -12,7 +12,7 @@ import { providerInfo, streamChat } from "../ask/providers";
 import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
 import { LANGS, MAX_CHARS, applyPendingError, applyPendingResult, clearPending, editPending, joinLines, linesOf, pendingLanguages, plan, providerPrompt, sourceOf, swapPending, targetOf, type PendingSelection, type Via } from "./logic";
-import { pendingSelection } from "./selection";
+import { pendingSelection } from "./card";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -119,8 +119,7 @@ export function TranslateView() {
     try {
       if (p.kind === "local") {
         const { lines, at } = linesOf(text);
-        // The signal keeps a cancelled run out of the local worker's queue altogether (offlineEngine.ts).
-        const out = joinLines(text, at, await translateOffline(p.pairs, lines, stop.signal));
+        const out = joinLines(text, at, await translateOffline(p.pairs, lines));
         if (stop.signal.aborted) return;
         if (started) landPending((cur) => applyPendingResult(cur, started, out, "local"));
         else result.set({ key, text: out, via: "local" });

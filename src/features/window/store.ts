@@ -5,6 +5,7 @@ import { noWinApis } from "../../platform/native";
 import { windowShell, type HotkeyState, type ScreenBehavior } from "../../platform/services";
 import { settings, updateSettings, type Settings } from "../../settings/store";
 import { hotkeysPaused } from "../launcher/shortcuts";
+import { alertsReveal } from "../../notch/reveal";
 import { fullscreen } from "../system/gaming";
 import { todoOnBar } from "../taskbar/widgets";
 import { todoActions } from "../todos/store";
@@ -70,7 +71,11 @@ function applyHotkeys() {
   // The selection is copied with Ctrl+C: Windows-only. It stands apart from the Translate tool, so the
   // shortcut works with the tool off; clearing the binding in the settings is how it is switched off.
   const translateSel = !noWinApis;
-  const key = `${s.translate.uia}|${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${translateSel ? h.translateSelection : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
+  // A hidden notch answers the selection shortcut only as an alert: the notch off with its alerts
+  // wanted, and no hide rule in force. Rust decides that before reading (shell.rs), so the page
+  // tells it here, where the settings and the screen rule are.
+  const translateAlerts = screen.get() !== "hide" && alertsReveal(s.behavior, s.taskbar.enabled);
+  const key = `${translateAlerts}|${s.translate.uia}|${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${translateSel ? h.translateSelection : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
   if (key === lastHotkeys) return;
   lastHotkeys = key;
   const clash = conflicts(h, launcher);
@@ -86,6 +91,7 @@ function applyHotkeys() {
     todoDone: barTodo ? send("todoDone") : "",
     translateSelection: translateSel ? send("translateSelection") : "",
     translateUia: translateSel && s.translate.uia,
+    translateAlerts: translateSel && translateAlerts,
     tools: paused ? [] : tools.filter(([id]) => !toolClash[id]).map(([id, keys]) => ({ id, keys })),
     openLabel: label(h.open),
   };
@@ -134,6 +140,7 @@ export function startWindowBehavior() {
   applyHotkeys();
   settings.subscribe(applyHotkeys);
   fullscreen.subscribe(applyHotkeys);
+  screen.subscribe(applyHotkeys);
   // The desktop let go of the keys it held: register them with the plugin, which the same set of keys would not otherwise cause.
   windowShell.onPortalEnded(() => {
     lastHotkeys = "";

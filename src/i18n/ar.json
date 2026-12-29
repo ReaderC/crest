@@ -2609,7 +2609,7 @@
  "Übersetzung in der Notch": "الترجمة في الشق",
  "Im Terminal wird nicht kopiert, damit Strg+C nichts abbricht. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "لا يُنسخ شيء تلقائيًا في الطرفية حتى لا يقطع Ctrl+C أي أمر قيد التشغيل. للترجمة، انسخه بنفسك والصقه في الأداة",
  "Die Zwischenablage enthält ein Bild oder Dateien; Kopieren würde sie überschreiben, also wurde nicht kopiert. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken": "تحتوي الحافظة على صورة أو ملفات؛ النسخ سيكتب فوقها، لذا لم يُنسخ شيء تلقائيًا. للترجمة، انسخ النص المحدد بنفسك واضغط الاختصار مرة أخرى",
- "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt — außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert.": "مباشرة عبر إمكانية الوصول في Windows، دون الحافظة. إذا فشل ذلك، يُنسخ التحديد ويُعاد نص الحافظة القديم — إلا في الطرفية، أو عندما تحتوي الحافظة على صورة أو ملفات، أو عندما لا يكون شيء محددًا؛ عندها لا يُنسخ شيء.",
+ "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt — außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren.": "مباشرة عبر إمكانية الوصول في Windows، دون الحافظة. إذا فشل ذلك، يُنسخ التحديد ويُعاد نص الحافظة القديم — إلا في الطرفية، أو عندما تحتوي الحافظة على صورة أو ملفات، أو عندما لا يكون شيء محددًا؛ عندها لا يُنسخ شيء. قد يبقى التحديد في سجل حافظة Windows، ويضيع تنسيق المحتوى السابق.",
  "Nicht voreingestellt: erst ein Kürzel wählen, dann übersetzt es die Auswahl in der geschlossenen Notch, auch bei ausgeschaltetem Werkzeug. Löschen schaltet es aus.": "غير مضبوط افتراضيًا: اختر اختصارًا أولًا، ثم يترجم التحديد في النوتش المغلق، حتى مع إيقاف الأداة. ومسحه يوقفه.",
  "Nichts markiert. Zum Übersetzen Text markieren und das Kürzel erneut drücken": "لا شيء محدد. للترجمة، حدّد نصًا واضغط الاختصار مرة أخرى",
  "Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen": "لا تُقرأ حقول كلمة المرور تلقائيًا. للترجمة، انسخها بنفسك، وشغّل أداة الترجمة في الإعدادات، والصقها هناك",
@@ -2618,5 +2618,6 @@
  "Kein Übersetzer bereit: in den Einstellungen unter „Übersetzen“ einen Anbieter einschalten oder das Werkzeug einschalten und ein Modell laden": "لا مترجم جاهز: شغّل مزوّدًا ضمن الترجمة في الإعدادات، أو شغّل الأداة ونزّل نموذجًا",
  "Ganze Übersetzung im Werkzeug öffnen": "فتح الترجمة كاملة في الأداة",
  "Im Werkzeug öffnen": "الفتح في الأداة",
- "Ausgeblendete Symbole von Windows anzeigen": "إظهار رموز Windows المخفية"
+ "Ausgeblendete Symbole von Windows anzeigen": "إظهار رموز Windows المخفية",
+ "Nicht kopiert: der Inhalt der Zwischenablage würde überschrieben und ließe sich nicht wiederherstellen. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken": "لم يتم النسخ: سيتم الكتابة فوق محتوى الحافظة ولن يمكن استعادته. للترجمة، انسخ التحديد بنفسك واضغط الاختصار مرة أخرى"
 }

@@ -1168,6 +1168,15 @@ pub(crate) fn write_clipboard(write: impl FnOnce() -> windows::core::Result<()>)
 /// Sequence number of the last secret copied, for the clear when Crest quits (0: none).
 static SECRET_SEQ: AtomicU32 = AtomicU32::new(0);
 
+/// Whether the clipboard still holds the Vault's secret: the sequence is the one the
+/// secret was copied at, so the timed clear will still take it. A simulated copy over
+/// it would restore the secret under a new sequence and defeat that clear, so the
+/// selection capture refuses while this holds (clipboard.rs).
+pub(crate) fn secret_on_clipboard() -> bool {
+    let seq = SECRET_SEQ.load(Ordering::Relaxed);
+    seq != 0 && unsafe { GetClipboardSequenceNumber() } == seq
+}
+
 /// Empties the clipboard if nothing new was copied since `seq`. A clipboard manager can hold it open for a moment: retries.
 fn clear_if_unchanged(seq: u32) {
     for _ in 0..10 {

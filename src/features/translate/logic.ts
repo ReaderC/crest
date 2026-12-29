@@ -1,6 +1,12 @@
 // The Translate tool, the pure part: which language the text is in, which engine translates it, and the text cut into lines
 // for the models. The models and the engine are the lyrics' own (now-playing/offline.ts, offlineEngine.ts).
 import { OFFLINE_TARGETS, detectLanguage, modelCode, pairsFor } from "../now-playing/offline.ts";
+import type { PendingSelection, Via } from "./cardLimits.ts";
+
+// The card's own state and constants live in card.ts, which the notch and the settings
+// store load at startup; this file (the engines' planning) loads on first use.
+export type { PendingSelection, Via };
+export { pendingFromCard, selectionPanelClears } from "./cardLimits.ts";
 
 /** The languages offered: every one of them has a model to and from English. */
 export const LANGS: readonly string[] = OFFLINE_TARGETS;
@@ -121,10 +127,6 @@ export function emptySelectionAction(state: "busy" | "done" | "error" | null, re
   return state === "busy" ? "supersede" : "show";
 }
 
-/** The card's marquee speeds in px/s (Settings): slow, the row's own, fast. */
-export const CARD_SPEEDS = [16, 24, 40] as const;
-/** How much of a translation the card scrolls through (Settings), in characters. */
-export const CARD_MAXES = [80, 160, 320] as const;
 
 /** How a selection translation ended: the card shows done and error, stays quiet on cancelled. */
 type SelectionRun =
@@ -166,40 +168,7 @@ export async function runSelection(
   }
 }
 
-/** Which engine made a translation, for the tool's bottom line. */
-export type Via = "local" | "provider" | "deepl";
 
-/**
- * A selection card expanded into the tool, held in memory only (selection.ts): the tool edits this
- * instead of its saved draft while it stands, so expanding, editing, swapping languages and
- * translating again never overwrite what the user had typed before, and closing the panel drops it
- * whole. `from` is "auto" or a language code, `to` a code or "" for the setting, as in the draft.
- * `stale` says the text no longer answers the source and languages beside it (edited, swapped, a
- * language changed): the old translation is cleared with the change rather than left standing as if
- * it answered the new text, and the local models then translate again on their own, as they do for
- * the draft. A card just expanded is not stale, so opening the tool never translates it a second time.
- */
-export interface PendingSelection {
-  /** The card it came from: a result landing after another card was expanded is not this one's. */
-  id: number;
-  source: string;
-  /** The whole translation; empty while there is none for the source beside it. */
-  text: string;
-  /** The whole failure, when the card was an error card or translating again failed. */
-  error?: string;
-  via: Via | null;
-  from: string;
-  to: string;
-  stale: boolean;
-}
-
-/** The pending state a card expands into: its source and whole translation (or whole error), languages as the shortcut had them. */
-export function pendingFromCard(card: { id: number; state: "done" | "error"; source: string; text: string; full?: string; via?: Via }): PendingSelection {
-  const whole = card.full ?? card.text;
-  return card.state === "error"
-    ? { id: card.id, source: card.source, text: "", error: whole, via: null, from: "auto", to: "", stale: false }
-    : { id: card.id, source: card.source, text: whole, via: card.via ?? null, from: "auto", to: "", stale: false };
-}
 
 /** The source edited by hand: the translation beside it no longer answers it, and neither does an old failure. */
 export function editPending(p: PendingSelection, source: string): PendingSelection {
@@ -252,12 +221,3 @@ export function applyPendingError(p: PendingSelection | null, started: PendingSe
   return pendingUnchanged(p, started) ? { ...p, error, stale: false } : null;
 }
 
-/**
- * Whether closing (or not yet opening) the panel takes the expanded card's tool and pending state
- * away. Expanding sets both while the notch is still closed and the click then opens it, so this
- * must only act on the status changing, never on the expand itself: the panel's first render is
- * already "open" and keeps them, and the change away from "open" is the close that drops them.
- */
-export function selectionPanelClears(status: string): boolean {
-  return status !== "open";
-}

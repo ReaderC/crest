@@ -6,8 +6,8 @@ import { noticeCard } from "../../notch/row/NoticeCard";
 import { t } from "../../i18n";
 import { settings } from "../../settings/store";
 import { openOn } from "../../notch/nav";
-import { SELECTION_TAIL_MS, dismissSelection, pauseSelectionCard, pendingSelection, selectionCard, selectionCardScrollDone, selectionCardScrollMs, selectionCardShownMs, selectionCardTailElapsedMs, selectionCardTailFraction, selectionCardTailStart, selectionPanel, type SelectionCard } from "./selection";
-import { pendingFromCard } from "./logic";
+import { SELECTION_TAIL_MS, dismissSelection, pauseSelectionCard, pendingSelection, selectionCard, selectionCardScrollDone, selectionCardScrollMs, selectionCardShownMs, selectionCardTailElapsedMs, selectionCardTailFraction, selectionCardTailStart, selectionPanel, type SelectionCard } from "./card";
+import { pendingFromCard } from "./card";
 import { showOwnCopyNotice } from "../status/store";
 
 /**

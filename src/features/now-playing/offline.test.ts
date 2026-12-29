@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterWorkerTimeout, detectLanguage, lacksPair, lostPair, modelCode, pairsFor, targetOf, translationKey, translationLrc } from "./offline.ts";
+import { detectLanguage, lacksPair, lostPair, modelCode, pairsFor, targetOf, translationKey, translationLrc } from "./offline.ts";
 
 test("models go through English unless one side is English", () => {
   assert.deepEqual(pairsFor("ja", "it"), [["ja", "en"], ["en", "it"]]);
@@ -62,11 +62,4 @@ test("the translator starts afresh only for a song that needs a pair it lacks", 
   // Another language: a new worker with only that song's models, so they don't pile up while it lives.
   assert.equal(lacksPair(new Set(["ja-en", "en-it"]), [["ko", "en"], ["en", "it"]]), true);
   assert.equal(lacksPair(new Set<string>(), [["en", "it"]]), true);
-});
-
-test("a stuck worker times out only its head task; the queue behind it is reposted once", () => {
-  const head = { id: 1, retries: 0 }, queued = { id: 2, retries: 0 }, reposted = { id: 3, retries: 1 };
-  assert.deepEqual(afterWorkerTimeout([head, queued, reposted]), { timedOut: head, repost: [queued], drop: [reposted] });
-  assert.deepEqual(afterWorkerTimeout([head]), { timedOut: head, repost: [], drop: [] });
-  assert.deepEqual(afterWorkerTimeout([]), { timedOut: null, repost: [], drop: [] });
 });
