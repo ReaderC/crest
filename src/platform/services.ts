@@ -2571,8 +2571,16 @@ export const capture = {
   /** The enhanced OCR component (PP-OCR, capture/ppocr.rs): downloaded or not, and its size. */
   ppocrStatus: (model: "v5" | "v6"): Promise<{ state: "absent" | "ready"; bytes: number }> =>
     isNative && !noWinApis ? invoke("ppocr_status", { model }) : Promise.resolve({ state: "absent", bytes: 0 }),
-  /** Downloads the enhanced OCR component (hash-checked in Rust). Rejects with "busy", "unavailable" or "checksum". */
+  /** Downloads the enhanced OCR component (hash-checked in Rust). Rejects with "busy", "unavailable", "checksum" or "cancelled". */
   ppocrDownload: (model: "v5" | "v6"): Promise<void> => (isNative && !noWinApis ? invoke("ppocr_download", { model }) : new Promise((done) => setTimeout(done, 800))),
+  /** Stops the component download in flight; it then rejects with "cancelled". Whole files already placed stay. */
+  ppocrCancelDownload: (): Promise<void> => (isNative && !noWinApis ? invoke("ppocr_cancel_download") : Promise.resolve()),
+  /** Component download progress from Rust: whole percent per model, only when it changes. */
+  onPpocrProgress: (handler: (p: { model: "v5" | "v6"; percent: number }) => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen<{ model: "v5" | "v6"; percent: number }>("ocr://download-progress", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
   /** Removes the component; "in-use" while its library is still loaded (until Crest restarts). */
   ppocrRemove: (model: "v5" | "v6"): Promise<void> => (isNative && !noWinApis ? invoke("ppocr_remove", { model }) : Promise.resolve()),
   /** Tells Rust whether the enhanced engine reads instead of Windows' OCR. */

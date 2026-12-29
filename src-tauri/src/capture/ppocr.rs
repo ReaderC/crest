@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 use super::math::Rect;
 
@@ -42,23 +42,33 @@ impl Model {
     fn parse(name: &str) -> Model {
         if name == "v6" { Model::V6 } else { Model::V5 }
     }
+    fn name(self) -> &'static str {
+        match self {
+            Model::V5 => "v5",
+            Model::V6 => "v6",
+        }
+    }
     fn folder(self, dir: &Path) -> PathBuf {
         match self {
             Model::V5 => dir.to_path_buf(),
             Model::V6 => dir.join("v6"),
         }
     }
-    fn files(self) -> [(&'static str, &'static str, &'static str); 3] {
+    /// Name on disk, official address, pinned SHA-256 and the file's exact size: the size
+    /// is pinned with the hash (both change only with a new model) so download progress
+    /// has a total before the first byte arrives, instead of trusting a Content-Length
+    /// a redirect or a range answer may not carry.
+    fn files(self) -> [(&'static str, &'static str, &'static str, u64); 3] {
         match self {
             Model::V5 => [
-                ("det.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx", "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d"),
-                ("rec.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx", "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092"),
-                ("dict.yml", "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml", "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e"),
+                ("det.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/main/inference.onnx", "a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d", 4_826_518),
+                ("rec.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx", "da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092", 16_534_782),
+                ("dict.yml", "https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml", "5dfeb2777f6d0db8177d8128a8acfcf6e6276dc4ac73ea3bf0dc06d6a5e85d8e", 148_345),
             ],
             Model::V6 => [
-                ("det.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/main/inference.onnx", "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"),
-                ("rec.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.onnx", "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"),
-                ("dict.yml", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.yml", "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"),
+                ("det.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/main/inference.onnx", "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e", 9_880_512),
+                ("rec.onnx", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.onnx", "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634", 21_159_378),
+                ("dict.yml", "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/main/inference.yml", "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1", 150_579),
             ],
         }
     }
@@ -80,6 +90,9 @@ const DLL_SHA: &str = "b6da671624bce049c13c34a3b48b7ddfd1b521dbf07d20e83ff9af444
 const DLL_ENTRY: &str = "runtimes/win-x64/native/onnxruntime.dll";
 #[cfg(not(target_arch = "aarch64"))]
 const DLL_SHA: &str = "0c42dc4e278f0968fdf9ebf1b1e54a74c657a9942e70803e453c91993451cf4c";
+/// The library's size on disk, for the progress total (see Model::files). Exact for the
+/// x64 library; the arm64 one differs a little, which only skews its progress share.
+const DLL_SIZE: u64 = 17_253_176;
 const MODEL_FILES: [&str; 3] = ["det.onnx", "rec.onnx", "dict.yml"];
 /// No single download may grow past this: the largest file is the runtime at ~17 MB.
 const FILE_MAX: usize = 64 * 1024 * 1024;
@@ -114,7 +127,7 @@ fn file_matches(dir: &Path, name: &str, sha256: &str) -> bool {
 /// The model's files and the shared runtime present and matching their pinned hashes.
 fn verified_in(dir: &Path, model: Model) -> bool {
     let folder = model.folder(dir);
-    model.files().iter().all(|(name, _, sha)| file_matches(&folder, name, sha)) && file_matches(dir, "onnxruntime.dll", DLL_SHA)
+    model.files().iter().all(|(name, _, sha, _)| file_matches(&folder, name, sha)) && file_matches(dir, "onnxruntime.dll", DLL_SHA)
 }
 
 fn ready_in(dir: &Path, model: Model) -> bool {
@@ -185,10 +198,60 @@ fn busy() -> Result<Busy, String> {
     }
 }
 
+/// Set by ppocr_cancel_download, read by the download in flight: between files and on
+/// every chunk, so a cancel lands within one chunk instead of after the whole file.
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+fn cancelled() -> Result<(), String> {
+    if CANCELLED.load(Ordering::SeqCst) {
+        Err("cancelled".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Download progress for the settings button: bytes done of the component's total,
+/// emitted as a whole percent only when it changes, so a fast connection does not
+/// flood the settings window with an event per chunk. Files already present and
+/// matching count as done from the start — a resumed download does not pretend to
+/// start from zero. The percent stops at 99: placing and hashing the last file is
+/// not download, and the button clears when the command answers either way.
+struct Progress {
+    app: AppHandle,
+    model: &'static str,
+    total: u64,
+    done: u64,
+    shown: u64,
+}
+
+impl Progress {
+    fn report(&mut self, extra: u64) {
+        let percent = ((self.done + extra) * 100 / self.total.max(1)).min(99);
+        if percent != self.shown {
+            self.shown = percent;
+            let _ = self.app.emit("ocr://download-progress", serde_json::json!({ "model": self.model, "percent": percent }));
+        }
+    }
+    fn advance(&mut self, bytes: u64) {
+        self.done += bytes;
+        self.report(0);
+    }
+}
+
 #[tauri::command]
 pub async fn ppocr_download(app: AppHandle, model: String) -> Result<(), String> {
     let _busy = busy()?;
+    CANCELLED.store(false, Ordering::SeqCst);
     download_all(&app, Model::parse(&model)).await
+}
+
+/// The settings' stop button: the download in flight answers "cancelled" at its next
+/// chunk or file boundary. Files already placed stay (the next download skips them);
+/// nothing half-written is kept. A cancel that arrives after the last file is placed
+/// loses to the finished download, which then simply stands.
+#[tauri::command]
+pub fn ppocr_cancel_download() {
+    CANCELLED.store(true, Ordering::SeqCst);
 }
 
 /// Off the main thread: dropping the sessions waits for a recognition in flight.
@@ -245,7 +308,9 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|_| "unavailable".to_string())
 }
 
-async fn fetch(client: &reqwest::Client, url: &str, range: Option<(u64, u64)>) -> Result<Vec<u8>, String> {
+/// One file (or range) into memory. `on_chunk` hears the bytes so far of this fetch,
+/// for the progress button; a cancel is honoured between chunks.
+async fn fetch(client: &reqwest::Client, url: &str, range: Option<(u64, u64)>, on_chunk: &mut dyn FnMut(u64)) -> Result<Vec<u8>, String> {
     let mut request = client.get(url);
     if let Some((from, to)) = range {
         request = request.header(reqwest::header::RANGE, format!("bytes={from}-{to}"));
@@ -261,10 +326,12 @@ async fn fetch(client: &reqwest::Client, url: &str, range: Option<(u64, u64)>) -
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_| "unavailable")? {
+        cancelled()?;
         body.extend_from_slice(&chunk);
         if body.len() > FILE_MAX {
             return Err("checksum".into());
         }
+        on_chunk(body.len() as u64);
     }
     Ok(body)
 }
@@ -304,14 +371,39 @@ async fn download_all(app: &AppHandle, model: Model) -> Result<(), String> {
     let dir = dir(app)?;
     let folder = model.folder(&dir);
     let client = client()?;
-    for (name, url, sha) in model.files() {
-        if !file_matches(&folder, name, sha) {
-            place(&folder, name, &fetch(&client, url, None).await?, sha)?;
+    let total: u64 = model.files().iter().map(|(_, _, _, size)| size).sum::<u64>() + DLL_SIZE;
+    let mut progress = Progress { app: app.clone(), model: model.name(), total, done: 0, shown: u64::MAX };
+    progress.report(0);
+    let result = download_files(&client, &dir, &folder, model, &mut progress).await;
+    if matches!(&result, Err(e) if e == "cancelled") {
+        // No half-written part left behind; whole files already placed stay, so the
+        // next download picks up where this one stopped.
+        for name in MODEL_FILES {
+            let _ = std::fs::remove_file(folder.join(format!("{name}.part")));
+        }
+        let _ = std::fs::remove_file(dir.join("onnxruntime.dll.part"));
+    }
+    result
+}
+
+async fn download_files(client: &reqwest::Client, dir: &Path, folder: &Path, model: Model, progress: &mut Progress) -> Result<(), String> {
+    for (name, url, sha, size) in model.files() {
+        cancelled()?;
+        if file_matches(folder, name, sha) {
+            progress.advance(size);
+        } else {
+            let body = fetch(client, url, None, &mut |n| progress.report(n.min(size))).await?;
+            place(folder, name, &body, sha)?;
+            progress.advance(size);
         }
     }
-    if !file_matches(&dir, "onnxruntime.dll", DLL_SHA) {
-        let dll = fetch_dll(&client).await?;
-        place(&dir, "onnxruntime.dll", &dll, DLL_SHA)?;
+    cancelled()?;
+    if file_matches(dir, "onnxruntime.dll", DLL_SHA) {
+        progress.advance(DLL_SIZE);
+    } else {
+        let dll = fetch_dll(client, progress).await?;
+        place(dir, "onnxruntime.dll", &dll, DLL_SHA)?;
+        progress.advance(DLL_SIZE);
     }
     Ok(())
 }
@@ -319,7 +411,7 @@ async fn download_all(app: &AppHandle, model: Model) -> Result<(), String> {
 /// The runtime DLL out of Microsoft's NuGet package without downloading the package: a zip's
 /// directory sits at its end, so range requests fetch the directory, then only the DLL's
 /// compressed bytes. The result is still SHA-256 checked by the caller.
-async fn fetch_dll(client: &reqwest::Client) -> Result<Vec<u8>, String> {
+async fn fetch_dll(client: &reqwest::Client, progress: &mut Progress) -> Result<Vec<u8>, String> {
     // The package size first, from a one-byte range's Content-Range.
     let head = client
         .get(NUPKG_URL)
@@ -341,15 +433,16 @@ async fn fetch_dll(client: &reqwest::Client) -> Result<Vec<u8>, String> {
     // The end-of-central-directory record is in the last 64 KiB or so. Every offset below is
     // checked: a malformed or hostile answer must fail the download, never panic the app
     // (release builds abort on panic).
+    cancelled()?;
     let tail_from = total.saturating_sub(65_557);
-    let tail = fetch(client, NUPKG_URL, Some((tail_from, total - 1))).await?;
+    let tail = fetch(client, NUPKG_URL, Some((tail_from, total - 1)), &mut |_| {}).await?;
     let eocd = tail.windows(4).rposition(|w| w == b"PK\x05\x06").ok_or("checksum")?;
     let read32 = |at: usize| -> Option<u64> {
         tail.get(at..at.checked_add(4)?).and_then(|b| b.try_into().ok()).map(|b: [u8; 4]| u32::from_le_bytes(b) as u64)
     };
     let cd_size = read32(eocd + 12).filter(|n| *n > 0 && *n <= FILE_MAX as u64).ok_or("checksum")?;
     let cd_from = read32(eocd + 16).filter(|from| from.checked_add(cd_size).is_some_and(|end| end <= total)).ok_or("checksum")?;
-    let cd = fetch(client, NUPKG_URL, Some((cd_from, cd_from + cd_size - 1))).await?;
+    let cd = fetch(client, NUPKG_URL, Some((cd_from, cd_from + cd_size - 1)), &mut |_| {}).await?;
     if cd.len() as u64 != cd_size {
         return Err("checksum".into());
     }
@@ -381,7 +474,7 @@ async fn fetch_dll(client: &reqwest::Client) -> Result<Vec<u8>, String> {
     }
     let (method, compressed, local) = entry.ok_or("checksum")?;
     let header_end = local.checked_add(29).filter(|end| *end < total).ok_or("checksum")?;
-    let header = fetch(client, NUPKG_URL, Some((local, header_end))).await?;
+    let header = fetch(client, NUPKG_URL, Some((local, header_end)), &mut |_| {}).await?;
     if header.len() < 30 || &header[..4] != b"PK\x03\x04" {
         return Err("checksum".into());
     }
@@ -389,7 +482,10 @@ async fn fetch_dll(client: &reqwest::Client) -> Result<Vec<u8>, String> {
     let extra_len = u16::from_le_bytes(header[28..30].try_into().map_err(|_| "checksum")?) as u64;
     let data_from = local.checked_add(30 + name_len + extra_len).ok_or("checksum")?;
     let data_to = data_from.checked_add(compressed - 1).filter(|end| *end < total).ok_or("checksum")?;
-    let data = fetch(client, NUPKG_URL, Some((data_from, data_to))).await?;
+    // The library's share of the progress is its size on disk, but what travels is the
+    // compressed entry: scale the bytes received onto that share, so the percent
+    // neither stalls through the largest single fetch nor jumps when it lands.
+    let data = fetch(client, NUPKG_URL, Some((data_from, data_to)), &mut |n| progress.report(n * DLL_SIZE / compressed)).await?;
     if data.len() as u64 != compressed {
         return Err("checksum".into());
     }

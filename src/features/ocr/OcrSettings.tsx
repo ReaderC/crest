@@ -231,6 +231,24 @@ const statusCache = createStore<Partial<Record<"v5" | "v6", ComponentStatus>>>({
 // before a download (ppocr_status hashes tens of MB) could land after the download's own
 // re-read and write "absent" back over "ready".
 const statusLoads: Record<string, number> = {};
+/**
+ * Download progress per model, whole percent from Rust (ocr://download-progress),
+ * across remounts like the change itself: closing Settings mid-download and opening
+ * it again shows where the download stands, not a plain busy label. Cleared when the
+ * download ends, however it ends; a cancel is not a failure and leaves no error.
+ */
+const downloadProgress = createStore<Partial<Record<"v5" | "v6", number>>>({});
+let progressListening = false;
+const listenProgress = () => {
+  if (progressListening) return;
+  progressListening = true;
+  capture.onPpocrProgress(({ model, percent }) => downloadProgress.set((all) => ({ ...all, [model]: percent })));
+};
+const clearProgress = (target: "v5" | "v6") =>
+  downloadProgress.set((all) => {
+    const { [target]: _gone, ...rest } = all;
+    return rest;
+  });
 
 function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5" | "v6") => void }) {
   const inIndex = useContext(SearchIndexContext);
@@ -240,6 +258,8 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
   // Only the model actually changing carries the busy label; the other keeps its plain
   // button, disabled until the change ends (one component change at a time).
   const ownBusy = changeBusy?.startsWith("component:") === true && changeBusy.endsWith(`:${model}`);
+  const downloading = changeBusy === `component:download:${model}`;
+  const percent = downloadProgress.use()[model];
   const failed = ocrErrors.use()[`component:${model}`];
   const error = failed
     ? failed.code === "in-use"
@@ -264,7 +284,10 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
     return capture.ppocrStatus(target).then(settle, () => settle({ state: "absent", bytes: 0 }));
   };
   useEffect(() => {
-    if (!inIndex) void load(model);
+    if (!inIndex) {
+      listenProgress();
+      void load(model);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model]);
   const ready = status?.state === "ready";
@@ -273,10 +296,17 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
     const target = model;
     ocrChange.set(`component:${remove ? "remove" : "download"}:${target}`);
     setOcrError(`component:${target}`, null);
+    if (!remove) clearProgress(target);
     (remove ? capture.ppocrRemove(target) : capture.ppocrDownload(target))
-      .then(() => load(target))
+      .then(() => {
+        clearProgress(target);
+        return load(target);
+      })
       .catch((e: unknown) => {
-        setOcrError(`component:${target}`, { code: typeof e === "string" ? e : "failed", remove });
+        clearProgress(target);
+        // A cancel is the user's own stop, not a failure: no error row, the button
+        // simply offers the download again, and whole files placed stay for it.
+        if (e !== "cancelled") setOcrError(`component:${target}`, { code: typeof e === "string" ? e : "failed", remove });
         void load(target);
       })
       .finally(() => ocrChange.set(null));
@@ -308,9 +338,10 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
           <Button onClick={() => setLanguages(true)}>{t("Sprachen")}</Button>
           {status !== null && !ready && (
             <Button disabled={busy} onClick={() => change(false)}>
-              {ownBusy ? t("Wird geladen …") : t("Laden")}
+              {downloading && percent !== undefined ? t("Wird geladen … {n} %", { n: percent }) : ownBusy ? t("Wird geladen …") : t("Laden")}
             </Button>
           )}
+          {downloading && <Button onClick={() => void capture.ppocrCancelDownload()}>{t("Abbrechen")}</Button>}
           {ready && (
             <Button disabled={busy} onClick={() => change(true)}>
               {ownBusy ? t("Wird geladen …") : t("Entfernen")}

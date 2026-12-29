@@ -205,7 +205,7 @@ const SETTINGS_DENIED: &[&str] = &[
 /// these stay reachable from the settings window. Anything new that acts on the system
 /// belongs in SETTINGS_DENIED, not here by default — the test below pins this list.
 const SETTINGS_SYSTEM_EXCEPTIONS: &[&str] = &[
-    "ocr_languages", "ocr_install", "ocr_remove", "ppocr_status", "ppocr_download", "ppocr_remove", "ppocr_set_enabled",
+    "ocr_languages", "ocr_install", "ocr_remove", "ppocr_status", "ppocr_download", "ppocr_cancel_download", "ppocr_remove", "ppocr_set_enabled",
 ];
 
 /// What the bar may call: its own hit zones, window list and window in front, listing and starting apps, pinning a listed window,
@@ -1054,6 +1054,8 @@ pub fn run() {
             capture::ppocr::ppocr_status,
             #[cfg(windows)]
             capture::ppocr::ppocr_download,
+            #[cfg(windows)]
+            capture::ppocr::ppocr_cancel_download,
             #[cfg(windows)]
             capture::ppocr::ppocr_remove,
             #[cfg(windows)]
