@@ -1416,14 +1416,16 @@ fn restore_before(before: Option<&str>, expected: RestoreExpected) {
         // An image or file copy may carry an empty text format beside it, so empty text
         // alone does not say the clipboard is ours or a manager mid-rewrite: with an image
         // format and no files, it is a new image copy of the user's and is protected
-        // whatever was expected — the None case below is not the only shape an image
-        // arrives in. Empty text with CF_HDROP where a text was expected is the same shape
-        // for files and is protected likewise; where files were expected, that clipboard
-        // is this capture's own file copy and the restore below still puts `before` back.
+        // whatever was expected except a Picture (this capture's own copy) — the None case
+        // below is not the only shape an image arrives in. Empty text with CF_HDROP where a
+        // text was expected is the same shape for files and is protected likewise; where
+        // files were expected, that clipboard is this capture's own file copy and the
+        // restore below still puts `before` back.
         if current.as_deref() == Some("")
             && (clipboard_holds_image_only()
                 || (matches!(expected, RestoreExpected::Text(_))
                     && unsafe { IsClipboardFormatAvailable(15) }.is_ok()))
+            && !matches!(expected, RestoreExpected::Picture)
         {
             return;
         }
