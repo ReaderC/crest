@@ -466,6 +466,9 @@ pub fn mask_alt() {
 /// not record it; the selection itself may still land in one (not Crest's own, see CAPTURING).
 #[cfg(windows)]
 pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
+    { use std::io::Write; let _ = std::fs::OpenOptions::new().create(true).append(true)
+        .open(std::env::temp_dir().join("crest-pw-debug.log"))
+        .and_then(|mut f| f.write_all(format!("capture uia={uia}\n").as_bytes())); }
     let lock = CAPTURE_LOCK.lock();
     // The generation is taken under the lock. Taking over CAPTURING here drops any flag a panicked
     // capture left, so a capture that never copies leaves no stale flag behind either; a late-copy
