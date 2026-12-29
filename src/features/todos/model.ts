@@ -88,6 +88,13 @@ export function completeNextTask(tasks: Task[], projectId: string, now: number):
   return tasks.map((t) => (t.id === next.id ? { ...t, done: true, doneAt: now, alertAt: null } : t));
 }
 
+/** Moves a task to another project as it is, reminder included; `s` unchanged when the task or the project is unknown or it is already there. */
+export function moveTask(s: TodoState, id: string, projectId: string): TodoState {
+  const task = s.tasks.find((t) => t.id === id);
+  if (!task || task.projectId === projectId || !s.projects.some((p) => p.id === projectId)) return s;
+  return { ...s, tasks: s.tasks.map((t) => (t === task ? { ...t, projectId } : t)) };
+}
+
 /** What the bar's Next to-do shows: the project's next task (id and text empty once all are done) and how many of its tasks are done. */
 export type TodoLine = { id: string; text: string; done: number; total: number };
 

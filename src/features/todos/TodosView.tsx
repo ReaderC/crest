@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { AlarmIcon, Broom, Check, Clock, ClockClockwise, Plus, Star, X } from "../../ui/iconset";
 import { springs } from "../../design/motion";
@@ -8,9 +8,10 @@ import { formatTime } from "../../lib/format";
 import { locale, t } from "../../i18n";
 import { DEFAULT_PROJECT, TASK_COLORS, nextTask, sortTasks, type Project, type Task, type TaskColor } from "./model";
 import { dayDiff, defaultDay, dueAt, parseTime } from "./schedule";
-import { dueTasks, todoActions, todos } from "./store";
+import { dueTasks, taskDrag, todoActions, todos } from "./store";
 import { colorVar } from "./colors";
 import { DateChip, useDraftDate } from "./DraftDate";
+import { TaskGhost, dragTask, useDragScroll } from "./TaskDrag";
 
 /*
  *  ┌ Projects ───────┐ ┌ + New task ─────────────── 3 open ┐
@@ -20,6 +21,7 @@ import { DateChip, useDraftDate } from "./DraftDate";
  *  │ + New project   │ └──────────────────────────────────┘
  *  └─────────────────┘
  * Each project shows its next task under its name, so switching is rarely needed to know what comes next.
+ * A task dragged onto another project moves there (TaskDrag.tsx); an open row offers the same as buttons, for the keyboard.
  */
 export function TodosView() {
   const { projects, active, tasks } = todos.use();
@@ -31,6 +33,10 @@ export function TodosView() {
   const ringing = new Set(due.map((x) => x.id));
   const now = useMinute();
   const date = useDraftDate(draft, now);
+  const root = useRef<HTMLDivElement>(null);
+  // Only the ids: the pointer's moves would draw both lists again (TaskGhost follows them).
+  const dragged = useSyncExternalStore(taskDrag.subscribe, () => taskDrag.get()?.id ?? null);
+  const over = useSyncExternalStore(taskDrag.subscribe, () => taskDrag.get()?.over ?? null);
   // Opened for a reminder: show the project it belongs to.
   useEffect(() => {
     const first = dueTasks.get()[0];
@@ -46,7 +52,7 @@ export function TodosView() {
   };
 
   return (
-    <div className="flex h-full gap-3 px-4 pt-1 pb-1">
+    <div ref={root} className="relative flex h-full gap-3 px-4 pt-1 pb-1">
       {mine.some((x) => x.done) && (
         <HeaderActions>
           <HeaderButton label={t("Erledigte entfernen")} onClick={() => todoActions.clearDone(active)}>
@@ -54,7 +60,7 @@ export function TodosView() {
           </HeaderButton>
         </HeaderActions>
       )}
-      <Projects projects={projects} active={active} tasks={tasks} ringing={new Set(due.map((x) => x.projectId))} />
+      <Projects projects={projects} active={active} tasks={tasks} ringing={new Set(due.map((x) => x.projectId))} dragging={dragged !== null} over={over} />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <form
@@ -85,12 +91,15 @@ export function TodosView() {
                 now={now}
                 ringing={ringing.has(task.id)}
                 editing={editing === task.id}
+                movable={projects.length > 1}
+                dragged={dragged === task.id}
                 onEdit={(open) => setEditing((e) => (open ? task.id : e === task.id ? null : e))}
               />
             ))}
           </AnimatePresence>
         </div>
       </div>
+      <TaskGhost root={root} tasks={tasks} />
     </div>
   );
 }
@@ -110,11 +119,14 @@ function useMinute(): number {
   return now;
 }
 
-function Projects({ projects, active, tasks, ringing }: { projects: Project[]; active: string; tasks: Task[]; ringing: Set<string> }) {
+function Projects(props: { projects: Project[]; active: string; tasks: Task[]; ringing: Set<string>; dragging: boolean; over: string | null }) {
+  const { projects, active, tasks, ringing, dragging, over } = props;
   const [adding, setAdding] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  useDragScroll(list, dragging);
   return (
     <nav className="-ms-1 flex w-[150px] shrink-0 flex-col">
-      <div className="flex-1 overflow-y-auto [scrollbar-width:none]">
+      <div ref={list} className="flex-1 overflow-y-auto [scrollbar-width:none]">
         {projects.map((p) => (
           <ProjectRow
             key={p.id}
@@ -124,6 +136,7 @@ function Projects({ projects, active, tasks, ringing }: { projects: Project[]; a
             open={tasks.filter((x) => x.projectId === p.id && !x.done).length}
             next={nextTask(tasks, p.id)}
             deletable={projects.length > 1}
+            target={over === p.id}
           />
         ))}
         {adding && (
@@ -149,8 +162,8 @@ function Projects({ projects, active, tasks, ringing }: { projects: Project[]; a
 /** The built-in first project is stored in English; show it in the interface language until it is renamed. */
 const projectName = (p: Project) => (p.id === DEFAULT_PROJECT.id && p.name === DEFAULT_PROJECT.name ? t("Persönlich") : p.name);
 
-function ProjectRow(props: { project: Project; active: boolean; ringing: boolean; open: number; next: Task | null; deletable: boolean }) {
-  const { project, active, ringing, open, next, deletable } = props;
+function ProjectRow(props: { project: Project; active: boolean; ringing: boolean; open: number; next: Task | null; deletable: boolean; target: boolean }) {
+  const { project, active, ringing, open, next, deletable, target } = props;
   const [renaming, setRenaming] = useState(false);
   const [confirm, setConfirm] = useState(false);
   useEffect(() => {
@@ -160,13 +173,13 @@ function ProjectRow(props: { project: Project; active: boolean; ringing: boolean
   }, [confirm]);
 
   return (
-    <div className="group relative">
+    <div data-project={project.id} className={`group relative rounded-[8px] transition-colors duration-150 ${target ? "bg-fill-3 ring-1 ring-inset ring-label-3" : ""}`}>
       <button
         onClick={() => todoActions.setActive(project.id)}
         onDoubleClick={() => setRenaming(true)}
         aria-current={active ? "true" : undefined}
         title={t("Doppelklick zum Umbenennen")}
-        className={`pressable relative flex w-full flex-col rounded-[8px] px-2 py-1 text-start ${active ? "text-label" : "text-label-3 hover:text-label-2"}`}
+        className={`pressable relative flex w-full flex-col rounded-[8px] px-2 py-1 text-start ${active || target ? "text-label" : "text-label-3 hover:text-label-2"}`}
       >
         {active && <motion.span layoutId="todo-project" className="absolute inset-0 rounded-[8px] bg-fill-2" transition={springs.snappy} />}
         <span className="relative flex w-full items-center gap-1.5">
@@ -239,7 +252,8 @@ export function dueLabel(due: number, now: number): string {
   return new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short" }).format(due);
 }
 
-function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: number; ringing: boolean; editing: boolean; onEdit: (open: boolean) => void }) {
+function TaskRow(props: { task: Task; now: number; ringing: boolean; editing: boolean; movable: boolean; dragged: boolean; onEdit: (open: boolean) => void }) {
+  const { task, now, ringing, editing, movable, dragged, onEdit } = props;
   const [renaming, setRenaming] = useState(false);
   const color = colorVar(task.color);
   const overdue = !task.done && task.due !== null && task.due <= now;
@@ -252,7 +266,12 @@ function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: num
       exit={{ opacity: 0, height: 0, transition: { duration: 0.15 } }}
       className={`group overflow-hidden rounded-[10px] px-2 ${editing ? "bg-fill-1" : "hover:bg-fill-1"}`}
     >
-      <div className="flex h-8 items-center gap-2.5">
+      <div
+        onPointerDown={movable && !renaming ? (e) => dragTask(task.id, e) : undefined}
+        // Here and not on the text: a press holds the pointer on this row, which then gets the clicks.
+        onDoubleClick={(e) => !(e.target as Element).closest("button, input") && setRenaming(true)}
+        className={`flex h-8 items-center gap-2.5 transition-opacity duration-150 ${movable ? "touch-pan-y" : ""} ${dragged ? "cursor-grabbing opacity-40" : ""}`}
+      >
         <button
           aria-label={task.done ? t("Als offen markieren") : t("Erledigt")}
           onClick={() => todoActions.toggleDone(task.id)}
@@ -284,7 +303,6 @@ function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: num
         ) : (
           <span
             dir="auto"
-            onDoubleClick={() => setRenaming(true)}
             title={task.text}
             className={`min-w-0 flex-1 truncate text-body transition-colors duration-200 ${task.done ? "text-label-3 line-through" : "text-label"}`}
           >
@@ -340,9 +358,10 @@ function TaskRow({ task, now, ringing, editing, onEdit }: { task: Task; now: num
 /** "14:30" in every language and clock setting, so parseTime always reads it back. */
 const clock24 = (at: number) => `${new Date(at).getHours()}:${String(new Date(at).getMinutes()).padStart(2, "0")}`;
 
-/** Second line of an open row: colour, due time (typed) and day. */
+/** What an open row adds: colour, due time (typed) and day, and on a line of its own the projects the task can move to. */
 function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
   const now = Date.now();
+  const others = todos.use().projects.filter((p) => p.id !== task.projectId);
   const [time, setTime] = useState(task.due !== null ? clock24(task.due) : "");
   const parsed = parseTime(time);
   // null = automatic: today while the typed time is still ahead, else tomorrow. Only a saved "tomorrow" that
@@ -408,6 +427,27 @@ function TaskDetails({ task, onClose }: { task: Task; onClose: () => void }) {
         >
           {t("Ohne Zeit")}
         </button>
+      )}
+      {others.length > 0 && (
+        <div role="group" aria-label={t("In Projekt verschieben")} className="flex w-full flex-wrap items-center gap-1">
+          <span aria-hidden className="me-1 text-caption text-label-3">
+            {t("In Projekt verschieben")}
+          </span>
+          {others.map((p) => (
+            <button
+              key={p.id}
+              dir="auto"
+              title={projectName(p)}
+              onClick={() => {
+                todoActions.move(task.id, p.id);
+                onClose();
+              }}
+              className="pressable h-6 max-w-[140px] truncate rounded-full bg-fill-2 px-2.5 text-caption text-label-2 hover:text-label"
+            >
+              {projectName(p)}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

@@ -10,6 +10,7 @@ import { held } from "../../../notch/useNotchState";
 import { isNative, onNativeBlur } from "../../../platform/native";
 import { taskbar } from "../../../platform/services";
 import { settings } from "../../../settings/store";
+import { taskDrag } from "../../todos/store";
 import { useResizing, useToolSize } from "../../window/panel";
 import { limits } from "../../window/panelSize";
 import { fitIcon, placeMenu } from "../model";
@@ -162,13 +163,15 @@ function Panel({
   const size = clock ? clock.size : natural && fitPanel(natural, room, zoom);
 
   // Its final box on screen, which the hit zone takes in full as soon as it opens and gives up as soon as it starts closing. While a
-  // tray icon is dragged the zone is the whole window, or the window would let the pointer go as it left the panel.
+  // tray icon or a to-do is dragged the zone is the whole window, or the window would let the pointer go as it left the panel.
   const w = size ? size.w * zoom : 0;
   const h = size ? size.h * zoom : 0;
   const left = placeMenu(anchor.x, anchor.w, w, view.width, PANEL_EDGE);
   const placed = present && size !== null;
   // Only whether a drag runs: the pointer's moves would draw the whole panel again.
-  const dragging = useSyncExternalStore(trayDrag.subscribe, () => trayDrag.get() !== null) || resizing;
+  const trayDragged = useSyncExternalStore(trayDrag.subscribe, () => trayDrag.get() !== null);
+  const taskDragged = useSyncExternalStore(taskDrag.subscribe, () => taskDrag.get() !== null);
+  const dragging = trayDragged || taskDragged || resizing;
   const box = !placed ? null : dragging ? { x: 0, y: 0, w: view.width, h: view.height } : { x: left, y: popupY(edge, view.off + PANEL_GAP, h, view.height), w, h };
   // Null is reported once: a menu can take the slot while the panel fades, and a resize meanwhile must leave its box alone.
   useLayoutEffect(() => {
