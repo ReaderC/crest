@@ -1640,10 +1640,20 @@ mod tests {
         // The window takes the keyboard as it shows, before the page asks for it: noted after, a paste and the close went to the app
         // from before.
         let code = include_str!("shell.rs");
-        let keys = &code[code.find("pub fn on_shortcut(").unwrap()..];
-        let keys = &keys[..keys.find("\n}").unwrap()];
+        let function = |name: &str| {
+            let from = &code[code.find(name).unwrap_or_else(|| panic!("{name}"))..];
+            &from[..from.find("\n}").unwrap()]
+        };
+        // The handler notes it first, then runs the action (which is what shows the notch)...
+        let keys = function("pub fn on_shortcut(");
         let at = |text: &str| keys.find(text).unwrap_or_else(|| panic!("{text}: {keys}"));
-        assert!(at("remember_foreground(") < at("self::open(app") && at("remember_foreground(") < at("display::unhide(app)"), "{keys}");
+        assert!(at("note_foreground(app)") < at("run(app, action)"), "{keys}");
+        // ... and so does a key the desktop's portal reports (linux/shortcuts.rs).
+        let portal = function("pub fn run_pressed(");
+        assert!(portal.find("note_foreground(app)").unwrap() < portal.find("run(app, action)").unwrap(), "{portal}");
+        assert!(function("fn note_foreground(").contains("remember_foreground("));
+        let run = function("pub fn run(");
+        assert!(run.contains("self::open(app") && run.contains("display::unhide(app)"));
     }
 
     #[test]

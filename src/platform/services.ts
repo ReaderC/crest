@@ -2201,7 +2201,8 @@ export interface RunningApp {
 /** in-use: another program holds the combination. */
 export type HotkeyState = "unset" | "active" | "in-use" | "invalid";
 /** `tools`: each tool shortcut sent, by tool id (an older backend leaves it out). */
-export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; tools?: Record<string, HotkeyState> };
+/** `byDesktop`: on Linux the desktop's shortcut portal holds open, hide and mic, and the desktop chooses their keys. */
+export type HotkeyStates = { byDesktop?: boolean; open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; tools?: Record<string, HotkeyState> };
 export interface HotkeyConfig {
   open: string;
   hide: string;
@@ -2261,6 +2262,12 @@ export const windowShell = {
           todoDone: config.todoDone ? "active" : "unset",
           tools: Object.fromEntries(config.tools.map((x) => [x.id, "active" as const])),
         }),
+  /** On Linux the desktop's shortcut portal let go of open, hide and mic (the dialog was turned down, or the desktop closed the session): the shortcuts are registered again (linux/shortcuts.rs). */
+  onPortalEnded: (handler: () => void): (() => void) => {
+    if (!isNative) return () => {};
+    const off = listen("shortcuts://portal-ended", handler);
+    return () => void off.then((f) => f());
+  },
   /** The Find on screen shortcut. */
   onFindKey: (handler: () => void): (() => void) => {
     if (!isNative) return () => {};

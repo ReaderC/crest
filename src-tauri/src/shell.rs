@@ -91,6 +91,8 @@ pub struct ToolKey {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HotkeyStatus {
+    /// Open, hide and mic are the desktop's (the page shows that instead of a key recorder).
+    by_desktop: bool,
     open: &'static str,
     hide: &'static str,
     resize: &'static str,
@@ -156,12 +158,18 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
         let _ = app.global_shortcut().unregister(s);
     }
     let (mut open, mut hide, mut resize, mut find, mut mic, mut search, mut todo_done) = (None, None, Vec::new(), None, None, None, None);
+    // On a Wayland session the desktop's portal holds open, hide and mic (linux/shortcuts.rs), not the plugin.
+    #[cfg(target_os = "linux")]
+    let by_desktop = crate::linux::shortcuts::start(&app, [&config.open, &config.hide, &config.mic]);
+    #[cfg(not(target_os = "linux"))]
+    let by_desktop = false;
     let mut status = HotkeyStatus {
-        open: bind(&app, &config.open, &mut open),
-        hide: bind(&app, &config.hide, &mut hide),
+        by_desktop,
+        open: if by_desktop { "active" } else { bind(&app, &config.open, &mut open) },
+        hide: if by_desktop { "active" } else { bind(&app, &config.hide, &mut hide) },
         resize: bind_arrows(&app, &config.resize, &mut resize),
         find: bind(&app, &config.find, &mut find),
-        mic: bind(&app, &config.mic, &mut mic),
+        mic: if by_desktop { "active" } else { bind(&app, &config.mic, &mut mic) },
         search: bind(&app, &config.search, &mut search),
         todo_done: bind(&app, &config.todo_done, &mut todo_done),
         tools: HashMap::new(),
@@ -239,84 +247,126 @@ fn register_all(app: &AppHandle, old: Vec<Shortcut>, keys: Vec<(Shortcut, String
     (held, ok)
 }
 
+/// What a shortcut does. The plugin's handler finds it by the key that was pressed (`on_shortcut`); on Linux the desktop's own shortcut
+/// portal names it by an id (linux/shortcuts.rs). Both then run it here.
+pub enum Action {
+    Open,
+    Hide,
+    Resize(&'static str),
+    Find,
+    Mic,
+    Search,
+    TodoDone,
+    Tool(String),
+    Launch(String),
+    Bar(String),
+}
+
 /// For the global-shortcut plugin's handler.
 pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     if event.state() != ShortcutState::Pressed {
         return;
     }
-    // Shown, the window takes the keyboard before the page asks for it: the app in front is noted now, for the close and for a paste.
+    note_foreground(app);
+    let id = shortcut.id();
+    let action = {
+        let b = app.state::<Hotkeys>();
+        let b = b.0.lock().unwrap();
+        // The first that matches, in this order.
+        b.taskbar.iter().find(|(s, _)| s.id() == id).map(|(_, name)| Action::Bar(name.clone()))
+            .or_else(|| b.launch.iter().find(|(s, _)| s.id() == id).map(|(_, app_id)| Action::Launch(app_id.clone())))
+            .or_else(|| b.open.is_some_and(|s| s.id() == id).then_some(Action::Open))
+            .or_else(|| b.hide.is_some_and(|s| s.id() == id).then_some(Action::Hide))
+            .or_else(|| b.resize.iter().find(|(s, _)| s.id() == id).map(|(_, d)| Action::Resize(d)))
+            .or_else(|| b.find.is_some_and(|s| s.id() == id).then_some(Action::Find))
+            .or_else(|| b.mic.is_some_and(|s| s.id() == id).then_some(Action::Mic))
+            .or_else(|| b.search.is_some_and(|s| s.id() == id).then_some(Action::Search))
+            .or_else(|| b.todo_done.is_some_and(|s| s.id() == id).then_some(Action::TodoDone))
+            .or_else(|| b.tools.iter().find(|(s, _)| s.id() == id).map(|(_, tool)| Action::Tool(tool.clone())))
+    };
+    if let Some(action) = action {
+        run(app, action);
+    }
+}
+
+/// Shown, the window takes the keyboard before the page asks for it: the app in front is noted now, for the close and for a paste.
+fn note_foreground(app: &AppHandle) {
     if display::is_hidden(app) {
         if let Some(notch) = app.get_webview_window("notch") {
             crate::remember_foreground(&notch, None);
         }
     }
-    let id = shortcut.id();
-    let (open, hide, resize, find, mic, search, todo_done, tool, launch, bar_key) = {
-        let b = app.state::<Hotkeys>();
-        let b = b.0.lock().unwrap();
-        (
-            b.open.is_some_and(|s| s.id() == id),
-            b.hide.is_some_and(|s| s.id() == id),
-            b.resize.iter().find(|(s, _)| s.id() == id).map(|(_, d)| *d),
-            b.find.is_some_and(|s| s.id() == id),
-            b.mic.is_some_and(|s| s.id() == id),
-            b.search.is_some_and(|s| s.id() == id),
-            b.todo_done.is_some_and(|s| s.id() == id),
-            b.tools.iter().find(|(s, _)| s.id() == id).map(|(_, tool)| tool.clone()),
-            b.launch.iter().find(|(s, _)| s.id() == id).map(|(_, app_id)| app_id.clone()),
-            b.taskbar.iter().find(|(s, _)| s.id() == id).map(|(_, name)| name.clone()),
-        )
-    };
-    if let Some(name) = bar_key {
-        // Only the bar binds these, and it is Windows-only.
-        #[cfg(windows)]
-        crate::taskbar::keys::pressed(app, &name);
-        #[cfg(not(windows))]
-        let _ = name;
-    } else if let Some(app_id) = launch {
-        // Only the launcher binds these, and it is Windows-only.
-        #[cfg(windows)]
-        crate::launcher::launch_from_key(app, app_id);
-        #[cfg(not(windows))]
-        let _ = app_id;
-    } else if open && display::is_hidden(app) {
-        // As from the tray: a page its pin left open while hidden would only close as it comes back.
-        self::open(app, None);
-    } else if open {
-        if !app.state::<display::DisplayState>().kept_under() {
-            display::unhide(app);
+}
+
+/// A shortcut the desktop's portal reported pressed (linux/shortcuts.rs): the same as one the plugin heard.
+#[cfg(target_os = "linux")]
+pub fn run_pressed(app: &AppHandle, action: Action) {
+    note_foreground(app);
+    run(app, action);
+}
+
+/// Does what a shortcut stands for.
+pub fn run(app: &AppHandle, action: Action) {
+    match action {
+        Action::Bar(name) => {
+            // Only the bar binds these, and it is Windows-only.
+            #[cfg(windows)]
+            crate::taskbar::keys::pressed(app, &name);
+            #[cfg(not(windows))]
+            let _ = name;
         }
-        let _ = app.emit("notch://shortcut", ());
-    } else if hide {
-        display::toggle_user_hidden(app);
-    } else if let Some(dir) = resize {
-        // Kept open under the windows it is resized there: it takes no keyboard, so nothing would send it back.
-        if !app.state::<display::DisplayState>().kept_under() {
-            display::unhide(app);
+        Action::Launch(app_id) => {
+            // Only the launcher binds these, and it is Windows-only.
+            #[cfg(windows)]
+            crate::launcher::launch_from_key(app, app_id);
+            #[cfg(not(windows))]
+            let _ = app_id;
         }
-        let _ = app.emit("notch://resize", dir);
-    } else if find {
-        // The page reads the screens (capture/find.rs) once it is open.
-        display::unhide(app);
-        let _ = app.emit("notch://find", ());
-    } else if mic {
-        // COM or a child process: not on the thread that handles the key.
-        let app = app.clone();
-        std::thread::spawn(move || crate::mic::toggle(&app));
-    } else if search {
-        // A Crest hidden with its key comes back with its bar, but nothing opens: a "hide" rule keeps its say (`bring_back`).
-        // The bar on the monitor in front opens its search.
-        display::bring_back(app);
-        #[cfg(windows)]
-        crate::taskbar::keys::pressed(app, "search");
-    } else if todo_done {
-        // Completes the bar's current Next to-do objective in the notch window without unhiding or opening anything.
-        let _ = app.emit_to("notch", "notch://todo-done", ());
-    } else if let Some(tool) = tool {
-        // Out of sight, it is asked to show the tool, not to close because it is on it already.
-        let away = display::is_hidden(app) || app.state::<display::DisplayState>().kept_under();
-        display::unhide(app);
-        let _ = app.emit(if away { "notch://open" } else { "notch://tool" }, tool);
+        Action::Open if display::is_hidden(app) => {
+            // As from the tray: a page its pin left open while hidden would only close as it comes back.
+            self::open(app, None);
+        }
+        Action::Open => {
+            if !app.state::<display::DisplayState>().kept_under() {
+                display::unhide(app);
+            }
+            let _ = app.emit("notch://shortcut", ());
+        }
+        Action::Hide => display::toggle_user_hidden(app),
+        Action::Resize(dir) => {
+            // Kept open under the windows it is resized there: it takes no keyboard, so nothing would send it back.
+            if !app.state::<display::DisplayState>().kept_under() {
+                display::unhide(app);
+            }
+            let _ = app.emit("notch://resize", dir);
+        }
+        Action::Find => {
+            // The page reads the screens (capture/find.rs) once it is open.
+            display::unhide(app);
+            let _ = app.emit("notch://find", ());
+        }
+        Action::Mic => {
+            // COM or a child process: not on the thread that handles the key.
+            let app = app.clone();
+            std::thread::spawn(move || crate::mic::toggle(&app));
+        }
+        Action::Search => {
+            // A Crest hidden with its key comes back with its bar, but nothing opens: a "hide" rule keeps its say (`bring_back`).
+            // The bar on the monitor in front opens its search.
+            display::bring_back(app);
+            #[cfg(windows)]
+            crate::taskbar::keys::pressed(app, "search");
+        }
+        Action::TodoDone => {
+            // Completes the bar's current Next to-do objective in the notch window without unhiding or opening anything.
+            let _ = app.emit_to("notch", "notch://todo-done", ());
+        }
+        Action::Tool(tool) => {
+            // Out of sight, it is asked to show the tool, not to close because it is on it already.
+            let away = display::is_hidden(app) || app.state::<display::DisplayState>().kept_under();
+            display::unhide(app);
+            let _ = app.emit(if away { "notch://open" } else { "notch://tool" }, tool);
+        }
     }
 }
 
