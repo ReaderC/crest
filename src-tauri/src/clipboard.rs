@@ -466,9 +466,6 @@ pub fn mask_alt() {
 /// not record it; the selection itself may still land in one (not Crest's own, see CAPTURING).
 #[cfg(windows)]
 pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
-    { use std::io::Write; let _ = std::fs::OpenOptions::new().create(true).append(true)
-        .open(std::env::temp_dir().join("crest-pw-debug.log"))
-        .and_then(|mut f| f.write_all(format!("capture uia={uia}\n").as_bytes())); }
     let lock = CAPTURE_LOCK.lock();
     // The generation is taken under the lock. Taking over CAPTURING here drops any flag a panicked
     // capture left, so a capture that never copies leaves no stale flag behind either; a late-copy
@@ -740,18 +737,6 @@ fn uia_read(read: bool) -> Uia {
             text
         }
     }
-    unsafe fn dbg_pw(tag: &str, element: &IUIAutomationElement) {
-        unsafe {
-            let line = format!("{tag} type={} name={:?} class={:?} aid={:?}\n",
-                control_type(element),
-                prop_text(element, UIA_NamePropertyId),
-                prop_text(element, UIA_ClassNamePropertyId),
-                prop_text(element, UIA_AutomationIdPropertyId));
-            let _ = std::fs::OpenOptions::new().create(true).append(true)
-                .open(std::env::temp_dir().join("crest-pw-debug.log"))
-                .and_then(|mut f| { use std::io::Write; f.write_all(line.as_bytes()) });
-        }
-    }
     unsafe fn control_type(element: &IUIAutomationElement) -> i32 {
         unsafe { element.CurrentControlType().map_or(0, |t| t.0) }
     }
@@ -926,7 +911,6 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
         macro_rules! unseen {
             () => {
                 if is_password(&automation, element) == Pw::Yes || looks_like_password(&automation, element) {
-                    dbg_pw("unseen-owner", element);
                     Sel::Password
                 } else {
                     Sel::Unseen
@@ -1002,7 +986,6 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
         // whose own field could not be asked. The pattern's owner answering password itself
         // refuses too, whatever its ranges' enclosing elements say.
         if is_password(&automation, element) == Pw::Yes || looks_like_password(&automation, element) {
-            dbg_pw("pattern-owner", element);
             return Sel::Password;
         }
         let mut checked = Vec::new();
@@ -1014,12 +997,11 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
                 return Sel::Unconfirmed;
             };
             match is_password(&automation, &enclosing) {
-                Pw::Yes => { dbg_pw("range-enclosing-yes", &enclosing); return Sel::Password; }
+                Pw::Yes => return Sel::Password,
                 Pw::No => {}
                 Pw::Unknown => return Sel::Unconfirmed,
             }
             if looks_like_password(&automation, &enclosing) {
-                dbg_pw("range-enclosing-looks", &enclosing);
                 return Sel::Password;
             }
             checked.push(range);
@@ -1096,7 +1078,6 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
         };
         let focused_pw = is_password(&automation, &focused);
         if focused_pw == Pw::Yes || looks_like_password(&automation, &focused) {
-            dbg_pw("focused", &focused);
             return Uia::Password;
         }
         // Focus that holds no text selection: the desktop's icon list (a simulated copy there
@@ -1459,6 +1440,13 @@ fn restore_before(before: Option<&str>, expected: RestoreExpected) {
         {
             return;
         }
+        // A picture was expected and files are there instead: the user's own file copy,
+        // protected like a new image copy where a text was expected.
+        if matches!(expected, RestoreExpected::Picture)
+            && unsafe { IsClipboardFormatAvailable(15) }.is_ok()
+        {
+            return;
+        }
         let still_ours = match (&expected, &current) {
             (RestoreExpected::Text(expected), Some(current)) => expected == current,
             // A text was copied and now there is none: an image or files there is a new copy of
@@ -1687,11 +1675,19 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
     // the marks in the second one.
     let mut private = matches!(candidate, Some(RestoreExpected::Text(_))) && copied_is_private();
     let _ = settle_sequence(Duration::from_millis(250));
-    if !private {
-        if let Some(RestoreExpected::Text(text)) = &candidate {
-            let still = arboard::Clipboard::new().and_then(|mut c| c.get_text()).is_ok_and(|current| &current == text);
-            private = still && copied_is_private();
-        }
+    if !private && matches!(candidate, Some(RestoreExpected::Text(_))) {
+        // Read again after the settle whether or not the text still matches the candidate:
+        // a second round may change the text (a trailing newline) and add the marks with
+        // it, and the first round's text is then no safer to send. A private copy the user
+        // made during the settle refuses the translation too — recoverable, unlike sending
+        // a marked secret — and the restore below leaves that copy alone either way.
+        private = copied_is_private();
+    }
+    if crate::vault::secret_on_clipboard() {
+        // The Vault's secret landed during the copy window: restoring over it would leave
+        // it on the clipboard past its 30 s clear, so nothing is put back and nothing is
+        // translated.
+        return (String::new(), true);
     }
     let (text, expected) = match candidate {
         Some(RestoreExpected::Text(text)) => (text.clone(), RestoreExpected::Text(text)),
@@ -2377,8 +2373,8 @@ mod tests {
 
     /// Only a VT_BOOL IsPassword variant is an answer: VT_EMPTY (0, a provider that does not
     /// support the property), VT_NULL (1) and VT_ERROR (10) are no answer, never a false No.
-    /// And only a window/pane frame focus may copy on no answer; an edit (50004) or document
-    /// (50030) that never answers is refused.
+    /// No focus shape may copy on no answer: a window/pane frame is refused like an edit
+    /// (50004) or document (50030) that never answers.
     #[test]
     fn an_unanswered_is_password_is_not_a_no() {
         assert_eq!(password_variant_answer(11, true), Some(true));
@@ -2386,11 +2382,6 @@ mod tests {
         for vt in [0, 1, 10, 8] {
             assert_eq!(password_variant_answer(vt, false), None, "vt {vt}");
             assert_eq!(password_variant_answer(vt, true), None, "vt {vt}");
-        }
-        assert!(frame_focus(50032)); // Window, as WeChat reports it
-        assert!(frame_focus(50033)); // Pane
-        for control in [50004, 50030, 50025, 0] {
-            assert!(!frame_focus(control), "control {control}");
         }
         // Only a focused document's degenerate empty range clears a copy fallback; an
         // edit, a frame or a custom control keeps its positive empty answer.

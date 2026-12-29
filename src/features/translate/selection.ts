@@ -116,8 +116,6 @@ async function translate(id: number, source: string, stop: AbortController) {
     const work = async (signal: AbortSignal): Promise<string> => {
       if (p.kind === "local") {
         const { lines, at } = linesOf(source);
-        // The signal reaches the local engine too: cancelled before the task is queued in its worker, it
-        // is never queued at all, instead of blocking the next local translation behind a dead one.
         // The worker takes no signal (offlineEngine.ts as upstream has it): a cancelled
         // run's answer is dropped by runSelection, the task itself runs out in the queue.
         return joinLines(source, at, await translateOffline(p.pairs, lines));
@@ -128,7 +126,7 @@ async function translate(id: number, source: string, stop: AbortController) {
       return out;
     };
     // The busy card has no timer of its own, and the engines' own limits are long (the provider reads for
-    // 180 s, DeepL 30 s, the local worker only its watchdog): a selection gives up after a minute and says so.
+    // 180 s, DeepL 30 s, the local worker none of its own): a selection gives up after a minute and says so.
     const run = await runSelection(work, stop, 60_000);
     if (run.kind === "cancelled" || selectionCard.get()?.id !== id) return;
     if (run.kind === "timeout") return fail(t("Zeitüberschreitung: keine Antwort nach 60 Sekunden"));
@@ -174,6 +172,11 @@ function emptyNote(password: boolean, error: string | undefined): string {
 
 /** The shortcut's text: "" when nothing was selected, with why nothing was read. Started once in the notch window, on the first press (selectionStart.ts loads this file then and hands the press over). */
 let started = false;
+let pressHandler: ((text: string, password: boolean, error?: string) => void) | null = null;
+/** A press handed over by selectionStart.ts, whose listener stays registered for good. */
+export function pressTranslateSelection(text: string, password: boolean, error?: string) {
+  pressHandler?.(text, password, error);
+}
 export function startTranslateSelection(first: [string, boolean, string?][] = []) {
   if (started) return;
   started = true;
@@ -210,6 +213,6 @@ export function startTranslateSelection(first: [string, boolean, string?][] = []
     const { id, stop } = beginTranslateRun(source);
     void translate(id, source, stop);
   };
-  windowShell.onTranslateSelection(onPress);
+  pressHandler = onPress;
   for (const [text, password, error] of first) onPress(text, password, error);
 }
