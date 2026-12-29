@@ -14,6 +14,13 @@ export interface Incoming {
   to: string;
   /** Which OCR engine read it, named under the text; null once the text is the user's own edit of a swap. */
   engine: OcrEngine | null;
+  /**
+   * One hand-over, counted: pressing Translate on the card or in the tool is the Translate
+   * action itself, so the panel translates this text once as it arrives (TranslateView);
+   * the count keeps a second hand-over of the same text translating again, and edits after
+   * it follow the usual rules (a provider only on Translate or Ctrl+Enter).
+   */
+  run: number;
 }
 
 export const incoming = createStore<Incoming | null>(null);
@@ -25,7 +32,9 @@ export const incoming = createStore<Incoming | null>(null);
  */
 export const translatePanel = createStore(false);
 
+let runs = 0;
+
 export function sendOcrToTranslate(text: string, engine?: OcrEngine | null) {
-  incoming.set({ text, from: "auto", to: "", engine: engine ?? null });
+  incoming.set({ text, from: "auto", to: "", engine: engine ?? null, run: ++runs });
   translatePanel.set(true);
 }

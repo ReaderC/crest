@@ -60,8 +60,13 @@ export function TranslateView() {
   // and comes back when the handed-over text is cleared.
   const handed = incoming.use();
   const { text, from: pickedFrom, to: pickedTo } = handed ?? saved;
-  const edit = (patch: Partial<{ text: string; from: string; to: string }>) =>
-    handed ? incoming.set({ ...handed, ...patch }) : draft.set((d) => ({ ...d, ...patch }));
+  const edit = (patch: Partial<{ text: string; from: string; to: string }>) => {
+    // Handed-over text lives in memory only and never reaches the saved draft; deleting
+    // it all drops it like the clear button, and the draft underneath shows again.
+    if (handed && patch.text === "") incoming.set(null);
+    else if (handed) incoming.set({ ...handed, ...patch });
+    else draft.set((d) => ({ ...d, ...patch }));
+  };
   const s = settings.use();
   const status = offlineStatus.use();
   const done = result.use();
@@ -71,15 +76,28 @@ export function TranslateView() {
   const [copied, setCopied] = useState<"ok" | "failed" | null>(null);
   const [askOn, setAskOn] = useState(false);
   const [deeplOn, setDeeplOn] = useState(false);
+  // Whether the key checks below have answered: until they have, the plan may name the
+  // wrong engine, and a hand-over must not translate with it (see the effect further down).
+  const [keysKnown, setKeysKnown] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const run = useRef<AbortController | null>(null);
   const busyRef = useRef(false);
+  /** The hand-over already translated on arrival (incoming.ts), so it runs once, not per render. */
+  const handedRun = useRef(0);
 
   const ask = s.ask;
   useEffect(() => {
     let live = true;
-    void secrets.has(`ai.${ask.provider}`).catch(() => false).then((key) => live && setAskOn(askReady(ask.provider, ask.configs[ask.provider], key)));
-    void secrets.has("translate.deepl").catch(() => false).then((key) => live && setDeeplOn(isNative && key));
+    setKeysKnown(false);
+    void Promise.all([
+      secrets.has(`ai.${ask.provider}`).catch(() => false),
+      secrets.has("translate.deepl").catch(() => false),
+    ]).then(([askKey, deeplKey]) => {
+      if (!live) return;
+      setAskOn(askReady(ask.provider, ask.configs[ask.provider], askKey));
+      setDeeplOn(isNative && deeplKey);
+      setKeysKnown(true);
+    });
     return () => {
       live = false;
     };
@@ -144,9 +162,32 @@ export function TranslateView() {
   // The local models translate by themselves a moment after typing stops; a provider only on Ctrl+Enter or the button.
   useEffect(() => {
     if (p.kind !== "local" || done.key === key) return;
+    // A hand-over still waiting to translate on arrival runs below, not twice.
+    if (handed && handedRun.current !== handed.run) return;
     const timer = window.setTimeout(() => void translate(), AUTO_MS);
     return () => window.clearTimeout(timer);
   }, [key, p.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /*
+   * Text handed over from Text recognition arrives because Translate was pressed there, so
+   * it translates at once, by the same plan as the button: DeepL, the local models, then
+   * the Ask provider, as Settings say. It waits for the key checks, so the plan names the
+   * engine the button would use; a plan that cannot translate (already in the target
+   * language, language unclear, model missing, too long) leaves its line under the text,
+   * and a failed run leaves its error there, as the button's would. Edits afterwards are
+   * typed text again: a provider only on Ctrl+Enter or the button.
+   */
+  useEffect(() => {
+    if (!handed || !keysKnown || handedRun.current === handed.run) return;
+    if (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl") {
+      // Nothing to run; the line under the text already says why. Marked done so picking
+      // a language or downloading a model afterwards does not send it unasked.
+      handedRun.current = handed.run;
+      return;
+    }
+    handedRun.current = handed.run;
+    void translate();
+  }, [handed, keysKnown, key, p.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The local models replace the last translation in a moment, so it stays while typing; any other text has none yet.
   const shown = done.key === key || busy || p.kind === "local" ? done.text : "";
@@ -159,7 +200,7 @@ export function TranslateView() {
   const swap = () => {
     if (!from) return;
     // Swapping handed-over text keeps it handed over (memory only), never the draft's.
-    if (handed) incoming.set({ text: shown || handed.text, from: to, to: from, engine: null });
+    if (handed) incoming.set({ text: shown || handed.text, from: to, to: from, engine: null, run: handed.run });
     else draft.set((d) => ({ text: shown || d.text, from: to, to: from }));
     area.current?.focus();
   };
