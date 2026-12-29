@@ -8,7 +8,7 @@ import { providerInfo, streamChat } from "../ask/providers";
 import { offlineStatus, translateOffline } from "../now-playing/offlineEngine";
 import { askReady } from "../taskbar/search/understand";
 import { cardMs, cardText, emptySelectionAction, joinLines, linesOf, MAX_CHARS, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
-import { clearSelectionCard, selectionCard, setSelectionRunCancel, showSelectionCard, type Via } from "./card";
+import { clearSelectionCard, pendingSelection, selectionCard, setSelectionRunCancel, showSelectionCard, type Via } from "./card";
 
 /*
  * Translate the selection: the shortcut (shell.rs) reads the text selected in the app in front —
@@ -64,6 +64,11 @@ function outcomeCard(id: number, source: string, state: "done" | "error", text: 
 function finishTranslateCard(id: number, text: string, via: Via) {
   const card = selectionCard.get();
   if (card?.id !== id || card.state !== "busy") return;
+  // Expanded into the panel while busy: the answer lands there too, unless the source
+  // was edited meanwhile (then it is the panel's own translation to make).
+  const pending = pendingSelection.get();
+  if (pending?.id === id && pending.source === card.source && !pending.text)
+    pendingSelection.set({ ...pending, text, via, stale: false });
   outcomeCard(id, card.source, "done", text, via);
 }
 
@@ -71,6 +76,9 @@ function finishTranslateCard(id: number, text: string, via: Via) {
 function failTranslateCard(id: number, text: string) {
   const card = selectionCard.get();
   if (card?.id !== id || card.state !== "busy") return;
+  const pending = pendingSelection.get();
+  if (pending?.id === id && pending.source === card.source && !pending.text)
+    pendingSelection.set({ ...pending, error: text, stale: false });
   outcomeCard(id, card.source, "error", text);
 }
 

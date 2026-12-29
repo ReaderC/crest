@@ -28,8 +28,12 @@ export interface PendingSelection {
 }
 
 /** A card expanded into the tool, as the pending selection beside it (logic.ts edits it there). */
-export function pendingFromCard(card: { id: number; state: "done" | "error"; source: string; text: string; full?: string; via?: Via }): PendingSelection {
+export function pendingFromCard(card: { id: number; state: "busy" | "done" | "error"; source: string; text: string; full?: string; via?: Via }): PendingSelection {
   const whole = card.full ?? card.text;
+  // Expanded while still translating: the source is there, the answer lands in this
+  // pending state when the run finishes (selection.ts), and stale stays false so the
+  // tool does not translate it a second time meanwhile.
+  if (card.state === "busy") return { id: card.id, source: card.source, text: "", via: null, from: "auto", to: "", stale: false };
   return card.state === "error"
     ? { id: card.id, source: card.source, text: "", error: whole, via: null, from: "auto", to: "", stale: false }
     : { id: card.id, source: card.source, text: whole, via: card.via ?? null, from: "auto", to: "", stale: false };

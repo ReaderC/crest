@@ -131,10 +131,11 @@ function ExpandButton({ label, onClick }: { label: string; onClick: () => void }
  * the panel closes. Set before openOn, so the panel's first render already shows the tool.
  */
 function openSelection(card: SelectionCard) {
-  if (card.state === "busy") return;
   pendingSelection.set(pendingFromCard({ ...card, state: card.state }));
   selectionPanel.set(true);
-  dismissSelection();
+  // A busy card stays: dismissing it would cancel the run whose answer the panel is
+  // waiting for. It is hidden behind the open panel and lands in the pending state.
+  if (card.state !== "busy") dismissSelection();
   openOn("translate");
 }
 
