@@ -2312,6 +2312,7 @@
  "Modell fehlt, Download von 40 bis 70 MB": "Manca il modello, download da 40 a 70 MB",
  "Mit {p} übersetzen": "Traduci con {p}",
  "Übersetzt von {p}": "Tradotto da {p}",
+ "Übersetzt vom lokalen Modell": "Tradotto dal modello locale",
  "Erkannt: {lang}": "Rilevata: {lang}",
  "Sprache erkennen": "Rileva lingua",
  "Sprachen tauschen": "Scambia lingue",

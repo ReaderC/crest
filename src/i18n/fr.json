@@ -2312,6 +2312,7 @@
  "Modell fehlt, Download von 40 bis 70 MB": "Modèle manquant, téléchargement de 40 à 70 Mo",
  "Mit {p} übersetzen": "Traduire avec {p}",
  "Übersetzt von {p}": "Traduit par {p}",
+ "Übersetzt vom lokalen Modell": "Traduit par le modèle local",
  "Erkannt: {lang}": "Détectée : {lang}",
  "Sprache erkennen": "Détecter la langue",
  "Sprachen tauschen": "Inverser les langues",

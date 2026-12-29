@@ -2312,6 +2312,7 @@
  "Modell fehlt, Download von 40 bis 70 MB": "モデルがありません。40〜70 MB のダウンロード",
  "Mit {p} übersetzen": "{p} で翻訳",
  "Übersetzt von {p}": "{p} による翻訳",
+ "Übersetzt vom lokalen Modell": "ローカルモデルによる翻訳",
  "Erkannt: {lang}": "検出: {lang}",
  "Sprache erkennen": "言語を検出",
  "Sprachen tauschen": "言語を入れ替え",

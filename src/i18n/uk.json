@@ -2312,6 +2312,7 @@
  "Modell fehlt, Download von 40 bis 70 MB": "Модель відсутня, потрібно завантажити від 40 до 70 МБ",
  "Mit {p} übersetzen": "Перекласти за допомогою {p}",
  "Übersetzt von {p}": "Перекладено за допомогою {p}",
+ "Übersetzt vom lokalen Modell": "Перекладено локальною моделлю",
  "Erkannt: {lang}": "Розпізнано: {lang}",
  "Sprache erkennen": "Визначити мову",
  "Sprachen tauschen": "Поміняти мови місцями",

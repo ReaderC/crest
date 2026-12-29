@@ -141,3 +141,20 @@ test("with Behind on the pin puts the notch back under the windows and gives the
   togglePin();
   assert.deepEqual(tells(notch.close), []);
 });
+
+test("a press inside registers the pointer over a panel opened under it, cancelling a pending close", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { useNotchState } = await load();
+  const notch = useNotchState();
+  notch.open();
+  // No hover enter was seen (a card's button opened the panel): a leave schedules the close,
+  // and the press inside (the language select) must call it off, not be closed under.
+  notch.onPointerLeave();
+  notch.pointerInside();
+  t.mock.timers.tick(1000);
+  assert.equal(states.at(-1), "open");
+  // Leaving for real afterwards still closes it.
+  notch.onPointerLeave();
+  t.mock.timers.tick(1000);
+  assert.equal(states.at(-1), "closed");
+});

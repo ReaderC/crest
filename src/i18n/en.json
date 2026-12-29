@@ -2312,6 +2312,7 @@
  "Modell fehlt, Download von 40 bis 70 MB": "Model missing, a download of 40 to 70 MB",
  "Mit {p} übersetzen": "Translate with {p}",
  "Übersetzt von {p}": "Translated by {p}",
+ "Übersetzt vom lokalen Modell": "Translated by the local model",
  "Erkannt: {lang}": "Detected: {lang}",
  "Sprache erkennen": "Detect language",
  "Sprachen tauschen": "Swap languages",

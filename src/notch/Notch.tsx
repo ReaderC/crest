@@ -98,7 +98,7 @@ const toolDrag = createStore<{ id: string; x: number; y: number; pointerId: numb
 export function Notch() {
   // Picks the tool it opens on (set below, where the tools and the live activity are known).
   const onOpening = useRef<(() => void) | null>(null);
-  const { status, hold, open, close, dismiss, toggle, onPointerEnter, onPointerLeave } = useNotchState(onOpening);
+  const { status, hold, open, close, dismiss, toggle, onPointerEnter, onPointerLeave, pointerInside } = useNotchState(onOpening);
   const focus = focusMode.use();
   const { tools: toolSettings, display: displaySettings, behavior, closedSize: savedSizes, themes, closed: closedSettings, taskbar } = settings.use();
   // Resize mode (ClosedResize.tsx): the closed shape shows grips instead of its parts and neither opens nor moves; a grip's drag draws at once.
@@ -424,7 +424,10 @@ export function Notch() {
     const onDown = (e: PointerEvent) => {
       const target = e.target as Element;
       // A select menu is portaled into the body (controls.tsx) but belongs to the notch.
-      if (!hitRef.current?.contains(target) && !target.closest?.("[data-notch-menu]")) dismiss();
+      // A press inside also registers the pointer as over the panel (useNotchState), before
+      // the press moves focus out of a text field and ends its hold.
+      if (hitRef.current?.contains(target) || target.closest?.("[data-notch-menu]")) pointerInside();
+      else dismiss();
     };
     window.addEventListener("pointerdown", onDown);
     const offBlur = onNativeBlur(dismiss);
@@ -432,7 +435,7 @@ export function Notch() {
       window.removeEventListener("pointerdown", onDown);
       offBlur();
     };
-  }, [dismiss]);
+  }, [dismiss, pointerInside]);
 
   // Hover stays off in focus mode (a card there takes the pointer, see below), while a question waits, or the card would vanish under the
   // pointer, and while a Windows notice shows: a click on its card opens its app (issue #34), and the panel opening on the way there would

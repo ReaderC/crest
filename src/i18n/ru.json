@@ -2312,6 +2312,7 @@
  "Modell fehlt, Download von 40 bis 70 MB": "Нет модели, загрузка от 40 до 70 МБ",
  "Mit {p} übersetzen": "Перевести через {p}",
  "Übersetzt von {p}": "Перевёл {p}",
+ "Übersetzt vom lokalen Modell": "Переведено локальной моделью",
  "Erkannt: {lang}": "Распознан: {lang}",
  "Sprache erkennen": "Определить язык",
  "Sprachen tauschen": "Поменять языки местами",

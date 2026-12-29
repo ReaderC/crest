@@ -2312,6 +2312,7 @@
  "Modell fehlt, Download von 40 bis 70 MB": "النموذج غير موجود، تنزيل من 40 إلى 70 ميغابايت",
  "Mit {p} übersetzen": "الترجمة باستخدام {p}",
  "Übersetzt von {p}": "ترجمة {p}",
+ "Übersetzt vom lokalen Modell": "ترجمة النموذج المحلي",
  "Erkannt: {lang}": "تم التعرف: {lang}",
  "Sprache erkennen": "التعرف على اللغة",
  "Sprachen tauschen": "تبديل اللغتين",

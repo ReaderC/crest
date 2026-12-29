@@ -257,16 +257,33 @@ export function TranslateView() {
             )}
           </>
         );
-      default:
-        return handed?.engine ? (
-          <span className={`truncate ${handed.engine === "fallback" ? "text-orange" : ""}`} title={handed.engine === "fallback" ? t("Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten") : undefined}>
-            {handed.engine === "enhanced" ? t("Erweiterte Texterkennung") : handed.engine === "windows" ? "Windows OCR" : t("Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten")}
+      default: {
+        // Both engines are named: what read the text (handed over) and what translated it.
+        // The plan's order is DeepL, the local models, then the Ask provider, as Settings
+        // say; a result left as-is by the local model must not look like no engine ran.
+        const ocr = handed?.engine
+          ? handed.engine === "enhanced"
+            ? t("Erweiterte Texterkennung")
+            : handed.engine === "windows"
+              ? "Windows OCR"
+              : t("Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten")
+          : null;
+        const via = !shown
+          ? null
+          : done.via === "deepl"
+            ? t("Übersetzt von {p}", { p: "DeepL" })
+            : done.via === "provider"
+              ? t("Übersetzt von {p}", { p: t(providerInfo[ask.provider].label) })
+              : done.via === "local"
+                ? t("Übersetzt vom lokalen Modell")
+                : null;
+        const label = [ocr, via].filter(Boolean).join(" · ");
+        return label ? (
+          <span className={`truncate ${handed?.engine === "fallback" ? "text-orange" : ""}`} title={label}>
+            {label}
           </span>
-        ) : done.via === "deepl" && shown
-          ? <span className="truncate">{t("Übersetzt von {p}", { p: "DeepL" })}</span>
-          : done.via === "provider" && shown
-            ? <span className="truncate">{t("Übersetzt von {p}", { p: t(providerInfo[ask.provider].label) })}</span>
-            : null;
+        ) : null;
+      }
     }
   })();
 

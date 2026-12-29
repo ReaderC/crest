@@ -2312,6 +2312,7 @@
  "Modell fehlt, Download von 40 bis 70 MB": "缺少模型，需下载 40 至 70 MB",
  "Mit {p} übersetzen": "用 {p} 翻译",
  "Übersetzt von {p}": "由 {p} 翻译",
+ "Übersetzt vom lokalen Modell": "由本地模型翻译",
  "Erkannt: {lang}": "已识别：{lang}",
  "Sprache erkennen": "识别语言",
  "Sprachen tauschen": "交换语言",

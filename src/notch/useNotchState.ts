@@ -180,6 +180,19 @@ export function useNotchState(onOpening?: RefObject<(() => void) | null>) {
     }
   }, [setStatus, later]);
 
+  /*
+   * A press inside the panel proves the pointer is over it, even when no hover enter was
+   * seen: a card's button (a recognition result handed to Translate) opens the panel under
+   * a pointer already inside, and hover was off while the card showed. Without this, the
+   * text field's focus hold ending on the press (clicking the language select) reads as
+   * "hold ended, cursor outside" and closes the panel under the click.
+   */
+  const pointerInside = useCallback(() => {
+    hovering.current = true;
+    visited();
+    window.clearTimeout(timer.current);
+  }, []);
+
   const onPointerLeave = useCallback(() => {
     const wasHovering = hovering.current;
     hovering.current = false;
@@ -235,7 +248,7 @@ export function useNotchState(onOpening?: RefObject<(() => void) | null>) {
     };
   }, [close]);
 
-  return { status, hold, open, close, dismiss, toggle, onPointerEnter, onPointerLeave };
+  return { status, hold, open, close, dismiss, toggle, onPointerEnter, onPointerLeave, pointerInside };
 }
 
 function mayAutoClose(): boolean {

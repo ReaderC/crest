@@ -2312,6 +2312,7 @@
  "Modell fehlt, Download von 40 bis 70 MB": "मॉडल नहीं है, 40 से 70 MB का डाउनलोड",
  "Mit {p} übersetzen": "{p} से अनुवाद करें",
  "Übersetzt von {p}": "{p} द्वारा अनुवादित",
+ "Übersetzt vom lokalen Modell": "स्थानीय मॉडल द्वारा अनुवादित",
  "Erkannt: {lang}": "पहचानी गई: {lang}",
  "Sprache erkennen": "भाषा पहचानें",
  "Sprachen tauschen": "भाषाएँ बदलें",
