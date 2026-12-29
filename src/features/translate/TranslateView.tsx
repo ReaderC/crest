@@ -12,7 +12,7 @@ import { providerInfo, streamChat } from "../ask/providers";
 import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
 import { LANGS, MAX_CHARS, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic";
-import { incoming } from "./incoming";
+import { claimIncomingRun, incoming } from "./incoming";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -59,8 +59,11 @@ export function TranslateView() {
   // of the draft and is edited and translated as its own; the draft underneath is untouched
   // and comes back when the handed-over text is cleared.
   const handed = incoming.use();
+  /** Local auto-translate only after an edit in this open, never merely for opening. */
+  const edited = useRef(false);
   const { text, from: pickedFrom, to: pickedTo } = handed ?? saved;
   const edit = (patch: Partial<{ text: string; from: string; to: string }>) => {
+    edited.current = true;
     // Handed-over text lives in memory only and never reaches the saved draft; deleting
     // it all drops it like the clear button, and the draft underneath shows again.
     if (handed && patch.text === "") incoming.set(null);
@@ -82,9 +85,6 @@ export function TranslateView() {
   const area = useRef<HTMLTextAreaElement>(null);
   const run = useRef<AbortController | null>(null);
   const busyRef = useRef(false);
-  /** The hand-over already translated on arrival (incoming.ts), so it runs once, not per render. */
-  const handedRun = useRef(0);
-
   const ask = s.ask;
   useEffect(() => {
     let live = true;
@@ -161,9 +161,7 @@ export function TranslateView() {
 
   // The local models translate by themselves a moment after typing stops; a provider only on Ctrl+Enter or the button.
   useEffect(() => {
-    if (p.kind !== "local" || done.key === key) return;
-    // A hand-over still waiting to translate on arrival runs below, not twice.
-    if (handed && handedRun.current !== handed.run) return;
+    if (p.kind !== "local" || done.key === key || !edited.current) return;
     const timer = window.setTimeout(() => void translate(), AUTO_MS);
     return () => window.clearTimeout(timer);
   }, [key, p.kind]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -178,14 +176,11 @@ export function TranslateView() {
    * typed text again: a provider only on Ctrl+Enter or the button.
    */
   useEffect(() => {
-    if (!handed || !keysKnown || handedRun.current === handed.run) return;
-    if (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl") {
-      // Nothing to run; the line under the text already says why. Marked done so picking
-      // a language or downloading a model afterwards does not send it unasked.
-      handedRun.current = handed.run;
-      return;
-    }
-    handedRun.current = handed.run;
+    if (!handed || !keysKnown) return;
+    // Claimed in incoming.ts, so closing and reopening the panel cannot run it again;
+    // only the Translate press that handed the text over translates it, once.
+    if (!claimIncomingRun(handed.run)) return;
+    if (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl") return;
     void translate();
   }, [handed, keysKnown, key, p.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 

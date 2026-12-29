@@ -76,7 +76,7 @@ import { HUE_PILL, plusInk } from "../features/themes/themes";
 import { recording } from "../features/capture/store";
 import { plugins } from "../features/plugins/store";
 import { ocrCard, ocrPanel } from "../features/ocr/store";
-import { translatePanel } from "../features/translate/incoming";
+import { incoming, translatePanel } from "../features/translate/incoming";
 import { viewMetrics, viewZoom } from "./viewZoom";
 import { CoverBackdrop, coverBackdrop } from "../features/now-playing/CoverBackdrop";
 import { darkInk } from "../features/themes/store";
@@ -207,7 +207,9 @@ export function Notch() {
     trayTab.current = null;
   };
   useLayoutEffect(() => {
-    if (status !== "open") { ocrPanel.set(false); translatePanel.set(false); }
+    // Handed-over recognised text lives for this open only: closing drops it, so the
+    // saved draft is what Translate shows next time, untranslated until asked.
+    if (status !== "open") { ocrPanel.set(false); translatePanel.set(false); incoming.set(null); }
     if (status !== "open" && prevStatus.current === "open") closedAt.current = Date.now();
     prevStatus.current = status;
   }, [status]);

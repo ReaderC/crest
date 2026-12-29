@@ -33,6 +33,16 @@ export const incoming = createStore<Incoming | null>(null);
 export const translatePanel = createStore(false);
 
 let runs = 0;
+/** The hand-over already translated, kept here and not in the view: the view unmounts
+ * when the notch closes, and reopening Translate must not translate the text again. */
+let claimed = 0;
+
+/** True once per hand-over, for the view that translates it on arrival. */
+export function claimIncomingRun(run: number): boolean {
+  if (claimed === run) return false;
+  claimed = run;
+  return true;
+}
 
 export function sendOcrToTranslate(text: string, engine?: OcrEngine | null) {
   incoming.set({ text, from: "auto", to: "", engine: engine ?? null, run: ++runs });
