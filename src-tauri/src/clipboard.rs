@@ -737,6 +737,18 @@ fn uia_read(read: bool) -> Uia {
             text
         }
     }
+    unsafe fn dbg_pw(tag: &str, element: &IUIAutomationElement) {
+        unsafe {
+            let line = format!("{tag} type={} name={:?} class={:?} aid={:?}\n",
+                control_type(element),
+                prop_text(element, UIA_NamePropertyId),
+                prop_text(element, UIA_ClassNamePropertyId),
+                prop_text(element, UIA_AutomationIdPropertyId));
+            let _ = std::fs::OpenOptions::new().create(true).append(true)
+                .open(std::env::temp_dir().join("crest-pw-debug.log"))
+                .and_then(|mut f| { use std::io::Write; f.write_all(line.as_bytes()) });
+        }
+    }
     unsafe fn control_type(element: &IUIAutomationElement) -> i32 {
         unsafe { element.CurrentControlType().map_or(0, |t| t.0) }
     }
@@ -911,6 +923,7 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
         macro_rules! unseen {
             () => {
                 if is_password(&automation, element) == Pw::Yes || looks_like_password(&automation, element) {
+                    dbg_pw("unseen-owner", element);
                     Sel::Password
                 } else {
                     Sel::Unseen
@@ -986,6 +999,7 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
         // whose own field could not be asked. The pattern's owner answering password itself
         // refuses too, whatever its ranges' enclosing elements say.
         if is_password(&automation, element) == Pw::Yes || looks_like_password(&automation, element) {
+            dbg_pw("pattern-owner", element);
             return Sel::Password;
         }
         let mut checked = Vec::new();
@@ -997,11 +1011,12 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
                 return Sel::Unconfirmed;
             };
             match is_password(&automation, &enclosing) {
-                Pw::Yes => return Sel::Password,
+                Pw::Yes => { dbg_pw("range-enclosing-yes", &enclosing); return Sel::Password; }
                 Pw::No => {}
                 Pw::Unknown => return Sel::Unconfirmed,
             }
             if looks_like_password(&automation, &enclosing) {
+                dbg_pw("range-enclosing-looks", &enclosing);
                 return Sel::Password;
             }
             checked.push(range);
@@ -1078,6 +1093,7 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
         };
         let focused_pw = is_password(&automation, &focused);
         if focused_pw == Pw::Yes || looks_like_password(&automation, &focused) {
+            dbg_pw("focused", &focused);
             return Uia::Password;
         }
         // Focus that holds no text selection: the desktop's icon list (a simulated copy there
