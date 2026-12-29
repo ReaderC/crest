@@ -28,6 +28,9 @@ test("a series begins on the closed notch, or on the open panel's header where t
 
 test("focus mode keeps the line: with the line look, and over the idle line unless a card needs the notch", () => {
   assert.equal(focusLine("line", false, false), true);
+  assert.equal(focusLine("line", true, false), true);
+  assert.equal(focusLine("line", false, true), false);
+  assert.equal(focusLine("line", true, true), false);
   assert.equal(focusLine("dim", true, false), true);
   assert.equal(focusLine("dim", true, true), false);
   assert.equal(focusLine("dim", false, false), false);

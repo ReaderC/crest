@@ -59,7 +59,7 @@ export function clickOpens(open: boolean, focus: boolean, cardShown: boolean): b
   return !open && (!focus || cardShown);
 }
 
-/** In focus mode the closed shape stays the line: with the line look, and with the half transparent one over the idle line, unless a card needs the notch. */
+/** In focus mode the closed shape stays the line: with the line look, and with the half transparent one over the idle line, unless a card needs the notch — the recognition card breaks the line look too, or it would be clipped into the strip. */
 export function focusLine(look: "dim" | "line", idleIsLine: boolean, cardShown: boolean): boolean {
-  return look === "line" || (idleIsLine && !cardShown);
+  return !cardShown && (look === "line" || idleIsLine);
 }

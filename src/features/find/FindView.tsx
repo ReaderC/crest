@@ -12,6 +12,7 @@ const MAX_RESULTS = 60;
 const errors: Record<string, string> = {
   presenting: "Im Präsentationsmodus ausgeblendet",
   timeout: "Das Lesen hat zu lange gedauert",
+  busy: "Die Bildschirme werden noch gelesen",
   "no-ocr": "Windows hat keine Texterkennung für deine Sprachen",
 };
 

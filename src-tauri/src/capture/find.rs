@@ -4,7 +4,8 @@
 //! installed script tried and the longest read kept. Nothing is written to disk; each copy
 //! is dropped once read. Crest's windows are kept out of the copies, as for screenshots.
 
-use std::sync::Once;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -38,19 +39,54 @@ pub struct FoundLine {
 }
 
 /// One scan at a time: a second while one runs (or one timed out and is still reading)
-/// would queue behind the same engines and pile up threads holding screen copies.
-static SCANNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// would queue behind the same engines and pile up threads holding screen copies. The
+/// claim carries its generation and start, because the read cannot be cancelled: a scan
+/// stuck in Windows OCR's join would otherwise hold the claim for good and every later
+/// scan would be turned away. Past STALE — three times the page's own timeout, so a
+/// merely slow read is never taken over — a new scan takes the claim over; the stuck
+/// thread drops its result when it eventually ends, and at most one extra thread per
+/// STALE window can pile up that way.
+static SCANNING: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+static SCAN_GENERATION: AtomicU64 = AtomicU64::new(0);
+const STALE: Duration = Duration::from_secs(45);
+
+/// The scan's claim, released on drop — including a panic unwinding the scan thread,
+/// which a plain store after the scan would never reach. Only its own generation is
+/// cleared: a taken-over scan ending late must not free its successor's claim.
+struct ScanGuard(u64);
+
+impl Drop for ScanGuard {
+    fn drop(&mut self) {
+        let mut slot = SCANNING.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_some_and(|(generation, _)| generation == self.0) {
+            *slot = None;
+        }
+    }
+}
+
+/// Claims the scan, or None while a scan younger than STALE holds it.
+fn claim_scan() -> Option<ScanGuard> {
+    let mut slot = SCANNING.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_some_and(|(_, started)| started.elapsed() < STALE) {
+        return None;
+    }
+    let generation = SCAN_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    *slot = Some((generation, Instant::now()));
+    Some(ScanGuard(generation))
+}
 
 #[tauri::command]
 pub async fn find_scan(app: AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
-    if SCANNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return Err("timeout".into());
-    }
+    // Busy, not timeout: the page says the screens are still being read, and only a
+    // scan that itself runs past TIMEOUT reports taking too long.
+    let Some(guard) = claim_scan() else {
+        return Err("busy".into());
+    };
     let (tx, rx) = tokio::sync::oneshot::channel();
     // Its own thread: on a timeout it finishes on its own and drops what it read.
     std::thread::spawn(move || {
+        let _guard = guard;
         let result = scan(&app);
-        SCANNING.store(false, std::sync::atomic::Ordering::SeqCst);
         let _ = tx.send(result);
     });
     match tokio::time::timeout(TIMEOUT, rx).await {
