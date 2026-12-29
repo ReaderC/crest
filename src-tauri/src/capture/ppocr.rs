@@ -140,8 +140,8 @@ pub struct PpocrStatus {
     bytes: u64,
 }
 
-/// Off the main thread: `dir` touches the filesystem (and moves a component an older build
-/// and a sync command would freeze every window while it does.
+/// Off the main thread: `dir` touches the filesystem, and hashing the component takes a
+/// moment; a sync command would freeze every window while it does.
 /// "ready" means the files are really there and match their pinned hashes — never the
 /// settings switch alone, so a component deleted or damaged behind Crest's back cannot
 /// keep showing as downloaded.
@@ -194,8 +194,10 @@ pub async fn ppocr_download(app: AppHandle, model: String) -> Result<(), String>
 /// Off the main thread: dropping the sessions waits for a recognition in flight.
 #[tauri::command]
 pub async fn ppocr_remove(app: AppHandle, model: String) -> Result<(), String> {
-    let _busy = busy()?;
     tauri::async_runtime::spawn_blocking(move || {
+        // The guard lives in the blocking work, not the future: cancelling the future must
+        // not free the component for a download while the removal is still running.
+        let _busy = busy()?;
         let model = Model::parse(&model);
         let dir = dir(&app)?;
         let folder = model.folder(&dir);

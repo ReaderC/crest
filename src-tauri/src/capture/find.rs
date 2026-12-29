@@ -488,8 +488,9 @@ fn run_pack(lang: &str, verb: &str) -> std::result::Result<(), String> {
         // settings say it failed rather than waiting forever (the change may still finish).
         let waited = WaitForSingleObject(info.hProcess, 600_000);
         if waited != WAIT_OBJECT_0 {
-            // Past ten minutes the change is given up on, not left running behind the next
-            // one in DISM. (Windows Update may still finish its part on its own.)
+            // Past ten minutes the change is given up on. Terminating an elevated process
+            // from here may be refused, so it can still finish behind the next change,
+            // which then queues in DISM; the settings say it failed either way.
             let _ = TerminateProcess(info.hProcess, 1);
         }
         let mut code = 1;

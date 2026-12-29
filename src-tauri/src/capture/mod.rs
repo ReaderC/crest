@@ -23,7 +23,7 @@ mod shot;
 mod voice;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
@@ -492,13 +492,16 @@ fn take_shot(mode: &str, monitor: Option<&str>, dir: &Path, owner: isize) -> Res
     }))
 }
 
-/// Set when the recognising card is closed (`ocr_cancel`): the read finishes in the background, but its
-/// answer is dropped instead of bringing a card back the user just closed.
-static OCR_CANCELLED: AtomicBool = AtomicBool::new(false);
+/// The current region read, by generation, and the generation whose card was closed
+/// (`ocr_cancel`): that read finishes in the background, but its answer is dropped instead
+/// of bringing a card back the user just closed. A cancel that lands late, after its read
+/// already answered, names the old generation and cannot drop the next read's answer.
+static OCR_GENERATION: AtomicU64 = AtomicU64::new(0);
+static OCR_CANCELLED: AtomicU64 = AtomicU64::new(0);
 
 #[tauri::command(async)]
 pub fn ocr_cancel() {
-    OCR_CANCELLED.store(true, Ordering::SeqCst);
+    OCR_CANCELLED.store(OCR_GENERATION.load(Ordering::SeqCst), Ordering::SeqCst);
 }
 
 /// The text in a screen region the user picks, read by OCR (find.rs, enhanced when on): the
@@ -513,11 +516,11 @@ pub(crate) fn ocr_region(app: &AppHandle, reading: Option<&str>) -> Result<Optio
     if PICKING.swap(true, Ordering::SeqCst) {
         return Ok(None);
     }
-    OCR_CANCELLED.store(false, Ordering::SeqCst);
+    let generation = OCR_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     // The shortcut may be Alt plus a key: mask Alt so its release does not activate the menu bar
     // of the app behind the pick overlay.
     mask_alt();
-    let done = ocr_pick(app, reading);
+    let done = ocr_pick(app, reading, generation);
     PICKING.store(false, Ordering::SeqCst);
     done
 }
@@ -534,7 +537,7 @@ fn mask_alt() {
     unsafe { SendInput(&[key(Default::default()), key(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32) };
 }
 
-fn ocr_pick(app: &AppHandle, reading: Option<&str>) -> Result<Option<(String, find::OcrRead)>, String> {
+fn ocr_pick(app: &AppHandle, reading: Option<&str>, generation: u64) -> Result<Option<(String, find::OcrRead)>, String> {
     let owner = app.get_webview_window("notch").map(|w| own_hwnd(&w)).unwrap_or(0);
     let hold = Hold::new(app);
     unsafe {
@@ -558,7 +561,7 @@ fn ocr_pick(app: &AppHandle, reading: Option<&str>) -> Result<Option<(String, fi
         let _ = app.emit_to("notch", reading, ());
     }
     let read = find::read_picture(&rgba);
-    if OCR_CANCELLED.swap(false, Ordering::SeqCst) {
+    if OCR_CANCELLED.load(Ordering::SeqCst) == generation {
         return Ok(None);
     }
     read.map(Some)
