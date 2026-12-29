@@ -248,6 +248,9 @@ export function TranslateView() {
         // Expanded while the card's run is still going: the source stands, the answer is
         // on its way, and the footer says so instead of sitting empty.
         if (pending && !pending.text && !pending.stale) return <span>{t("Wird übersetzt …")}</span>;
+        // Languages changed while the card's run was going: its answer no longer fits
+        // and is dropped, so the footer asks for the press that translates afresh.
+        if (pending && !pending.text && pending.stale) return <span>{t("Sprache geändert — Übersetzen drücken")}</span>;
         return via === "deepl" && shown
           ? <span className="truncate">{t("Übersetzt von {p}", { p: "DeepL" })}</span>
           : via === "provider" && shown

@@ -2308,6 +2308,7 @@
  "Übersetzen": "翻译",
  "Übersetzung fehlgeschlagen": "翻译失败",
  "Wird übersetzt …": "正在翻译 …",
+ "Sprache geändert — Übersetzen drücken": "语言已更改，点击翻译",
  "Zu lang: höchstens {max} Zeichen": "太长了：最多 {max} 个字符",
  "Der Text ist schon auf {lang}": "文本已经是{lang}",
  "Sprache nicht erkannt, bitte oben wählen": "无法识别语言，请在上方选择",

@@ -2308,6 +2308,7 @@
  "Übersetzen": "翻訳",
  "Übersetzung fehlgeschlagen": "翻訳できませんでした",
  "Wird übersetzt …": "翻訳中 …",
+ "Sprache geändert — Übersetzen drücken": "言語が変更されました — 翻訳を押してください",
  "Zu lang: höchstens {max} Zeichen": "長すぎます: 最大 {max} 文字",
  "Der Text ist schon auf {lang}": "テキストはすでに{lang}です",
  "Sprache nicht erkannt, bitte oben wählen": "言語を認識できません。上で選んでください",
