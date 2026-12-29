@@ -98,7 +98,7 @@ pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<Strin
         let result = engine.RecognizeAsync(&bitmap)?.join()?;
         Ok(result.Lines()?.into_iter().filter_map(|line| line.Text().ok().map(|t| clean_cjk(&t.to_string()))).collect())
     };
-    read().map(|lines| join_lines(&lines)).map_err(|_| "failed".into())
+    read().map(|lines| lines.join("\n")).map_err(|_| "failed".into())
 }
 
 /// OCR in the user's profile languages, else English.
@@ -133,7 +133,11 @@ fn cjk(c: char) -> bool {
         | '\u{ff01}'..='\u{ff0f}' | '\u{ff1a}'..='\u{ff20}'
         | '\u{ff3b}'..='\u{ff40}' | '\u{ff5b}'..='\u{ff9f}'
         | '\u{ffe0}'..='\u{ffe6}' | '\u{20000}'..='\u{2fa1f}')
-        || "。、，！？：；「」『』（）【】·…—～".contains(c)
+}
+
+/// The middle dot, the ellipsis and the long dash: every script uses them, most with a space on each side ("Today · 12:30").
+fn sign(c: char) -> bool {
+    matches!(c, '\u{b7}' | '\u{2026}' | '\u{2014}')
 }
 
 fn digit(c: char) -> bool {
@@ -143,8 +147,8 @@ fn digit(c: char) -> bool {
 /// Windows' OCR puts a space between CJK characters ("你 好 世 界"), which no search query matches.
 /// A space with a CJK character on both sides goes; one next to Latin text stays, as mixed text
 /// is written ("你好 world"). Digits and ASCII punctuation in CJK context lose their spaces too
-/// ("2026 年", "你好, 世界"), while Korean word spaces and Latin spacing stay. Full-width
-/// spaces count as spaces.
+/// ("2026 年", "你好, 世界"), while Korean word spaces and Latin spacing stay. A `sign` loses its
+/// spaces only between CJK characters. Full-width spaces count as spaces.
 fn clean_cjk(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -154,35 +158,22 @@ fn clean_cjk(text: &str) -> String {
             let after = chars[i + 1..].iter().find(|&&n| n != ' ' && n != '\u{3000}').copied();
             if let (Some(b), Some(a)) = (before, after) {
                 let punct = |x: char| ",.!?;:%)]}".contains(x) || "([{".contains(x);
-                let drop = (cjk(b) && (cjk(a) || digit(a) || punct(a)))
-                    || (digit(b) && cjk(a))
-                    || (punct(b) && cjk(a)
-                        && out.chars().rev().nth(1).is_some_and(|p| cjk(p) || digit(p)));
+                let drop = if sign(b) || sign(a) {
+                    // What stands on each side of it; the end of the line counts as CJK ("加载中 …").
+                    let text = |c: &char| !sign(*c) && *c != ' ' && *c != '\u{3000}';
+                    out.chars().rev().find(text).is_some_and(cjk) && chars[i + 1..].iter().copied().find(text).is_none_or(cjk)
+                } else {
+                    (cjk(b) && (cjk(a) || digit(a) || punct(a)))
+                        || (digit(b) && cjk(a))
+                        || (punct(b) && cjk(a)
+                            && out.chars().rev().nth(1).is_some_and(|p| cjk(p) || digit(p)))
+                };
                 if drop {
                     continue;
                 }
             }
         }
         out.push(c);
-    }
-    out
-}
-
-/// Joins OCR lines into text. A line break inside CJK text is only where the column wrapped, so
-/// lines join directly when both sides are CJK and the first does not end a sentence; a sentence
-/// ending (。！？) or a Latin boundary keeps the break, as paragraphs and lists are written.
-fn join_lines(lines: &[String]) -> String {
-    let mut out = String::new();
-    for line in lines {
-        if !out.is_empty() {
-            let before = out.chars().next_back().unwrap();
-            let after = line.chars().next();
-            let wrapped = cjk(before) && after.is_some_and(cjk) && !"。！？.!?".contains(before);
-            if !wrapped {
-                out.push('\n');
-            }
-        }
-        out.push_str(line);
     }
     out
 }
@@ -262,7 +253,7 @@ fn highlight(rect: Rect) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{clean_cjk, join_lines};
+    use super::clean_cjk;
 
     #[test]
     fn spaces_between_cjk_characters_go() {
@@ -295,15 +286,19 @@ mod tests {
     }
 
     #[test]
-    fn wrapped_cjk_lines_join() {
-        let lines = vec!["清晨的雾气还没有散尽，远处的山峦在薄雾中".into(), "若隐若现，渔船已经缓缓驶离了码头。".into()];
-        assert_eq!(join_lines(&lines), "清晨的雾气还没有散尽，远处的山峦在薄雾中若隐若现，渔船已经缓缓驶离了码头。");
-    }
-
-    #[test]
-    fn sentence_and_latin_breaks_stay() {
-        let lines = vec!["第一段结束。".into(), "第二段开始。".into(), "hello world".into(), "next line".into()];
-        assert_eq!(join_lines(&lines), "第一段结束。\n第二段开始。\nhello world\nnext line");
+    fn signs_every_language_uses_keep_their_spaces_unless_between_cjk() {
+        // U+00B7, U+2026 and U+2014 are written with spaces in other languages.
+        for text in ["Today \u{b7} 12:30", "Loading \u{2026} 5", "10 \u{2014} 20", "\u{b7} \u{b7} \u{b7}"] {
+            assert_eq!(clean_cjk(text), text);
+        }
+        assert_eq!(clean_cjk("东 京 \u{b7} 大 阪"), "东京\u{b7}大阪");
+        assert_eq!(clean_cjk("你 好 \u{2026}\u{2026} 世 界"), "你好\u{2026}\u{2026}世界");
+        assert_eq!(clean_cjk("你 好 \u{2014} 世 界"), "你好\u{2014}世界");
+        assert_eq!(clean_cjk("加 载 中 \u{2026}"), "加载中\u{2026}");
+        // With a number or Latin text on one side both spaces stay, never only one; so does the one after a bullet.
+        assert_eq!(clean_cjk("今 天 \u{b7} 12:30"), "今天 \u{b7} 12:30");
+        assert_eq!(clean_cjk("你 好 \u{2014} world"), "你好 \u{2014} world");
+        assert_eq!(clean_cjk("\u{b7} 苹 果"), "\u{b7} 苹果");
     }
 }
 
