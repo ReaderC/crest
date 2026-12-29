@@ -17,7 +17,7 @@ import { topNotice } from "./notices";
 import { partTool } from "./parts";
 import { asks, popping } from "../../features/notices/store";
 import { askColumn } from "../../features/notices/AskNotice";
-import { ocrCard } from "../../features/ocr/store";
+import { ocrCard, pauseOcrCard } from "../../features/ocr/store";
 import { ocrColumn } from "../../features/ocr/OcrNotice";
 import { AppIcon } from "../../features/notices/NoticePop";
 import { dueTasks } from "../../features/todos/store";
@@ -76,6 +76,13 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
   const pop = popping.use();
   const ask = asks.use()[0];
   const ocr = ocrCard.use();
+  // On a side edge only the card's icon shows, never its text: its clock waits here, and
+  // runs again where the card itself is drawn (or the panel covers it, which pauses anew).
+  const ocrId = ocr?.id ?? null;
+  useEffect(() => {
+    pauseOcrCard("column", ocrId !== null);
+    return () => pauseOcrCard("column", false);
+  }, [ocrId]);
   const due = dueTasks.use();
   const rec = recording.use();
   const recRunning = rec.phase === "recording";

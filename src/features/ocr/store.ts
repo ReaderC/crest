@@ -3,6 +3,8 @@ import { t } from "../../i18n";
 import { capture, windowShell } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { notchOpen } from "../../notch/useNotchState";
+import { noWinApis } from "../../platform/native";
+import { presentingNow, privacy, snoozed } from "../privacy/store";
 import { cardMs, cardText, ocrErrorId, type OcrEngine } from "./logic";
 
 /*
@@ -64,8 +66,11 @@ function armCardTimer(id: number) {
   if (cardPauses.size > 0 || cardLeft <= 0) return;
   cardSince = Date.now();
   timer = window.setTimeout(() => {
-    // The card going takes nothing with it: the text stays in the tool for editing.
-    ocrCard.set((c) => (c?.id === id ? null : c));
+    // The busy card's clock is a watchdog: a read whose answer never came is cancelled and
+    // the tool freed, not left busy behind a card that is gone. An outcome card going takes
+    // nothing with it: the text stays in the tool for editing.
+    if (ocrCard.get()?.id === id && ocrCard.get()?.state === "busy") dismissOcrCard(id);
+    else ocrCard.set((c) => (c?.id === id ? null : c));
   }, cardLeft);
 }
 
@@ -90,6 +95,10 @@ function show(card: Omit<OcrCard, "ms" | "at">, ms?: number) {
   cardPauses.clear();
   cardLeft = ms ?? 0;
   ocrCard.set({ ...card, ms, at: Date.now() });
+  // Standing pauses the clear above must not drop: a card that arrives while the panel is
+  // open or while presenting is not on show, so its clock waits until it is.
+  if (notchOpen.get()) cardPauses.add("panel");
+  if (presentingNow()) cardPauses.add("presenting");
   if (ms) armCardTimer(card.id);
 }
 
@@ -117,6 +126,11 @@ function clearCard(id?: number) {
 
 /** The current read, by generation: closing its card or clearing the tool drops its answer when it lands. */
 let generation = 0;
+/** The region is picked and the read itself is running (Rust's reading event): only then may
+ * a busy card go up — during the pick, which may take two minutes, its watchdog must not fire. */
+let reading = false;
+/** The tool button's pick in flight, by generation; its reading event is not a shortcut read. */
+let toolPick = 0;
 
 /**
  * The card's close button, and opening the tool from it. Closing the recognising card cancels
@@ -128,6 +142,7 @@ export function dismissOcrCard(id?: number) {
   if (id !== undefined && card?.id !== id) return;
   if (card?.state === "busy") {
     generation++;
+    reading = false;
     ocrState.set((s) => ({ ...s, busy: false }));
     void capture.ocrCancel().catch(() => {});
   }
@@ -141,6 +156,7 @@ export function setOcrText(text: string) {
 
 /** Clear the tool: the text, the failure, and a read still running. */
 export function clearOcr() {
+  reading = false;
   if (ocrState.get().busy) {
     generation++;
     void capture.ocrCancel().catch(() => {});
@@ -151,6 +167,7 @@ export function clearOcr() {
 
 /** A read that brought text, or none: into the tool, and onto a card unless the tool is already in front of the user. */
 function settle(text: string, error: string | undefined, engine: OcrEngine | undefined, card: boolean) {
+  reading = false;
   if (text.trim()) {
     ocrState.set({ text, engine: engine ?? null, error: null, busy: false });
     if (card) showOutcome("done", text, engine);
@@ -164,28 +181,43 @@ function settle(text: string, error: string | undefined, engine: OcrEngine | und
 }
 
 /**
- * The tool's button: pick a region and read it. The busy card goes up at once (the notch only
- * draws it while closed, so the open tool sees its own busy state instead); a result that
+ * The tool's button: pick a region and read it. No busy card while picking — the pick may
+ * take two minutes and the card's watchdog would cancel it; once Rust reads, the reading
+ * event raises the card if the panel has closed meanwhile (startOcr), and a result that
  * lands in plain sight needs no card, one that lands after the panel closed does.
  */
 export async function pickOcrRegion() {
   if (ocrState.get().busy) return;
   const mine = ++generation;
+  toolPick = mine;
   ocrState.set((s) => ({ ...s, error: null, busy: true }));
-  const busyCard = showBusy();
+  // The pick alone may take two minutes and the read fifteen seconds (Rust's own limits);
+  // past both, the answer is not coming: free the tool instead of leaving it busy for good.
+  const watchdog = window.setTimeout(() => {
+    if (mine !== generation) return;
+    generation++;
+    reading = false;
+    ocrState.set((s) => ({ ...s, busy: false }));
+    if (ocrCard.get()?.state === "busy") clearCard();
+    void capture.ocrCancel().catch(() => {});
+  }, 140_000);
   try {
     const read = await capture.ocrRegion();
     if (mine !== generation) return;
     if (!read) {
       // The pick was cancelled: nothing was read, the text in the tool stays as it was.
+      reading = false;
       ocrState.set((s) => ({ ...s, busy: false }));
-      clearCard(busyCard);
+      if (ocrCard.get()?.state === "busy") clearCard();
       return;
     }
     settle(read.text, read.text.trim() ? undefined : "no-text", read.engine, !notchOpen.get());
   } catch (e) {
     if (mine !== generation) return;
     settle("", typeof e === "string" ? e : "failed", undefined, !notchOpen.get());
+  } finally {
+    window.clearTimeout(watchdog);
+    if (toolPick === mine) toolPick = 0;
   }
 }
 
@@ -206,9 +238,29 @@ export function startOcr() {
       if (lastEnhanced === key) lastEnhanced = null;
     });
   };
-  syncEnhanced();
-  settings.subscribe(syncEnhanced);
+  // The commands behind this exist on Windows only; elsewhere nothing is sent at all.
+  if (!noWinApis) {
+    syncEnhanced();
+    settings.subscribe(syncEnhanced);
+  }
+  // The card's clock waits while the panel covers it or while presenting, and runs again
+  // when it is back on show; closing the panel mid-read raises the busy card then.
+  notchOpen.subscribe(() => {
+    pauseOcrCard("panel", notchOpen.get());
+    if (!notchOpen.get() && ocrState.get().busy && reading && ocrCard.get()?.state !== "busy") showBusy();
+  });
+  const syncPresenting = () => pauseOcrCard("presenting", presentingNow());
+  settings.subscribe(syncPresenting);
+  privacy.subscribe(syncPresenting);
+  snoozed.subscribe(syncPresenting);
   windowShell.onOcrReading(() => {
+    reading = true;
+    // The tool button's own read: its generation and busy state already stand; the card
+    // goes up only if the panel has closed over the tool meanwhile.
+    if (toolPick !== 0 && toolPick === generation) {
+      if (!notchOpen.get() && ocrCard.get()?.state !== "busy") showBusy();
+      return;
+    }
     if (ocrCard.get()?.state === "busy") return;
     generation++;
     ocrState.set((s) => ({ ...s, error: null, busy: true }));

@@ -75,7 +75,7 @@ import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL, plusInk } from "../features/themes/themes";
 import { recording } from "../features/capture/store";
 import { plugins } from "../features/plugins/store";
-import { ocrCard, ocrPanel } from "../features/ocr/store";
+import { ocrCard, ocrPanel, pauseOcrCard } from "../features/ocr/store";
 import { incoming, translatePanel } from "../features/translate/incoming";
 import { viewMetrics, viewZoom } from "./viewZoom";
 import { CoverBackdrop, coverBackdrop } from "../features/now-playing/CoverBackdrop";
@@ -125,7 +125,15 @@ export function Notch() {
   const powerWarnOn = powerWarningNow !== null;
   // A power action the system refused: the PC is still on, which whoever scheduled it finds out only here.
   const refusal = powerRefused.use(), refused = refusal !== null;
-  const urgent = timerFinished || tasksDue || recordingOn || asking || powerWarnOn || refused;
+  const ocrCardOn = ocrCard.use() !== null;
+  const presentingMode = usePresenting();
+  const sharing = privacy.use().screen;
+  const presenting = presentingMode || sharing;
+  // A recognition card was asked for just now, by shortcut or button: it opens the line and
+  // the focus mode like a question does. Not while presenting: it holds recognised screen
+  // text, and its clock waits in the store until presenting ends.
+  const ocrAlert = ocrCardOn && !presenting;
+  const urgent = timerFinished || tasksDue || recordingOn || asking || powerWarnOn || refused || ocrAlert;
   const statusOn = statusAlert.use() !== null;
   const breakOn = breakShown.use() !== null;
   const pop = popping.use(), popped = pop !== null;
@@ -140,7 +148,6 @@ export function Notch() {
   // this open, also with the tool itself off (features/ocr/store.ts, features/translate/incoming.ts).
   const ocrPanelOn = ocrPanel.use();
   const translatePanelOn = translatePanel.use();
-  const ocrCardOn = ocrCard.use() !== null;
   const visible = useMemo(() => toolSettings.filter((t) => t.enabled || (scheduled && t.id === "overview") || (ocrPanelOn && t.id === "ocr") || (translatePanelOn && t.id === "translate")).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t), [toolSettings, installed, scheduled, ocrPanelOn, translatePanelOn]);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
@@ -248,7 +255,7 @@ export function Notch() {
   const preview = editing ? null : linePreview(idleLine, alert, status, displaySettings.linePeek, edge);
   const lineIdle = idleLine && !alert && !preview;
   // What opens a capsule that a window rule turned into the line comes as the capsule, the look that was chosen.
-  const surface = preview ?? surfaceOf(style, displaySettings.idleStyle, alert);
+  const surface = preview ?? surfaceOf(style, displaySettings.idleStyle, alert || ocrAlert);
   // The row is on screen closed or peeking, not as a line (but as its preview), not in focus mode, not while Rust hides the window for a window rule.
   const showRow = status !== "open" && !line && (!idleLine || preview !== null) && !focus && !hiddenForFullscreen && !editing;
   // Glass (src/notch/glass): Windows, the capsule's open panel, or one hanging from the top edge from the notch or the line. The layer
@@ -258,16 +265,17 @@ export function Notch() {
   const shot = snapshot.use();
   // Switched off with a copy on screen, the layer stays until the copy goes: its full veil covers the copy while --shape comes back.
   const armed = (themes.glass || shot.ready) && !noWinApis && !broken;
-  // Each store hook runs on every render, as for `urgent` above.
-  const presentingMode = usePresenting();
-  const sharing = privacy.use().screen;
-  const presenting = presentingMode || sharing;
   const gaming = useGamingLive();
   // The hide shortcut (or a rule) hides the window and may leave the panel open meanwhile.
   const [windowHidden, setWindowHidden] = useState(false);
   useEffect(() => windowShell.onHidden(setWindowHidden), []);
   // Rust hides the window: out for a notice or not, no click reaches it.
   const outOfSight = windowHidden || hiddenForFullscreen;
+  // A card nobody can see (the window hidden, a fullscreen app over it) keeps its time.
+  const ocrCardId = ocrCard.use((c) => c?.id ?? null);
+  useEffect(() => {
+    pauseOcrCard("out-of-sight", outOfSight);
+  }, [outOfSight, ocrCardId]);
   // In sight the refusal stays until Overview has told it; a hidden notch comes out for it, and shows it, only as long as a warning.
   const [refusedOut, setRefusedOut] = useState(false);
   useEffect(() => {
@@ -351,7 +359,9 @@ export function Notch() {
   // In dimmed focus mode only what cannot wait comes up, as a card that takes the pointer (setPassthrough below).
   // A break allowed over a fullscreen app (breaks/store.ts) draws in the hidden notch too: its store held it back otherwise.
   const breakOut = hiddenForFullscreen && breakOn;
-  const noticeTime = status !== "open" && (showRow || alert || (focus && !line && urgent && !hiddenForFullscreen) || (hiddenForFullscreen && (statusOn || powerOut)) || breakOut);
+  // The recognition card also breaks the focus line: it answers a press just made, where
+  // the line otherwise stays a strip. Presenting and fullscreen hiding still hold it back.
+  const noticeTime = status !== "open" && (showRow || alert || (focus && !line && urgent && !hiddenForFullscreen) || (ocrAlert && !hiddenForFullscreen) || (hiddenForFullscreen && (statusOn || powerOut)) || breakOut);
   const showNotices = !side && noticeTime && !editing;
   // On the idle line or dimmed, only an urgent notice brings the column up: its icon alone, so the shape always has something to click.
   const showColumn = side && noticeTime && !editing;
@@ -388,7 +398,7 @@ export function Notch() {
   const reachEdge = bridged || preview === "capsule";
   const winTop = isNative ? windowY(capY) : windowYFor(style, capY, viewH, workTop);
   const capsuleTop = style === "capsule" ? capY - winTop : surface === "capsule" ? lineCapsuleY(capY, workTop) - winTop : 0;
-  const lineShape = line || (status !== "open" && (lineIdle || (focus && focusLine(displaySettings.focusStyle, idleStyle === "line", noticeTime))));
+  const lineShape = (line && !ocrAlert) || (status !== "open" && (lineIdle || (focus && focusLine(displaySettings.focusStyle, idleStyle === "line", noticeTime))));
   // Open, a bridged capsule hangs from the edge like the notch; a floating one opens from its top, moved up as far as the panel needs (a notice card the same, so it stays in the window).
   // The line's distance from the edge is a place on the screen, saved at 100 % like display.y.
   const shapeTop = status !== "open" ? (lineShape ? toPageCss(sizes.lineTop, behavior.scale) : notice ? panelTop(capsuleTop, shapeH) : capsuleTop) : bridged ? 0 : panelTop(capsuleTop, size.h);

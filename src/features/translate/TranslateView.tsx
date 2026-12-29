@@ -185,7 +185,9 @@ export function TranslateView() {
   }, [handed, keysKnown, key, p.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The local models replace the last translation in a moment, so it stays while typing; any other text has none yet.
-  const shown = done.key === key || busy || p.kind === "local" ? done.text : "";
+  // Handed-over text is another text altogether: the draft's last translation must not stand
+  // beside it, not even until the local model answers.
+  const shown = handed ? (done.key === key ? done.text : "") : done.key === key || busy || p.kind === "local" ? done.text : "";
 
   const download = (pairs: [string, string][]) => {
     setLoading("busy");
@@ -223,6 +225,16 @@ export function TranslateView() {
     }
   };
 
+  // Which engine read the handed-over text, named beside whatever the translation's own
+  // state says — busy, failed, already in the target language, model missing — not only
+  // under a finished translation.
+  const ocrLabel = handed?.engine
+    ? handed.engine === "enhanced"
+      ? t("Erweiterte Texterkennung")
+      : handed.engine === "windows"
+        ? "Windows OCR"
+        : t("Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten")
+    : null;
   const note = (() => {
     if (error) return <span className="truncate text-red">{error}</span>;
     if (busy) return <span>{t("Wird übersetzt …")}</span>;
@@ -258,16 +270,9 @@ export function TranslateView() {
           </>
         );
       default: {
-        // Both engines are named: what read the text (handed over) and what translated it.
-        // The plan's order is DeepL, the local models, then the Ask provider, as Settings
-        // say; a result left as-is by the local model must not look like no engine ran.
-        const ocr = handed?.engine
-          ? handed.engine === "enhanced"
-            ? t("Erweiterte Texterkennung")
-            : handed.engine === "windows"
-              ? "Windows OCR"
-              : t("Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten")
-          : null;
+        // What translated it, beside the OCR label above: the plan's order is DeepL, the
+        // local models, then the Ask provider, as Settings say; a result left as-is by the
+        // local model must not look like no engine ran.
         const via = !shown
           ? null
           : done.via === "deepl"
@@ -277,10 +282,9 @@ export function TranslateView() {
               : done.via === "local"
                 ? t("Übersetzt vom lokalen Modell")
                 : null;
-        const label = [ocr, via].filter(Boolean).join(" · ");
-        return label ? (
-          <span className={`truncate ${handed?.engine === "fallback" ? "text-orange" : ""}`} title={label}>
-            {label}
+        return via ? (
+          <span className="truncate" title={via}>
+            {via}
           </span>
         ) : null;
       }
@@ -346,7 +350,15 @@ export function TranslateView() {
       </div>
 
       <div className="flex h-7 items-center gap-2 text-caption text-label-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2">{note}</div>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {ocrLabel && (
+            <span className={`min-w-0 truncate ${handed?.engine === "fallback" ? "text-orange" : ""}`} title={ocrLabel}>
+              {ocrLabel}
+            </span>
+          )}
+          {ocrLabel && note && <span aria-hidden>·</span>}
+          {note}
+        </div>
         <span className={`tabular-nums ${text.length > MAX_CHARS ? "text-orange" : ""}`}>
           {text.length.toLocaleString(locale())} / {MAX_CHARS.toLocaleString(locale())}
         </span>

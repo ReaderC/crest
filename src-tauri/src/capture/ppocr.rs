@@ -128,8 +128,8 @@ pub(crate) fn active() -> bool {
     ENABLED.load(Ordering::SeqCst) && known_dir().is_some_and(|d| ready_in(&d, chosen()))
 }
 
-/// Switched on in the settings, whether or not the component is usable: a fallback to
-/// Windows' OCR while this is on is worth a log line, never silent.
+/// Switched on in the settings, whether or not the component is usable: while this is on,
+/// a read Windows' OCR does instead is named a fallback in the answer, never silent.
 pub(crate) fn enabled() -> bool {
     ENABLED.load(Ordering::SeqCst)
 }
@@ -226,9 +226,10 @@ pub async fn ppocr_remove(app: AppHandle, model: String) -> Result<(), String> {
                 return Err("in-use".into());
             }
         }
-        if chosen() == model {
-            ENABLED.store(false, Ordering::SeqCst);
-        }
+        // ENABLED stays as the settings say: it is the only source of truth for the switch.
+        // Clearing it here left the settings showing Enhanced while Rust quietly read with
+        // Windows' OCR — no fallback note, and re-downloading never turned it back on.
+        // With it kept, a removed component reads as a fallback until it is back.
         Ok(())
     })
     .await
@@ -284,13 +285,19 @@ fn place(dir: &Path, name: &str, body: &[u8], sha256: &str) -> Result<(), String
     if std::fs::symlink_metadata(&part).is_ok_and(|m| m.file_type().is_symlink()) {
         let _ = std::fs::remove_file(&part);
     }
-    {
+    let written = (|| -> std::io::Result<()> {
         use std::io::Write;
-        let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
-        file.write_all(body).map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
+        let mut file = std::fs::File::create(&part)?;
+        file.write_all(body)?;
+        file.sync_all()
+    })()
+    .and_then(|()| std::fs::rename(&part, dir.join(name)));
+    if let Err(e) = written {
+        // No half-written part left behind for the next download to trip over.
+        let _ = std::fs::remove_file(&part);
+        return Err(e.to_string());
     }
-    std::fs::rename(&part, dir.join(name)).map_err(|e| e.to_string())
+    Ok(())
 }
 
 async fn download_all(app: &AppHandle, model: Model) -> Result<(), String> {

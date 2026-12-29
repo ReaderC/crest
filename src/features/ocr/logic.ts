@@ -13,9 +13,12 @@ export function ocrErrorId(error: string, engine?: OcrEngine): string {
     return engine === "enhanced"
       ? "Kein Text im Bereich erkannt"
       : engine === "fallback"
-        ? "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat gelesen"
+        ? "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat ebenfalls keinen Text erkannt"
         : "Kein Text im Bereich erkannt. Windows liest nur Sprachen mit installiertem OCR-Sprachpaket";
   if (error === "no-ocr") return "Windows hat keine Texterkennung für deine Sprachen";
+  // The enhanced engine was on but unusable and Windows has no pack either: both are named.
+  if (error === "no-ocr-fallback")
+    return "Die erweiterte Texterkennung ist nicht verfügbar, und Windows hat keine Texterkennung für deine Sprachen";
   return "Texterkennung fehlgeschlagen";
 }
 

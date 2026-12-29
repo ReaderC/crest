@@ -558,7 +558,7 @@ fn ocr_pick(app: &AppHandle, reading: Option<&str>, generation: u64) -> Result<O
     if let Some(reading) = reading {
         let _ = app.emit_to("notch", reading, ());
     }
-    let read = find::read_picture(&rgba);
+    let read = find::read_picture(rgba);
     if OCR_CANCELLED.load(Ordering::SeqCst) == generation {
         return Ok(None);
     }
@@ -574,12 +574,14 @@ pub struct OcrRegion {
 }
 
 /// The text recognition tool's button: pick a region and read it, as the standalone OCR
-/// shortcut does. None when the pick was cancelled, or when its card was closed while reading
-/// (`ocr_cancel`); the frontend keeps the text it already had either way.
+/// shortcut does. The reading event fires as for the shortcut, so the frontend can raise
+/// its busy card once the pick is done if the panel has closed meanwhile. None when the
+/// pick was cancelled, or when its card was closed while reading (`ocr_cancel`); the
+/// frontend keeps the text it already had either way.
 #[tauri::command]
 pub async fn ocr_region_pick(app: AppHandle) -> Result<Option<OcrRegion>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        ocr_region(&app, None).map(|read| read.map(|(text, read_by)| OcrRegion { text, engine: read_by.as_str() }))
+        ocr_region(&app, Some("notch://ocr-reading")).map(|read| read.map(|(text, read_by)| OcrRegion { text, engine: read_by.as_str() }))
     })
     .await
     .map_err(|_| "failed".to_string())?

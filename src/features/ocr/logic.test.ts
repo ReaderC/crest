@@ -12,6 +12,8 @@ test("an empty read names the engine that actually read", () => {
 
 test("no OCR language and a failed read say so", () => {
   assert.equal(ocrErrorId("no-ocr"), "Windows hat keine Texterkennung für deine Sprachen");
+  // Both engines out: the enhanced one and the missing pack are both named.
+  assert.match(ocrErrorId("no-ocr-fallback"), /erweiterte Texterkennung ist nicht verfügbar, und Windows/);
   assert.equal(ocrErrorId("failed"), "Texterkennung fehlgeschlagen");
   assert.equal(ocrErrorId("anything-else"), "Texterkennung fehlgeschlagen");
 });

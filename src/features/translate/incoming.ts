@@ -4,9 +4,9 @@ import type { OcrEngine } from "../ocr/logic";
 /*
  * Text handed to the Translate tool by the text recognition tool: shown in place of the
  * draft, edited and translated there, and never written into it — clearing it brings the
- * draft back as it was. Memory only, like the recognised text itself; a restart drops it.
- * The languages start at the draft's own choices (from "auto", to Settings), and changing
- * them here changes only this text's.
+ * draft back as it was. Memory only, like the recognised text itself; closing the panel
+ * drops it. The source language starts at "auto" and the target at the Settings choice —
+ * not the draft's own picks — and changing them here changes only this text's.
  */
 export interface Incoming {
   text: string;

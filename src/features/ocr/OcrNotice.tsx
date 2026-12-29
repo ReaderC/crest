@@ -123,6 +123,8 @@ export function ocrColumn(card: OcrCard): { w: number; h: number; draw: () => Re
         title={label}
         className="pointer-events-auto flex flex-col items-center justify-center"
         style={{ gap: 4, color: card.state === "error" ? "var(--color-red)" : card.state === "done" ? "var(--color-green)" : "var(--accent)" }}
+        onPointerEnter={() => pauseOcrCard("hover", true)}
+        onPointerLeave={() => pauseOcrCard("hover", false)}
         onClick={(e) => {
           if (busy) {
             e.stopPropagation();

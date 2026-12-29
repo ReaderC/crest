@@ -44,7 +44,10 @@ let ownCopyHide: number | undefined;
  * It shows in the closed notch; copied from the open panel, it is there when the panel closes.
  */
 export function showOwnCopyNotice(ok = true) {
-  if (!settings.get().closed.statusAlerts.clip || focusMode.get()) return;
+  // A success follows the clipboard-alert switch and focus mode, as a copied entry's alert
+  // does; a failure is the answer to the click just made and is always shown — the card is
+  // already gone, so silence would leave nothing at all.
+  if (ok && (!settings.get().closed.statusAlerts.clip || focusMode.get())) return;
   statusAlert.set(ok ? clipAlert({ kind: "text", text: "", folders: 0 }, t) : { kind: "clip", tone: "normal", accent: "teal", icon: "text", text: t("Kopieren fehlgeschlagen") });
   window.clearTimeout(ownCopyHide);
   ownCopyHide = window.setTimeout(() => statusAlert.set(null), STATUS.showMs);

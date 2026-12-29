@@ -4,6 +4,7 @@ import { Button, Group, Row, Segmented, Select } from "../../ui/controls";
 import { capture } from "../../platform/services";
 import { lang, locale, t } from "../../i18n";
 import { SearchIndexContext } from "../settings/searchIndex";
+import { createStore } from "../../lib/store";
 import { CARD_MAXES, CARD_SPEEDS } from "./logic";
 import type { ReactNode } from "react";
 
@@ -95,8 +96,12 @@ function OcrSection({ nameOf, enabled, onEnabled, model, onModel }: { nameOf: (c
 // The last known pack list, kept across mounts: switching back to Windows OCR shows it at once instead of
 // an empty row that pops in when the query answers.
 let packsCache: string[] | null = null;
-/** A pack change or component change already running, across remounts of these rows. */
-let ocrBusy = false;
+/**
+ * A pack change or component change already running, across remounts of these rows: a store,
+ * so a row that mounts again mid-change shows it busy and disabled instead of swallowing
+ * the click. The value names the change ("pack:install:ja-JP", "component:remove").
+ */
+const ocrChange = createStore<string | null>(null);
 
 function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   // The settings search renders every page hidden for its index: that copy must not query
@@ -107,7 +112,8 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
     packsCache = list;
     setInstalledState(list);
   };
-  const [busy, setBusy] = useState<string | null>(null);
+  const changeBusy = ocrChange.use();
+  const busy = changeBusy?.startsWith("pack:") ? changeBusy.slice(5) : null;
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState("");
   const loads = useRef(0);
@@ -125,25 +131,24 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   const has = (pack: (typeof OCR_PACKS)[number]) =>
     installed?.some((tag) => pack.installed.some((prefix) => tag.toLowerCase() === prefix || tag.toLowerCase().startsWith(`${prefix}-`))) ?? false;
   const change = (tag: string, remove: boolean) => {
-    if (ocrBusy) return;
-    ocrBusy = true;
-    setBusy(`${remove ? "remove" : "install"}:${tag}`);
+    if (ocrChange.get()) return;
+    ocrChange.set(`pack:${remove ? "remove" : "install"}:${tag}`);
     setError(null);
     (remove ? capture.ocrRemove(tag) : capture.ocrInstall(tag))
       .then(load)
-      .catch((e: unknown) =>
+      .catch((e: unknown) => {
         setError(
           e === "busy"
             ? t("Ein Sprachpaket wird bereits installiert oder entfernt")
             : e === "cancelled"
               ? t(remove ? "Deinstallation abgebrochen" : "Installation abgebrochen")
-            : t(remove ? "Das Sprachpaket wurde nicht entfernt" : "Das Sprachpaket wurde nicht installiert"),
-        ),
-      )
-      .finally(() => {
-        ocrBusy = false;
-        setBusy(null);
-      });
+              : t(remove ? "Das Sprachpaket wurde nicht entfernt" : "Das Sprachpaket wurde nicht installiert"),
+        );
+        // A failed or cancelled change may still have changed something (DISM running on
+        // past its timeout): the list is read again either way.
+        void load();
+      })
+      .finally(() => ocrChange.set(null));
   };
   const have = installed === null ? [] : OCR_PACKS.filter(has);
   const missing = installed === null ? [] : OCR_PACKS.filter((pack) => !has(pack));
@@ -157,23 +162,23 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
           hint={t("Ein fehlendes Paket lädt Windows herunter; dafür fragt es nach Administratorrechten. Jedes Paket bleibt unter wenigen zehn MB.")}
           label={
             <span className="text-label-2" title={have.length > 0 ? have.map((pack) => nameOf(pack.name)).join(", ") : undefined}>
-              {t("Installiert: {count}", { count: have.length })}
+              {t("Installiert: {count}", { count: `${have.length}/${OCR_PACKS.length}` })}
             </span>
           }
         >
           <div className="flex flex-col items-end gap-1">
             <span className="text-caption text-label-2">{t("ca. {mb} MB", { mb: OCR_PACKS.find((pack) => pack.tag === choice)?.mb ?? 0 })}</span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Select
                 value={choice}
                 options={OCR_PACKS.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
                 onChange={setPicked}
-                disabled={busy !== null}
+                disabled={changeBusy !== null}
               />
-              <Button disabled={busy !== null || choiceInstalled} onClick={() => change(choice, false)}>
+              <Button disabled={changeBusy !== null || choiceInstalled} onClick={() => change(choice, false)}>
                 {busy?.startsWith("install:") ? t("Wird geladen …") : t("Laden")}
               </Button>
-              <Button disabled={busy !== null || !choiceInstalled} onClick={() => change(choice, true)}>
+              <Button disabled={changeBusy !== null || !choiceInstalled} onClick={() => change(choice, true)}>
                 {busy?.startsWith("remove:") ? t("Wird geladen …") : t("Entfernen")}
               </Button>
             </div>
@@ -205,7 +210,9 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
     if (next) statusCache.set(model, next);
     setStatusState(next);
   };
-  const [busy, setBusy] = useState(false);
+  const changeBusy = ocrChange.use();
+  const busy = changeBusy !== null;
+  const ownBusy = changeBusy?.startsWith("component:") ?? false;
   const [error, setError] = useState<string | null>(null);
   const [languages, setLanguages] = useState(false);
   const loads = useRef(0);
@@ -224,23 +231,22 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
   }, [model]);
   const ready = status?.state === "ready";
   const change = (remove: boolean) => {
-    if (ocrBusy) return;
-    ocrBusy = true;
-    setBusy(true);
+    if (ocrChange.get()) return;
+    ocrChange.set(`component:${remove ? "remove" : "download"}`);
     setError(null);
     (remove ? capture.ppocrRemove(model) : capture.ppocrDownload(model))
       .then(load)
-      .catch((e: unknown) =>
+      .catch((e: unknown) => {
         setError(
           e === "in-use"
             ? t("Die Komponente ist noch geladen; nach einem Neustart von Crest lässt sie sich entfernen")
-            : t(remove ? "Die Komponente wurde nicht entfernt" : "Die Komponente wurde nicht heruntergeladen"),
-        ),
-      )
-      .finally(() => {
-        ocrBusy = false;
-        setBusy(false);
-      });
+            : e === "busy"
+              ? t("Eine Komponente wird bereits heruntergeladen oder entfernt")
+              : t(remove ? "Die Komponente wurde nicht entfernt" : "Die Komponente wurde nicht heruntergeladen"),
+        );
+        void load();
+      })
+      .finally(() => ocrChange.set(null));
   };
   return (
     <>
@@ -267,12 +273,12 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
           <Button onClick={() => setLanguages(true)}>{t("Sprachen")}</Button>
           {status !== null && !ready && (
             <Button disabled={busy} onClick={() => change(false)}>
-              {busy ? t("Wird geladen …") : t("Laden")}
+              {ownBusy ? t("Wird geladen …") : t("Laden")}
             </Button>
           )}
           {ready && (
             <Button disabled={busy} onClick={() => change(true)}>
-              {busy ? t("Wird geladen …") : t("Entfernen")}
+              {ownBusy ? t("Wird geladen …") : t("Entfernen")}
             </Button>
           )}
         </div>
@@ -327,7 +333,7 @@ function OcrDifference({ onClose }: { onClose: () => void }) {
         <div className="space-y-3 text-body text-label-2">
           <p>{t("Windows-OCR ist die in Windows eingebaute Texterkennung; die Engine selbst muss nicht heruntergeladen werden, sie erkennt schnell und liest gedruckten Text zuverlässig. Ihre Einschränkung: Ein Durchgang erkennt nur eine Sprache, sodass in gemischtem Text die Teile in anderen Sprachen fehlen oder falsch gelesen werden können. Eine weitere Sprache erfordert das Herunterladen und Installieren eines System-Sprachpakets, wofür Administratorrechte nötig sind.")}</p>
           <p>{t("Die erweiterte Texterkennung ist eine optionale Komponente. Ihr mehrsprachiges Modell erkennt gemischten Text aus Chinesisch, Englisch und Japanisch in einem Durchgang, ohne Sprachpakete oder Administratorrechte, und bleibt bei Text vor unruhigem Hintergrund stabiler. Der Preis dafür ist der Download und eine etwas langsamere Erkennung als bei Windows-OCR. Zwei Modelle stehen zur Wahl: PP-OCRv5 mobile (ca. 28 MB Download, 39 MB auf der Platte) ist kleiner und schneller; PP-OCRv6 small (ca. 38 MB Download, 49 MB auf der Platte) deckt zusätzlich 46 Sprachen mit lateinischer Schrift ab, darunter Französisch, Deutsch, Spanisch und Vietnamesisch, erkennt etwas genauer und braucht dafür etwas länger. Beide lassen sich herunterladen; ein Wechsel lädt nichts erneut. Koreanisch, Russisch und Arabisch deckt keines der beiden ab; dafür bleibt Windows-OCR mit dem passenden Sprachpaket zuständig.")}</p>
-          <p>{t("Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich jederzeit entfernen; danach liest wieder Windows-OCR.")}</p>
+          <p>{t("Wer nur Text in einer Sprache erkennt, ist mit Windows-OCR ausreichend versorgt. Wer häufig gemischte Inhalte erkennt, sollte die erweiterte Texterkennung herunterladen. Die Komponente lässt sich hier wieder entfernen; ist sie schon geladen, geht das erst nach einem Neustart von Crest. Danach liest wieder Windows-OCR.")}</p>
         </div>
         <div className="mt-4 flex justify-end">
           <Button primary onClick={() => onClose()}>
