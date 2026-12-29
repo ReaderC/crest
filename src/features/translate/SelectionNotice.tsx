@@ -15,12 +15,13 @@ import { showOwnCopyNotice } from "../status/store";
  * through once under it (selection.ts times the card to that lap, then it goes). Copy takes the
  * whole translation, not the card's capped share, and says so in the closed notch; expand (or
  * clicking the card) opens the tool. The error card copies and opens the same way, so a failure
- * can be read whole and handed to whoever fixes it. Only the busy card does neither: there is
- * nothing whole yet, and its close button cancels the translation instead.
+ * can be read whole and handed to whoever fixes it. The busy card opens too — the panel shows
+ * its source at once and the answer lands there — but copies nothing yet; its close button
+ * cancels the translation instead.
  */
 export function selectionNotice(card: SelectionCard, max: number) {
-  const openable = card.state !== "busy";
-  const buttons = openable ? 3 : 1;
+  const busy = card.state === "busy";
+  const buttons = busy ? 2 : 3;
   return noticeCard(
     {
       key: `translate:${card.id}:${card.state}`,
@@ -50,12 +51,12 @@ export function selectionNotice(card: SelectionCard, max: number) {
       tailElapsedMs: selectionCardTailElapsedMs(),
       tailFraction: selectionCardTailFraction(),
       onTailStart: selectionCardTailStart,
-      onOpen: openable ? () => openSelection(card) : undefined,
+      onOpen: () => openSelection(card),
       actionsWidth: buttons * NOTICE_BUTTON + (buttons - 1) * 6,
       actions: (
         <span className="flex items-center gap-1.5">
-          {openable && <CopyButton card={card} />}
-          {openable && (
+          {!busy && <CopyButton card={card} />}
+          {(
             <ExpandButton
               // An error card opens on the whole failure, not a translation: its label says no more than that.
               label={card.state === "done" && card.truncated ? t("Ganze Übersetzung im Werkzeug öffnen") : t("Im Werkzeug öffnen")}
@@ -143,7 +144,8 @@ function openSelection(card: SelectionCard) {
  * The same translation on a side edge, where the column has no room for the card's text: the state as an
  * icon — translating with its animated dots, done, failed. A click opens the tool, as the card
  * does; on the busy icon it cancels the translation instead, and its label says so. Unlike the passive text notices that stay off the column, this one is an
- * answer the user is waiting for, so its state must show there too.
+ * answer the user is waiting for, so its state must show there too. The busy icon opens the
+ * tool like the card; cancelling is the card's close button, not a click here.
  */
 export function selectionColumn(card: SelectionCard): { w: number; h: number; draw: () => ReactNode } {
   return { w: 17, h: card.state === "busy" ? 24 : 20, draw: () => <SelectionColumnButton card={card} /> };
@@ -156,7 +158,7 @@ export function selectionColumn(card: SelectionCard): { w: number; h: number; dr
  */
 function SelectionColumnButton({ card }: { card: SelectionCard }) {
   const busy = card.state === "busy";
-  const label = busy ? t("Wird übersetzt … Klicken zum Abbrechen") : card.text;
+  const label = busy ? card.text : card.text;
   const root = useRef<HTMLButtonElement>(null);
   const id = useId();
   useEffect(() => {
@@ -173,14 +175,7 @@ function SelectionColumnButton({ card }: { card: SelectionCard }) {
       style={{ gap: 4, color: card.state === "error" ? "var(--color-red)" : card.state === "done" ? "var(--color-green)" : "var(--accent)" }}
       onPointerEnter={() => pauseSelectionCard(`hover:${id}`, true)}
       onPointerLeave={() => pauseSelectionCard(`hover:${id}`, false)}
-      onClick={(e) => {
-        if (busy) {
-          e.stopPropagation();
-          dismissSelection();
-        } else {
-          openSelection(card);
-        }
-      }}
+      onClick={() => openSelection(card)}
     >
       {busy ? <Translate size={17} weight="fill" /> : card.state === "done" ? <CheckCircle size={17} weight="fill" /> : <WarningCircle size={17} weight="fill" />}
       {busy && <BusyDots />}

@@ -599,7 +599,7 @@ fn says_password_mode(text: &str, mode: u8) -> bool {
     // Tokens split on punctuation and camel humps, so "loginPasswordInput" and "pwd-box" both tell.
     let mut token = String::new();
     let mut prev_lower = false;
-    let check = |token: &str| matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode" | "totp") || (mode == 0 && token == "otp") || (mode == 1 && token == "pass");
+    let check = |token: &str| matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode") || (mode <= 1 && token == "totp") || (mode == 0 && token == "otp") || (mode == 1 && token == "pass");
     for c in text.chars() {
         if c.is_alphanumeric() {
             if c.is_uppercase() && prev_lower && check(&token.to_lowercase()) {
@@ -1650,6 +1650,11 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
                 // clipboard held at first sight must not abandon the restore with the selection
                 // left to be recorded as the user's own copy.
                 let expected = first_seen_copy(Duration::from_millis(200));
+                if expected.is_none() {
+                    if let Some(before) = before.as_deref().filter(|b| !b.is_empty()) {
+                        let _ = crate::vault::copy_private(before, false);
+                    }
+                }
                 if let Some(expected) = expected {
                     let _ = settle_sequence(Duration::from_millis(300));
                     if unsafe { GetForegroundWindow() }.0 as isize == front {
@@ -1704,7 +1709,18 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
         // cleared it, which pressing again after copying afresh repairs, where overwriting
         // a fresh copy would not be repairable. The settle above has already run, so a
         // second round still in flight is not left to land after CAPTURING clears.
-        None => return (String::new(), false),
+        None => {
+            // But an empty clipboard is not a copy to protect: the chord landed and
+            // cleared it (WeChat's first round can leave only empty text), and leaving
+            // it empty loses what was there before. With nothing readable on it now,
+            // putting `before` back covers nothing of the user's.
+            if first_seen_copy(Duration::from_millis(50)).is_none() {
+                if let Some(before) = before.as_deref().filter(|b| !b.is_empty()) {
+                    let _ = crate::vault::copy_private(before, false);
+                }
+            }
+            return (String::new(), false);
+        }
     };
     let nothing_to_translate = matches!(expected, RestoreExpected::Files | RestoreExpected::Picture);
     // Back what was there before ("" clears it when there was no text), judged by content over a
