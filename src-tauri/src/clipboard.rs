@@ -604,9 +604,10 @@ fn says_password(text: &str, loose: bool) -> bool {
 
 /// Mode 0: a name or label, judged strictly. Mode 1: a field's own automation id / class,
 /// where a bare "pass" token also tells. Mode 2: a wrapper's automation id / class, where
-/// neither does. The one-time-code tokens count only in mode 0: a hashed CSS class such as
+/// neither does. The "otp" token counts only in mode 0: a hashed CSS class such as
 /// GitHub's `___uyOtp` splits into an "otp" token, and an identifier carrying one says
-/// nothing about the field — a TOTP field is named by its label, not its class.
+/// nothing about the field. "totp" is specific enough to count in an identifier too —
+/// Bitwarden's field carries it as its automation id and no label at all.
 fn says_password_mode(text: &str, mode: u8) -> bool {
     let lower = text.to_lowercase();
     const WORDS: &[&str] = &["密码", "密碼", "验证码", "驗證碼", "認証コード", "인증번호", "パスワード", "비밀번호", "пароль", "mot de passe", "contraseña", "senha", "wachtwoord", "hasło", "heslo", "jelszó", "şifre", "รหัสผ่าน"];
@@ -616,7 +617,7 @@ fn says_password_mode(text: &str, mode: u8) -> bool {
     // Tokens split on punctuation and camel humps, so "loginPasswordInput" and "pwd-box" both tell.
     let mut token = String::new();
     let mut prev_lower = false;
-    let check = |token: &str| matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode") || (mode == 0 && matches!(token, "totp" | "otp")) || (mode == 1 && token == "pass");
+    let check = |token: &str| matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode" | "totp") || (mode == 0 && token == "otp") || (mode == 1 && token == "pass");
     for c in text.chars() {
         if c.is_alphanumeric() {
             if c.is_uppercase() && prev_lower && check(&token.to_lowercase()) {
