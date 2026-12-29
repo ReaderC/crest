@@ -2308,7 +2308,7 @@
  "Übersetzen": "Translate",
  "Übersetzung fehlgeschlagen": "Translation failed",
  "Wird übersetzt …": "Translating …",
- "Sprache geändert — Übersetzen drücken": "Language changed — press Translate",
+ "Text oder Sprache geändert — Übersetzen drücken": "Text or language changed — press Translate",
  "Zu lang: höchstens {max} Zeichen": "Too long: {max} characters at most",
  "Der Text ist schon auf {lang}": "The text is already in {lang}",
  "Sprache nicht erkannt, bitte oben wählen": "Language not recognised, pick it above",

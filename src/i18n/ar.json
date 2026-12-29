@@ -2308,7 +2308,7 @@
  "Übersetzen": "ترجمة",
  "Übersetzung fehlgeschlagen": "تعذّرت الترجمة",
  "Wird übersetzt …": "جارٍ الترجمة …",
- "Sprache geändert — Übersetzen drücken": "تم تغيير اللغة — اضغط ترجمة",
+ "Text oder Sprache geändert — Übersetzen drücken": "تم تغيير النص أو اللغة — اضغط ترجمة",
  "Zu lang: höchstens {max} Zeichen": "طويل جدًا: {max} حرف كحد أقصى",
  "Der Text ist schon auf {lang}": "النص بالفعل باللغة {lang}",
  "Sprache nicht erkannt, bitte oben wählen": "لم يتم التعرف على اللغة، اخترها في الأعلى",
