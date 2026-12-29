@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, Row, Segmented, Select } from "../../ui/controls";
 import { capture } from "../../platform/services";
@@ -94,8 +94,14 @@ function OcrSection({ nameOf, enabled, onEnabled, model, onModel }: { nameOf: (c
 
 /** Windows' OCR language packs: which of the common ones are installed, a download for the rest, and a removal. */
 // The last known pack list, kept across mounts: switching back to Windows OCR shows it at once instead of
-// an empty row that pops in when the query answers.
-let packsCache: string[] | null = null;
+// an empty row that pops in when the query answers. A store, not a plain variable: a query
+// outlives the row that sent it (Settings closed and reopened mid-install), and the row on
+// screen must see the answer the unmounted row's change brought back.
+const packsCache = createStore<string[] | null>(null);
+// The pack query's generation, module-level like the cache it writes: a counter inside the
+// component cannot retire a query another instance sent, so a slow answer from before an
+// install could land after the install's own re-read and write the old list back.
+let packsLoad = 0;
 /**
  * A pack change or component change already running, across remounts of these rows: a store,
  * so a row that mounts again mid-change shows it busy and disabled instead of swallowing
@@ -122,22 +128,18 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   // The settings search renders every page hidden for its index: that copy must not query
   // Windows for the packs again (the visible page already does), or opening Settings pays twice.
   const inIndex = useContext(SearchIndexContext);
-  const [installed, setInstalledState] = useState<string[] | null>(packsCache ?? (inIndex ? [] : null));
-  const setInstalled = (list: string[]) => {
-    packsCache = list;
-    setInstalledState(list);
-  };
+  const cached = packsCache.use();
+  const installed = cached ?? (inIndex ? [] : null);
   const changeBusy = ocrChange.use();
   const busy = changeBusy?.startsWith("pack:") ? changeBusy.slice(5) : null;
   const errors = ocrErrors.use();
   const [picked, setPicked] = useState("");
-  const loads = useRef(0);
   const load = () => {
-    const mine = ++loads.current;
-    return capture.ocrLanguages().then(
-      (list) => mine === loads.current && setInstalled(list),
-      () => mine === loads.current && setInstalled([]),
-    );
+    const mine = ++packsLoad;
+    const settle = (list: string[]) => {
+      if (mine === packsLoad) packsCache.set(list);
+    };
+    return capture.ocrLanguages().then(settle, () => settle([]));
   };
   useEffect(() => {
     if (!inIndex) void load();
@@ -219,11 +221,20 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
  */
 // The last known component state per model, across mounts: ppocr_status hashes the whole
 // component (tens of MB), so reopening Settings must not pay for it again before showing.
-const statusCache = new Map<string, { state: "absent" | "ready"; bytes: number }>();
+// A store, not a plain map: a query outlives the row that sent it (Settings closed and
+// reopened mid-download), and the row on screen must see the answer the unmounted row's
+// change brought back instead of keeping the state from before the download.
+type ComponentStatus = { state: "absent" | "ready"; bytes: number };
+const statusCache = createStore<Partial<Record<"v5" | "v6", ComponentStatus>>>({});
+// Each model's status query generation, module-level like the cache it writes: a counter
+// inside the component cannot retire a query another instance sent, so a slow answer from
+// before a download (ppocr_status hashes tens of MB) could land after the download's own
+// re-read and write "absent" back over "ready".
+const statusLoads: Record<string, number> = {};
 
 function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5" | "v6") => void }) {
   const inIndex = useContext(SearchIndexContext);
-  const [status, setStatusState] = useState<{ state: "absent" | "ready"; bytes: number } | null>(statusCache.get(model) ?? null);
+  const status = statusCache.use()[model] ?? null;
   const changeBusy = ocrChange.use();
   const busy = changeBusy !== null;
   // Only the model actually changing carries the busy label; the other keeps its plain
@@ -242,24 +253,18 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
             : t(failed.remove ? "Die Komponente wurde nicht entfernt" : "Die Komponente wurde nicht heruntergeladen")
     : null;
   const [languages, setLanguages] = useState(false);
-  // The model on show, for loads that finish after a switch: their result belongs to the
-  // model they read, so it lands in that model's cache and only on screen if still shown.
-  const shown = useRef(model);
-  shown.current = model;
-  const loads = useRef<Record<string, number>>({});
+  // A load's result belongs to the model it read, whichever instance sent it and whatever
+  // is on show when it lands: it writes that model's entry in the shared cache, and only
+  // the newest query for the model may write at all (statusLoads above).
   const load = (target: "v5" | "v6") => {
-    const mine = (loads.current[target] = (loads.current[target] ?? 0) + 1);
-    const settle = (next: { state: "absent" | "ready"; bytes: number }) => {
-      if (mine !== loads.current[target]) return;
-      statusCache.set(target, next);
-      if (shown.current === target) setStatusState(next);
+    const mine = (statusLoads[target] = (statusLoads[target] ?? 0) + 1);
+    const settle = (next: ComponentStatus) => {
+      if (mine === statusLoads[target]) statusCache.set((all) => ({ ...all, [target]: next }));
     };
     return capture.ppocrStatus(target).then(settle, () => settle({ state: "absent", bytes: 0 }));
   };
   useEffect(() => {
-    if (inIndex) return;
-    setStatusState(statusCache.get(model) ?? null);
-    void load(model);
+    if (!inIndex) void load(model);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model]);
   const ready = status?.state === "ready";
