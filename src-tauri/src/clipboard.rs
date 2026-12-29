@@ -564,7 +564,9 @@ enum Pw {
 // A revealed password field loses its mark: the eye toggle on a login form swaps type=password for
 // type=text, IsPassword goes false, and the plain text sits there selectable. What still names it a
 // password is the field itself (name, help text, automation id, class — "password", "pwd", 密码 …)
-// or the label beside it. autocomplete is not exposed through UI Automation, so it cannot help.
+// or the label beside it. A one-time-code field is the same case: a password manager shows
+// its TOTP in a plain text field labelled 验证码 (TOTP), IsPassword false, and the code is as
+// sendable as a password once read, so its names count here too. autocomplete is not exposed through UI Automation, so it cannot help.
 // Only an edit field is judged this way, and a label or a named wrapper only counts when the field
 // is the sole edit in that wrapper, so the account field of the same form, or a search box on a
 // page that merely mentions passwords, stays usable. A fully custom field with no mark at all
@@ -580,14 +582,14 @@ enum Pw {
 #[cfg_attr(not(windows), allow(dead_code))]
 fn says_password(text: &str, loose: bool) -> bool {
     let lower = text.to_lowercase();
-    const WORDS: &[&str] = &["密码", "密碼", "パスワード", "비밀번호", "пароль", "mot de passe", "contraseña", "senha", "wachtwoord", "hasło", "heslo", "jelszó", "şifre", "รหัสผ่าน"];
+    const WORDS: &[&str] = &["密码", "密碼", "验证码", "驗證碼", "認証コード", "인증번호", "パスワード", "비밀번호", "пароль", "mot de passe", "contraseña", "senha", "wachtwoord", "hasło", "heslo", "jelszó", "şifre", "รหัสผ่าน"];
     if WORDS.iter().any(|w| lower.contains(w)) {
         return true;
     }
     // Tokens split on punctuation and camel humps, so "loginPasswordInput" and "pwd-box" both tell.
     let mut token = String::new();
     let mut prev_lower = false;
-    let check = |token: &str| matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode") || (loose && token == "pass");
+    let check = |token: &str| matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode" | "totp" | "otp") || (loose && token == "pass");
     for c in text.chars() {
         if c.is_alphanumeric() {
             if c.is_uppercase() && prev_lower && check(&token.to_lowercase()) {
@@ -2311,7 +2313,7 @@ mod tests {
     /// does not label the field beside it.
     #[test]
     fn password_names_are_told_from_chat_and_search_boxes() {
-        for yes in ["Password", "loginPasswordInput", "pwd-box", "current-password", "请输入密码", "パスワード"] {
+        for yes in ["Password", "loginPasswordInput", "pwd-box", "current-password", "请输入密码", "パスワード", "验证码 (TOTP)", "totp-code", "otpInput"] {
             assert!(says_password(yes, false), "{yes}");
         }
         // Loose only for a field's automation id / class, never for its name or a wrapper's.
@@ -2322,6 +2324,7 @@ mod tests {
         }
 
         assert!(label_says_password("密码："));
+        assert!(label_says_password("验证码 (TOTP)"));
         assert!(label_says_password("Password:"));
         assert!(!label_says_password("If you forgot your password, use the link below to reset it and sign in again"), "a sentence is prose, not a label");
         assert!(!label_says_password("给 DeepSeek 发送消息"));
