@@ -856,6 +856,11 @@ fn uia_read(read: bool) -> Uia {
             if control_type(element) != UIA_EditControlTypeId.0 {
                 return false;
             }
+            dbg_log(format!("edit name={:?} class={:?} aid={:?} label={:?}\n",
+                prop_text(element, UIA_NamePropertyId),
+                prop_text(element, UIA_ClassNamePropertyId),
+                prop_text(element, UIA_AutomationIdPropertyId),
+                element.CurrentLabeledBy().map(|l| prop_text(&l, UIA_NamePropertyId)).unwrap_or_default()));
             if names_itself(element, false) {
                 return true;
             }
@@ -871,6 +876,8 @@ fn uia_read(read: bool) -> Uia {
                 // itself is the page talking, not this field.
                 if matches!(control_type(&parent), t if t == UIA_GroupControlTypeId.0 || t == UIA_PaneControlTypeId.0 || t == UIA_CustomControlTypeId.0) {
                     let (edits, labelled) = wrapper(automation, &walker, &parent, element);
+                    dbg_log(format!("wrapper type={} name={:?} class={:?} edits={edits} labelled={labelled}\n",
+                        control_type(&parent), prop_text(&parent, UIA_NamePropertyId), prop_text(&parent, UIA_ClassNamePropertyId)));
                     if edits == 1 && (labelled || names_itself(&parent, true)) {
                         return true;
                     }
