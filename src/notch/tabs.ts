@@ -46,6 +46,7 @@ import { Scroll } from "../ui/iconset";
 import { Robot } from "../ui/iconset";
 import { Translate } from "../ui/iconset";
 import { Files } from "../ui/iconset";
+import { Crop } from "../ui/iconset";
 import { pluginTab } from "../features/plugins/tabs";
 import { isMac, isLinux, noWinApis } from "../platform/native";
 import { lazyView } from "../lib/lazyView";
@@ -53,7 +54,7 @@ import { lazyView } from "../lib/lazyView";
 /** Tools built on Windows APIs with no Mac version yet (src-tauri/src/macos/); a Mac doesn't list them. */
 /** Tools whose backend has no Linux version yet (wallpapers and screen time answer "unsupported" there). */
 const NOT_ON_LINUX = new Set(["wallpapers", "screentime"]);
-const WINDOWS_ONLY = new Set(["shelf", "system", "discord", "vault", "terminal", "launcher", "notices", "capture", "recorder", "camera", "files"]);
+const WINDOWS_ONLY = new Set(["shelf", "system", "discord", "vault", "terminal", "launcher", "notices", "capture", "recorder", "camera", "ocr", "files"]);
 
 /** Of those, the ones that have a Linux version (src-tauri/src/linux/): Linux lists them. */
 const LINUX_TOOLS = new Set(["system", "notices", "capture", "camera"]);
@@ -130,6 +131,7 @@ export const tabs: NotchTab[] = ([
   { id: "screentime", hue: "purple", label: "Bildschirmzeit", icon: Hourglass, size: { w: 600, h: 340 }, View: lazyView(() => import("../features/screentime/ScreenTimeView").then((m) => m.ScreenTimeView)) },
   { id: "wallpapers", hue: "sky", label: "Hintergründe", icon: ImageSquare, size: { w: 620, h: 440 }, View: lazyView(() => import("../features/wallpapers/WallpapersView").then((m) => m.WallpapersView)) },
   { id: "translate", hue: "cyan", label: "Übersetzen", icon: Translate, size: { w: 640, h: 340 }, View: lazyView(() => import("../features/translate/TranslateView").then((m) => m.TranslateView)) },
+  { id: "ocr", hue: "teal", label: "Texterkennung", icon: Crop, size: { w: 600, h: 320 }, View: lazyView(() => import("../features/ocr/OcrView").then((m) => m.OcrView)) },
   { id: "files", hue: "lime", label: "Dateien", icon: Files, size: { w: 580, h: 340 }, View: lazyView(() => import("../features/files/FilesView").then((m) => m.FilesView)) },
 ] satisfies NotchTab[]).filter((t) => (!noWinApis || !WINDOWS_ONLY.has(t.id) || (isLinux && LINUX_TOOLS.has(t.id))) && !(isLinux && NOT_ON_LINUX.has(t.id)));
 

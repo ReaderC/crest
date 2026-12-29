@@ -219,6 +219,8 @@ export interface Settings {
   noteLists: boolean;
   /** Translate tool: the target language ("" = Crest's own), whether DeepL (with saved API key, #207) or the Ask provider translates. Both off by default: text would leave the PC. */
   translate: { target: string; provider: boolean; deepl: boolean };
+  /** Text recognition (Windows): the enhanced component instead of Windows OCR, its model, and the card's share and speed. */
+  ocr: { enhanced: boolean; model: "v5" | "v6"; cardMax: number; cardSpeed: number };
   /** Crest's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
   /** Screen Time records which app is in front, per hour, only on this PC and only once turned on (src/features/screentime). */
@@ -307,6 +309,7 @@ const defaults: Settings = {
   clipPaste: false,
   noteLists: false,
   translate: { target: "", provider: false, deepl: false },
+  ocr: { enhanced: false, model: "v5", cardMax: 160, cardSpeed: 24 },
   taskbar: TASKBAR_DEFAULTS,
   screenTime: { on: false },
   wallpapers: WALLPAPER_DEFAULTS,
@@ -372,11 +375,14 @@ function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s 
   const known = new Set<string>(TOOL_IDS);
   // Plugin tools stay; src/features/plugins/store.ts drops those no longer installed once it has read the list.
   const tools = (s.tools ?? []).filter((t) => known.has(t.id) || /^plugin:[a-z0-9-]{3,32}$/.test(t.id));
-  for (const id of TOOL_IDS) {
+  for (const [at, id] of TOOL_IDS.entries()) {
     if (tools.some((t) => t.id === id)) continue;
-    // Overview is the start page, so put it first for existing installs.
-    if (id === "overview") tools.unshift({ id, enabled: true });
-    else tools.push({ id, enabled: !DEFAULT_OFF.has(id) });
+    // A new tool takes its place in the list, not the end behind the plugin tools:
+    // after the nearest earlier tool the saved list already has. Overview is the start
+    // page, so it goes first for existing installs.
+    const before = TOOL_IDS.slice(0, at).reverse().find((earlier) => tools.some((t) => t.id === earlier));
+    const index = id === "overview" ? 0 : before ? tools.findIndex((t) => t.id === before) + 1 : tools.length;
+    tools.splice(index, 0, { id, enabled: id === "overview" ? true : !DEFAULT_OFF.has(id) });
   }
   return besideBar({
     ...defaults,
@@ -454,6 +460,12 @@ function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s 
     ask: migrateAsk(s.ask),
     // Only an explicit true sends text to the provider.
     translate: { target: typeof s.translate?.target === "string" ? s.translate.target : "", provider: s.translate?.provider === true, deepl: s.translate?.deepl === true },
+    ocr: {
+      enhanced: s.ocr?.enhanced === true,
+      model: s.ocr?.model === "v6" ? "v6" : "v5",
+      cardMax: [80, 160, 320].includes(s.ocr?.cardMax) ? s.ocr.cardMax : 160,
+      cardSpeed: [16, 24, 40].includes(s.ocr?.cardSpeed) ? s.ocr.cardSpeed : 24,
+    },
     behavior: normalizeWindow(s.behavior, s.display?.visibility),
     dock: normalizeDock(s.dock),
     // Only a fresh install starts from the defaults (done: false); settings saved by 0.2.x have no `setup` and never see it.

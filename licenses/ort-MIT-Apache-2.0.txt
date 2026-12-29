@@ -1,0 +1,10 @@
+The `ort` crate (Rust bindings for ONNX Runtime), statically linked into Crest.
+Copyright (c) the ort contributors. Licensed under either of
+
+ * Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+ * MIT license (http://opensource.org/licenses/MIT)
+
+at your option. The full Apache-2.0 text is in PP-OCR-Apache-2.0.txt in this folder;
+the MIT text is in ONNXRuntime-MIT.txt. The ONNX Runtime library itself is not bundled:
+it is downloaded by the user as part of the enhanced OCR component, and its own
+third-party notices are in ONNXRuntime-ThirdPartyNotices.txt.

@@ -36,6 +36,19 @@ export const statusAlert = createStore<StatusAlert | null>(null);
 export const powerState = createStore<PowerState | null>(null);
 
 let started = false;
+let ownCopyHide: number | undefined;
+
+/**
+ * A copy made by Crest's own button (the text recognition card's): the clipboard watcher
+ * suppresses own copies, so the button asks for the same "Text copied" alert directly instead.
+ * It shows in the closed notch; copied from the open panel, it is there when the panel closes.
+ */
+export function showOwnCopyNotice(ok = true) {
+  if (!settings.get().closed.statusAlerts.clip || focusMode.get()) return;
+  statusAlert.set(ok ? clipAlert({ kind: "text", text: "", folders: 0 }, t) : { kind: "clip", tone: "normal", accent: "teal", icon: "text", text: t("Kopieren fehlgeschlagen") });
+  window.clearTimeout(ownCopyHide);
+  ownCopyHide = window.setTimeout(() => statusAlert.set(null), STATUS.showMs);
+}
 
 /** Listens to sysevents.rs from the seed on and turns each change into an alert by the rules in status.ts. */
 export function startStatusWatch() {

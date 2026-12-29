@@ -12,6 +12,7 @@ import { providerInfo, streamChat } from "../ask/providers";
 import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
 import { LANGS, MAX_CHARS, joinLines, linesOf, plan, providerPrompt, sourceOf, targetOf } from "./logic";
+import { incoming } from "./incoming";
 
 /*
  * The local engine is Bergamot as WebAssembly in the page's worker, with the files from src-tauri/src/translate.rs, which is
@@ -53,7 +54,14 @@ const nameOf = (code: string) => {
  *   status                                  16 / 5000  [Translate]
  */
 export function TranslateView() {
-  const { text, from: pickedFrom, to: pickedTo } = draft.use();
+  const saved = draft.use();
+  // Recognised text handed over by the text recognition tool (incoming.ts) shows in place
+  // of the draft and is edited and translated as its own; the draft underneath is untouched
+  // and comes back when the handed-over text is cleared.
+  const handed = incoming.use();
+  const { text, from: pickedFrom, to: pickedTo } = handed ?? saved;
+  const edit = (patch: Partial<{ text: string; from: string; to: string }>) =>
+    handed ? incoming.set({ ...handed, ...patch }) : draft.set((d) => ({ ...d, ...patch }));
   const s = settings.use();
   const status = offlineStatus.use();
   const done = result.use();
@@ -150,7 +158,9 @@ export function TranslateView() {
 
   const swap = () => {
     if (!from) return;
-    draft.set((d) => ({ text: shown || d.text, from: to, to: from }));
+    // Swapping handed-over text keeps it handed over (memory only), never the draft's.
+    if (handed) incoming.set({ text: shown || handed.text, from: to, to: from, engine: null });
+    else draft.set((d) => ({ text: shown || d.text, from: to, to: from }));
     area.current?.focus();
   };
 
@@ -212,7 +222,11 @@ export function TranslateView() {
           </>
         );
       default:
-        return done.via === "deepl" && shown
+        return handed?.engine ? (
+          <span className={`truncate ${handed.engine === "fallback" ? "text-orange" : ""}`} title={handed.engine === "fallback" ? t("Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten") : undefined}>
+            {handed.engine === "enhanced" ? t("Erweiterte Texterkennung") : handed.engine === "windows" ? "Windows OCR" : t("Erweiterte Texterkennung nicht verfügbar; Windows OCR hat gelesen. In den Einstellungen auf Windows OCR umstellen, um diesen Hinweis auszuschalten")}
+          </span>
+        ) : done.via === "deepl" && shown
           ? <span className="truncate">{t("Übersetzt von {p}", { p: "DeepL" })}</span>
           : done.via === "provider" && shown
             ? <span className="truncate">{t("Übersetzt von {p}", { p: t(providerInfo[ask.provider].label) })}</span>
@@ -233,7 +247,9 @@ export function TranslateView() {
           disabled={!text}
           onClick={() => {
             run.current?.abort();
-            draft.set((d) => ({ ...d, text: "" }));
+            // Clearing handed-over text drops it and the draft shows again, as it was.
+            if (handed) incoming.set(null);
+            else draft.set((d) => ({ ...d, text: "" }));
             setError(null);
             area.current?.focus();
           }}
@@ -250,12 +266,12 @@ export function TranslateView() {
             { value: "auto", label: pickedFrom === "auto" && from ? t("Erkannt: {lang}", { lang: nameOf(from) }) : t("Sprache erkennen") },
             ...LANGS.map((code) => ({ value: code, label: nameOf(code) })),
           ]}
-          onChange={(v) => draft.set((d) => ({ ...d, from: v }))}
+          onChange={(v) => edit({ from: v })}
         />
         <HeaderButton label={t("Sprachen tauschen")} disabled={!from || from === to} onClick={swap}>
           <ArrowsLeftRight size={14} weight="bold" />
         </HeaderButton>
-        <Select width="w-48" value={to} options={LANGS.map((code) => ({ value: code, label: nameOf(code) }))} onChange={(v) => draft.set((d) => ({ ...d, to: v }))} />
+        <Select width="w-48" value={to} options={LANGS.map((code) => ({ value: code, label: nameOf(code) }))} onChange={(v) => edit({ to: v })} />
       </div>
 
       <div className="flex min-h-0 flex-1 gap-2">
@@ -265,7 +281,7 @@ export function TranslateView() {
           value={text}
           onChange={(e) => {
             setError(null);
-            draft.set((d) => ({ ...d, text: e.target.value }));
+            edit({ text: e.target.value });
           }}
           onKeyDown={onKeyDown}
           spellCheck={false}

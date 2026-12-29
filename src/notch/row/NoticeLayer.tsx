@@ -24,6 +24,8 @@ import { waterDue } from "../../features/water/store";
 import { waterNotice } from "../../features/water/WaterNotice";
 import { breakShown } from "../../features/breaks/store";
 import { breaksNotice } from "../../features/breaks/BreakNotice";
+import { ocrCard, pauseOcrCard } from "../../features/ocr/store";
+import { ocrNotice } from "../../features/ocr/OcrNotice";
 import { calendarDue } from "../../features/calendar/store";
 import { calendarNotice } from "../../features/calendar/CalendarNotice";
 import { useWhatsNew } from "../../features/whatsnew/store";
@@ -149,6 +151,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const due = dueTasks.use();
   const drink = waterDue.use();
   const brk = breakShown.use();
+  const ocr = ocrCard.use();
   const meeting = calendarDue.use();
   const news = useWhatsNew();
   const rec = recording.use();
@@ -168,6 +171,11 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     timer: finished,
     // A question shows on the idle line too: a coding agent waits on it.
     ask: !!ask,
+    // Asked for by the shortcut just now: shows on the idle line too, like a question. The card
+    // holds recognised screen text: not while presenting. A copy alert is the answer to a click
+    // just made (the card's own copy button included): it goes over the card for its moment,
+    // whose clock holds meanwhile, instead of expiring behind it.
+    ocr: !!ocr && !presenting && status?.kind !== "clip",
     saved: !urgentOnly && !!shot && !presenting,
     download: !urgentOnly && !!download && !presenting,
     status: !!status,
@@ -182,6 +190,15 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     water: !urgentOnly && drink,
     whatsnew: !urgentOnly && !!news,
   }, powerWarning?.final, hidden);
+
+  // The card's clock runs only while it is the notice on show. Unmounting (the panel opened
+  // over it) pauses it too, with the time already shown deducted; mounting again resumes what
+  // is left, instead of the whole life starting over on every open-and-close.
+  const ocrId = ocr?.id ?? null;
+  useEffect(() => {
+    pauseOcrCard("hidden", kind !== "ocr");
+    return () => pauseOcrCard("hidden", true);
+  }, [kind, ocrId]);
 
   // Notices on one line keep the row's 30; a card (NoticeCard.tsx) is taller and the notch grows to it.
   let width = 0, height = ROW_H, key = "", body: ReactNode = null;
@@ -318,6 +335,8 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
         <span dir="auto" className={`truncate text-footnote font-medium ${bar ? "tabular" : ""}`} style={{ width: textW }}>{status.text}</span>
       </span>
     );
+  } else if (kind === "ocr" && ocr) {
+    ({ width, height, key, body } = ocrNotice(ocr, max));
   } else if (kind === "ask" && ask) {
     ({ width, height, key, body } = askNotice(ask, max));
   } else if (kind === "notice" && pop) {

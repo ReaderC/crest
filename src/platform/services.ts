@@ -2197,7 +2197,7 @@ export interface RunningApp {
 /** in-use: another program holds the combination. */
 export type HotkeyState = "unset" | "active" | "in-use" | "invalid";
 /** `tools`: each tool shortcut sent, by tool id (an older backend leaves it out). */
-export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; tools?: Record<string, HotkeyState> };
+export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; ocr?: HotkeyState; tools?: Record<string, HotkeyState> };
 export interface HotkeyConfig {
   open: string;
   hide: string;
@@ -2208,6 +2208,8 @@ export interface HotkeyConfig {
   search: string;
   /** Complete the bar's Next to-do objective: only while the bar and Next to-do widget are on. */
   todoDone: string;
+  /** Recognise a screen region (Windows): only sent there, unset until recorded. */
+  ocr: string;
   /** The tools' own shortcuts: each opens the notch on its tool (shell.rs). */
   tools: { id: string; keys: string }[];
   openLabel: string;
@@ -2255,6 +2257,7 @@ export const windowShell = {
           mic: config.mic ? "active" : "unset",
           search: config.search ? "active" : "unset",
           todoDone: config.todoDone ? "active" : "unset",
+          ocr: config.ocr ? "active" : "unset",
           tools: Object.fromEntries(config.tools.map((x) => [x.id, "active" as const])),
         }),
   /** The Find on screen shortcut. */
@@ -2279,6 +2282,22 @@ export const windowShell = {
   onTodoDoneKey: (handler: () => void): (() => void) => {
     if (!isNative || !isNotchWindow) return () => {};
     const off = listen("notch://todo-done", handler);
+    return () => void off.then((f) => f());
+  },
+  /** The text recognition shortcut picked a region and is reading it: the notch shows it is working. */
+  onOcrReading: (handler: () => void): (() => void) => {
+    if (!isNative || !isNotchWindow) return () => {};
+    const off = listen("notch://ocr-reading", handler);
+    return () => void off.then((f) => f());
+  },
+  /** The text recognition shortcut's answer: the recognised text ("" with `error` set: "no-text", "no-ocr" or "failed") and the engine that read it. */
+  onOcrResult: (handler: (text: string, error?: string, ocrEngine?: "enhanced" | "windows" | "fallback") => void): (() => void) => {
+    if (!isNative || !isNotchWindow) return () => {};
+    const off = listen<unknown>("notch://ocr-result", (e) => {
+      const p = e.payload as { text?: unknown; error?: unknown; ocrEngine?: unknown } | null;
+      if (!p || typeof p.text !== "string") return;
+      handler(p.text, typeof p.error === "string" ? p.error : undefined, p.ocrEngine === "enhanced" || p.ocrEngine === "windows" || p.ocrEngine === "fallback" ? p.ocrEngine : undefined);
+    });
     return () => void off.then((f) => f());
   },
   crashLog: (text: string) => {
@@ -2541,6 +2560,31 @@ export const capture = {
   findHighlight: (rect: FoundLine["rect"]) => {
     if (isNative) void invoke("find_highlight", { rect });
   },
+  /** The OCR languages Windows can read now, as language tags ("en-US", "zh-Hans-CN", …). */
+  ocrLanguages: (): Promise<string[]> => (isNative ? invoke<string[]>("ocr_languages") : Promise.resolve(["en-US", "zh-Hans-CN"])),
+  /** Installs one Windows OCR language pack; asks for administrator rights. Rejects with "cancelled" or "failed". */
+  ocrInstall: (lang: string): Promise<void> =>
+    isNative ? invoke("ocr_install", { lang }) : new Promise((done) => setTimeout(done, 800)),
+  /** Removes one Windows OCR language pack; asks for administrator rights. Rejects with "cancelled" or "failed". */
+  ocrRemove: (lang: string): Promise<void> =>
+    isNative ? invoke("ocr_remove", { lang }) : new Promise((done) => setTimeout(done, 800)),
+  /** The enhanced OCR component (PP-OCR, capture/ppocr.rs): downloaded or not, and its size. */
+  ppocrStatus: (model: "v5" | "v6"): Promise<{ state: "absent" | "ready"; bytes: number }> =>
+    isNative ? invoke("ppocr_status", { model }) : Promise.resolve({ state: "absent", bytes: 0 }),
+  /** Downloads the enhanced OCR component (hash-checked in Rust). Rejects with "busy", "unavailable" or "checksum". */
+  ppocrDownload: (model: "v5" | "v6"): Promise<void> => (isNative ? invoke("ppocr_download", { model }) : new Promise((done) => setTimeout(done, 800))),
+  /** Removes the component; "in-use" while its library is still loaded (until Crest restarts). */
+  ppocrRemove: (model: "v5" | "v6"): Promise<void> => (isNative ? invoke("ppocr_remove", { model }) : Promise.resolve()),
+  /** Tells Rust whether the enhanced engine reads instead of Windows' OCR. */
+  ppocrSetEnabled: (enabled: boolean, model: "v5" | "v6"): Promise<void> => (isNative ? invoke("ppocr_set_enabled", { enabled, model }) : Promise.resolve()),
+  /** The recognising card was closed: the read's answer is dropped instead of bringing a card back. */
+  ocrCancel: (): Promise<void> => (isNative ? invoke("ocr_cancel") : Promise.resolve()),
+  /**
+   * Pick a screen region by hand and read its text (the text recognition tool's button): the whole text and
+   * the engine that read it, null when the pick was cancelled. Rejects with "no-ocr" or "failed".
+   */
+  ocrRegion: (): Promise<{ text: string; engine: "enhanced" | "windows" | "fallback" } | null> =>
+    isNative ? invoke("ocr_region_pick") : new Promise((done) => setTimeout(() => done({ text: "Crest\nText recognition", engine: "windows" }), 600)),
   /** Recording state from Rust: start, pause, resume, end. */
   onState: (handler: (s: CaptureRecState) => void): (() => void) => {
     if (!isNative) return () => {};

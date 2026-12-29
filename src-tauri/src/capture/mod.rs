@@ -16,6 +16,7 @@ pub(crate) mod backdrop;
 pub(crate) mod eyedropper;
 pub(crate) mod find;
 pub(crate) mod glass_live;
+pub(crate) mod ppocr;
 mod math;
 mod record;
 mod shot;
@@ -224,22 +225,32 @@ fn on_open(held: bool, hidden: bool, bar_live: bool) -> Option<bool> {
 /// Every Crest window (the notch, the floating timer, ...) in or out of captures. "Out" ends at the user's choice
 /// (sharing.rs): with Hide Crest from screen sharing on, putting the windows back leaves them excluded.
 fn exclude(app: &AppHandle, on: bool) {
+    // The handles are read before the lock: `hwnd()` waits for the main thread, and the main
+    // thread itself runs a pass when a window gains focus (lib.rs) — holding the lock while
+    // waiting for it deadlocks the whole app (the settings opening after an OCR pick did).
+    // Inside the lock only raw Win32 runs, which never waits on the main thread.
+    let handles: Vec<(String, HWND)> = app
+        .webview_windows()
+        .into_iter()
+        .filter_map(|(label, w)| w.hwnd().ok().map(|hwnd| (label, hwnd)))
+        .collect();
     // The flags are read inside the pass: the end of a screenshot cannot put back an outdated one over the Hide Crest switch,
     // nor the notch over the live glass.
     let _one = one_at_a_time();
     let hidden = crate::sharing::hidden();
     let state = app.state::<CaptureState>();
+    // The effective value is computed here, inside the lock, not from the caller's snapshot:
+    // a pass that computed `on` before another pass changed the state must not write the
+    // stale value back over it (a focus pass re-including windows an OCR pick just excluded).
+    let on = on || state.excluded() || state.holds.load(Ordering::SeqCst) > 0;
     let (live, bar_live) = (state.live.load(Ordering::SeqCst), state.bar_live.load(Ordering::SeqCst));
-    for (label, w) in app.webview_windows() {
-        if let Ok(hwnd) = w.hwnd() {
-            // The settings kept after a close stays untouched: switching its display affinity brings it back on
-            // screen blank, its page already unmounted. It takes the flag when it opens again (refresh_exclusion).
-            // After hwnd(), which waits for the main thread, and so for a close that is under way.
-            if label == "settings" && crate::settings_window::kept() {
-                continue;
-            }
-            let _ = unsafe { SetWindowDisplayAffinity(hwnd, window_affinity(on, hidden, live, bar_live, &label)) };
+    for (label, hwnd) in handles {
+        // The settings kept after a close stays untouched: switching its display affinity brings it back on
+        // screen blank, its page already unmounted. It takes the flag when it opens again (refresh_exclusion).
+        if label == "settings" && crate::settings_window::kept() {
+            continue;
         }
+        let _ = unsafe { SetWindowDisplayAffinity(hwnd, window_affinity(on, hidden, live, bar_live, &label)) };
     }
 }
 
@@ -447,9 +458,9 @@ fn take_shot(mode: &str, monitor: Option<&str>, dir: &Path, owner: isize) -> Res
     let all = Rect { x: 0, y: 0, w: screen.w, h: screen.h };
     let list = monitors();
     let crop = match mode {
-        "region" => match shot::pick_region(&dib, screen, &list.iter().map(|m| m.rect).collect::<Vec<_>>(), owner).map_err(|_| "failed")? {
-            Some(r) => r,
-            None => return Ok(None),
+        "region" => match shot::pick_region(&dib, screen, &list.iter().map(|m| m.rect).collect::<Vec<_>>(), owner, true).map_err(|_| "failed")? {
+            shot::Picked::Region(r) => r,
+            _ => return Ok(None),
         },
         "monitor" => {
             let m = list.iter().find(|m| Some(m.name.as_str()) == monitor).or_else(|| list.iter().find(|m| m.primary)).ok_or("no-monitor")?;
@@ -459,6 +470,8 @@ fn take_shot(mode: &str, monitor: Option<&str>, dir: &Path, owner: isize) -> Res
     };
     let rgba = dib.crop_rgba(crop);
     drop(dib);
+    // The copy is taken: Crest need not stay out of captures for the whole read.
+    drop(hold);
     let path = new_file(dir, "Screenshot", "png")?;
     // Fast compression: a multi-monitor shot saves in a fraction of the time, for slightly larger files.
     let file = std::io::BufWriter::new(std::fs::File::create(&path).map_err(|_| "save-failed")?);
@@ -477,6 +490,98 @@ fn take_shot(mode: &str, monitor: Option<&str>, dir: &Path, owner: isize) -> Res
         width: crop.w,
         height: crop.h,
     }))
+}
+
+/// Set when the recognising card is closed (`ocr_cancel`): the read finishes in the background, but its
+/// answer is dropped instead of bringing a card back the user just closed.
+static OCR_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command(async)]
+pub fn ocr_cancel() {
+    OCR_CANCELLED.store(true, Ordering::SeqCst);
+}
+
+/// The text in a screen region the user picks, read by OCR (find.rs, enhanced when on): the
+/// text recognition shortcut (shell.rs) and the tool's button (`ocr_region_pick`). The copy
+/// stays in memory — nothing is saved and the clipboard is untouched.
+/// None when the pick was cancelled; "no-ocr" without an OCR language, "failed" when the read fails.
+/// `reading` names the event told once the region is picked and the read starts, for the caller's
+/// recognising card; the tool's button already shows its busy state and passes None.
+pub(crate) fn ocr_region(app: &AppHandle, reading: Option<&str>) -> Result<Option<(String, find::OcrRead)>, String> {
+    // One pick at a time: a second press while the overlay is up does nothing.
+    static PICKING: AtomicBool = AtomicBool::new(false);
+    if PICKING.swap(true, Ordering::SeqCst) {
+        return Ok(None);
+    }
+    OCR_CANCELLED.store(false, Ordering::SeqCst);
+    // The shortcut may be Alt plus a key: mask Alt so its release does not activate the menu bar
+    // of the app behind the pick overlay.
+    mask_alt();
+    let done = ocr_pick(app, reading);
+    PICKING.store(false, Ordering::SeqCst);
+    done
+}
+
+/// An unassigned key (VK 0xE8) pressed and let go before Alt is released, so Windows does not
+/// take the Alt release for a menu activation in the app behind the pick overlay — the
+/// AutoHotkey #MenuMaskKey approach, for shortcuts like Alt+R.
+fn mask_alt() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY};
+    let key = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: flags, ..Default::default() } },
+    };
+    unsafe { SendInput(&[key(Default::default()), key(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32) };
+}
+
+fn ocr_pick(app: &AppHandle, reading: Option<&str>) -> Result<Option<(String, find::OcrRead)>, String> {
+    let owner = app.get_webview_window("notch").map(|w| own_hwnd(&w)).unwrap_or(0);
+    let hold = Hold::new(app);
+    unsafe {
+        let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    let screen = shot::virtual_screen();
+    let dib = shot::grab(screen).map_err(|_| "failed".to_string())?;
+    let list = monitors();
+    // No click-to-monitor here: a click that picks nothing cancels, rather than reading the whole screen.
+    let crop = match shot::pick_region(&dib, screen, &list.iter().map(|m| m.rect).collect::<Vec<_>>(), owner, false).map_err(|_| "failed".to_string())? {
+        shot::Picked::Region(r) => r,
+        shot::Picked::Click | shot::Picked::Cancelled => return Ok(None),
+    };
+    let rgba = dib.crop_rgba(crop);
+    drop(dib);
+    // The copy is taken: Crest need not stay out of captures for the whole read.
+    drop(hold);
+    // A big region on a dense screen takes a while to read; say so on the notch instead of
+    // leaving the user to guess whether anything is happening.
+    if let Some(reading) = reading {
+        let _ = app.emit_to("notch", reading, ());
+    }
+    let read = find::read_picture(&rgba);
+    if OCR_CANCELLED.swap(false, Ordering::SeqCst) {
+        return Ok(None);
+    }
+    read.map(Some)
+}
+
+/// What `ocr_region_pick` answers: the whole recognised text and the engine that read it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrRegion {
+    text: String,
+    engine: &'static str,
+}
+
+/// The text recognition tool's button: pick a region and read it, as the standalone OCR
+/// shortcut does. None when the pick was cancelled, or when its card was closed while reading
+/// (`ocr_cancel`); the frontend keeps the text it already had either way.
+#[tauri::command]
+pub async fn ocr_region_pick(app: AppHandle) -> Result<Option<OcrRegion>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ocr_region(&app, None).map(|read| read.map(|(text, read_by)| OcrRegion { text, engine: read_by.as_str() }))
+    })
+    .await
+    .map_err(|_| "failed".to_string())?
 }
 
 // ---------- Recording ----------
@@ -1218,10 +1323,14 @@ mod live {
         };
         let at = |x: isize, y: isize| (y << 16) | x;
         let t = post(vec![(WM_LBUTTONDOWN, 0, at(10, 20)), (WM_MOUSEMOVE, 0, at(200, 120)), (WM_LBUTTONUP, 0, at(110, 70))]);
-        assert_eq!(shot::pick_region(&dib, screen, &[], 0).unwrap(), Some(Rect { x: 10, y: 20, w: 101, h: 51 }));
+        assert_eq!(shot::pick_region(&dib, screen, &[], 0, true).unwrap(), shot::Picked::Region(Rect { x: 10, y: 20, w: 101, h: 51 }));
+        t.join().unwrap();
+        // A click without a drag: OCR's pick reports the click, never the whole monitor.
+        let t = post(vec![(WM_LBUTTONDOWN, 0, at(10, 20)), (WM_LBUTTONUP, 0, at(10, 20))]);
+        assert_eq!(shot::pick_region(&dib, screen, &[], 0, false).unwrap(), shot::Picked::Click);
         t.join().unwrap();
         let t = post(vec![(WM_KEYDOWN, VK_ESCAPE.0 as usize, 0)]);
-        assert_eq!(shot::pick_region(&dib, screen, &[], 0).unwrap(), None);
+        assert_eq!(shot::pick_region(&dib, screen, &[], 0, true).unwrap(), shot::Picked::Cancelled);
         t.join().unwrap();
     }
 

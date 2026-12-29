@@ -37,8 +37,8 @@ export function glideCycle(travel: number): Cycle {
 }
 
 /** The scrolling title: rest, glide by `overflow` px, rest, start over. `done` once it has scrolled its laps, then it rests at its start until something restarts it. */
-export function marqueeCycle(overflow: number): Cycle & { done(played: number): boolean } {
-  const { rest, speed, laps } = MARQUEE, travel = overflow / speed, glideEnd = rest + travel, period = 2 * rest + travel;
+export function marqueeCycle(overflow: number, speed: number = MARQUEE.speed): Cycle & { done(played: number): boolean } {
+  const { rest, laps } = MARQUEE, travel = overflow / speed, glideEnd = rest + travel, period = 2 * rest + travel;
   const stretch = (t: number): Stretch => {
     const at = wrap(t, period);
     return at < rest ? { moving: false, start: 0, end: rest } : at < glideEnd ? { moving: true, start: rest, end: glideEnd } : { moving: false, start: glideEnd, end: period };

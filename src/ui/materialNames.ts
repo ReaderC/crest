@@ -260,6 +260,7 @@ export const REGULAR = [
   "Code",
   "Coffee",
   "Cpu",
+  "Crop",
   "CurrencyDollar",
   "DepotIcon",
   "DeviceMobile",

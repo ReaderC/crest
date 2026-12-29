@@ -10,6 +10,7 @@ import {
   Camera,
   CheckCircle,
   ClipboardText,
+  Crop,
   Code,
   Cpu,
   Drop,
@@ -66,6 +67,7 @@ export const toolInfo: Record<string, { label: string; icon: Icon; hue?: Hue }> 
   calc: { label: "Rechner", icon: Calculator, hue: "indigo" },
   wallpapers: { label: "Hintergründe", icon: ImageSquare, hue: "sky" },
   translate: { label: "Übersetzen", icon: Translate, hue: "cyan" },
+  ocr: { label: "Texterkennung", icon: Crop, hue: "teal" },
   files: { label: "Dateien", icon: Files, hue: "lime" },
   find: { label: "Auf dem Bildschirm suchen", icon: MagnifyingGlass },
 };

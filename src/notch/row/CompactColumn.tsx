@@ -17,6 +17,8 @@ import { topNotice } from "./notices";
 import { partTool } from "./parts";
 import { asks, popping } from "../../features/notices/store";
 import { askColumn } from "../../features/notices/AskNotice";
+import { ocrCard } from "../../features/ocr/store";
+import { ocrColumn } from "../../features/ocr/OcrNotice";
 import { AppIcon } from "../../features/notices/NoticePop";
 import { dueTasks } from "../../features/todos/store";
 import { colorVar } from "../../features/todos/colors";
@@ -73,6 +75,7 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
   const status = statusAlert.use();
   const pop = popping.use();
   const ask = asks.use()[0];
+  const ocr = ocrCard.use();
   const due = dueTasks.use();
   const rec = recording.use();
   const recRunning = rec.phase === "recording";
@@ -87,7 +90,7 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
     const Icon = info.icon;
     return line("notice-power-mark", () => <button aria-label={t("Planen: {action}", { action: info.label })} className="pointer-events-auto flex items-center justify-center text-orange" onClick={() => openOn("overview")}><Icon size={NOTICE_ICON} weight="bold" /></button>);
   }
-  const kind = topNotice({ recording: rec.phase !== "idle", power: powerFinal, timer: finished, ask: !!ask, saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, refused: !!refusal, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false }, powerFinal, hidden);
+  const kind = topNotice({ recording: rec.phase !== "idle", power: powerFinal, timer: finished, ask: !!ask, ocr: !!ocr && status?.kind !== "clip", saved: false, download: false, status: !!status, notice: !!pop, quota: false, track: false, refused: !!refusal, calendar: false, reminder: due.length > 0, breaks: false, water: false, whatsnew: false }, powerFinal, hidden);
   if (kind === "recording") {
     // Stacked: dot, time, pause or resume, stop. The width is the time's, measured with zeros so it only changes with a new digit.
     const label = formatElapsed(elapsedAt(rec, Date.now()));
@@ -135,6 +138,7 @@ function useNoticeLine(hidden: boolean, refusal: PowerRefusal | null): Line | nu
     };
   }
   if (kind === "ask" && ask) return { id: `notice-ask-${ask.id}`, ...askColumn(ask) };
+  if (kind === "ocr" && ocr) return { id: `notice-ocr-${ocr.id}-${ocr.state}`, ...ocrColumn(ocr) };
   if (kind === "timer")
     return line("notice-timer", () => (
       <button

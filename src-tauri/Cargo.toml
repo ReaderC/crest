@@ -101,6 +101,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
 ] }
 
 [target.'cfg(windows)'.dependencies]
+# Enhanced OCR (capture/ppocr.rs): the ONNX Runtime library is an optional download, loaded at runtime.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
 # Already in the tree through the autostart plugin; startup.rs sets its Windows mode to the current user.
 auto-launch = "0.6"
 webview2-com = "0.39"

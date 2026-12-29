@@ -125,6 +125,7 @@ import { hueVar, useIconColors, type Hue } from "../themes/hues";
 import { HUE_PILL } from "../themes/themes";
 import { ClipboardSettings } from "../clipboard/ClipboardSettings";
 import { TranslateSettings } from "../translate/TranslateSettings";
+import { OcrSettings } from "../ocr/OcrSettings";
 import { NotesSettings } from "../notes/NotesSettings";
 import { ResourcesSettings } from "./ResourcesSettings";
 import { TaskbarApps, TaskbarGeneral, TaskbarItems, TaskbarLook, useTaskbarShown } from "../taskbar/TaskbarSettings";
@@ -283,6 +284,7 @@ const sectionPage: Record<string, PageId> = {
   system: "tools",
   launcher: "tools",
   translate: "tools",
+  ocr: "tools",
   files: "tools",
   github: "accounts",
   stripe: "accounts",
@@ -907,6 +909,9 @@ const PageContent = memo(function PageContent({ page }: { page: PageId; lang: st
           {findTab("files") && <FilesSettings />}
           <ClipboardSettings />
           <TranslateSettings />
+          {/* The shortcut and the engine choice stand even while the tool is off, so its settings
+              show whenever the platform has the tool, not only while it is enabled. */}
+          {findTab("ocr") && <OcrSettings />}
           {findTab("notes") && <NotesSettings />}
         </>
       )}
