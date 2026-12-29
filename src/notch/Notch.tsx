@@ -70,8 +70,8 @@ import { dueTasks } from "../features/todos/store";
 import { asks, popping } from "../features/notices/store";
 import { powerRefused, powerTimer, powerWarning, refusalTold } from "../features/overview/store";
 import { POWER_TIMER_WARN_SHOW_MS } from "../features/overview/powerTimer";
-import { selectionPanelClears } from "../features/translate/logic";
-import { pendingSelection, selectionCard, selectionPanel } from "../features/translate/selection";
+import { selectionPanelClears } from "../features/translate/card";
+import { pendingSelection, selectionCard, selectionPanel } from "../features/translate/card";
 import { activeTheme, forcedColors, refreshTheme, useClosedGlassInk, useClosedInk, useThemedAccent } from "../features/themes/store";
 import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL, plusInk } from "../features/themes/themes";
@@ -357,7 +357,10 @@ export function Notch() {
   // In dimmed focus mode only what cannot wait comes up, as a card that takes the pointer (setPassthrough below).
   // A break allowed over a fullscreen app (breaks/store.ts) draws in the hidden notch too: its store held it back otherwise.
   const breakOut = hiddenForFullscreen && breakOn;
-  const noticeTime = status !== "open" && (showRow || alert || (focus && !line && urgent && !hiddenForFullscreen) || (hiddenForFullscreen && (statusOn || powerOut)) || breakOut);
+  // A selection card breaks even the focus line: the shortcut was pressed just now, and a card that
+  // never mounts would expire unseen. Clicking it opens the panel, which ends focus mode as usual.
+  const selOut = selCard && !presentingMode && !hiddenForFullscreen;
+  const noticeTime = status !== "open" && (showRow || alert || (focus && (!line || selOut) && urgent && !hiddenForFullscreen) || (hiddenForFullscreen && (statusOn || powerOut)) || breakOut);
   const showNotices = !side && noticeTime && !editing;
   // On the idle line or dimmed, only an urgent notice brings the column up: its icon alone, so the shape always has something to click.
   const showColumn = side && noticeTime && !editing;
@@ -394,7 +397,7 @@ export function Notch() {
   const reachEdge = bridged || preview === "capsule";
   const winTop = isNative ? windowY(capY) : windowYFor(style, capY, viewH, workTop);
   const capsuleTop = style === "capsule" ? capY - winTop : surface === "capsule" ? lineCapsuleY(capY, workTop) - winTop : 0;
-  const lineShape = line || (status !== "open" && (lineIdle || (focus && focusLine(displaySettings.focusStyle, idleStyle === "line", noticeTime))));
+  const lineShape = (line && !selOut) || (status !== "open" && (lineIdle || (focus && focusLine(displaySettings.focusStyle, idleStyle === "line", noticeTime))));
   // Open, a bridged capsule hangs from the edge like the notch; a floating one opens from its top, moved up as far as the panel needs (a notice card the same, so it stays in the window).
   // The line's distance from the edge is a place on the screen, saved at 100 % like display.y.
   const shapeTop = status !== "open" ? (lineShape ? toPageCss(sizes.lineTop, behavior.scale) : notice ? panelTop(capsuleTop, shapeH) : capsuleTop) : bridged ? 0 : panelTop(capsuleTop, size.h);

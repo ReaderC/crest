@@ -2609,7 +2609,7 @@
  "Übersetzung in der Notch": "刘海中的译文",
  "Im Terminal wird nicht kopiert, damit Strg+C nichts abbricht. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "终端中不自动复制，以免 Ctrl+C 中断正在运行的命令。如需翻译，请自行复制并粘贴到翻译工具",
  "Die Zwischenablage enthält ein Bild oder Dateien; Kopieren würde sie überschreiben, also wurde nicht kopiert. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken": "剪贴板中是图片或文件，复制会将其覆盖，未自动复制。如需翻译，请自行复制选中的文本，再次按快捷键。",
- "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt — außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert.": "通过 Windows 辅助功能直接读取，不经过剪贴板。读取失败时改为复制，并恢复剪贴板原有文本——但在终端中、剪贴板中是图片或文件、或没有选中文本时不复制。",
+ "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt — außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren.": "通过 Windows 辅助功能直接读取，不经过剪贴板。读取失败时改为复制，并恢复剪贴板原有文本——但在终端中、剪贴板中是图片或文件、或没有选中文本时不复制。选中文本可能留在 Windows 剪贴板历史中，原有内容的格式会丢失。",
  "Nicht voreingestellt: erst ein Kürzel wählen, dann übersetzt es die Auswahl in der geschlossenen Notch, auch bei ausgeschaltetem Werkzeug. Löschen schaltet es aus.": "默认未设置：先选一个快捷键，之后它会在关闭的刘海中翻译选中文本，翻译工具关闭时也能用。清除快捷键即关闭此功能。",
  "Nichts markiert. Zum Übersetzen Text markieren und das Kürzel erneut drücken": "没有选中文本。如需翻译，请先选中文本，再次按快捷键",
  "Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen": "密码框不自动读取。如需翻译，请自行复制，在设置中开启「翻译」工具并粘贴到其中",
@@ -2618,5 +2618,6 @@
  "Kein Übersetzer bereit: in den Einstellungen unter „Übersetzen“ einen Anbieter einschalten oder das Werkzeug einschalten und ein Modell laden": "没有可用的翻译源：在设置的「翻译」中开启一个提供商，或开启工具并下载模型",
  "Ganze Übersetzung im Werkzeug öffnen": "在工具中打开完整译文",
  "Im Werkzeug öffnen": "在工具中打开",
- "Ausgeblendete Symbole von Windows anzeigen": "显示 Windows 隐藏的图标"
+ "Ausgeblendete Symbole von Windows anzeigen": "显示 Windows 隐藏的图标",
+ "Nicht kopiert: der Inhalt der Zwischenablage würde überschrieben und ließe sich nicht wiederherstellen. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken": "未复制：剪贴板里的内容会被覆盖且无法恢复。要翻译，请自己复制选中文本，再按一次快捷键"
 }

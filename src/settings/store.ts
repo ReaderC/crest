@@ -28,7 +28,7 @@ import { normalizeRainRadius, type RainRadius } from "../features/weather/rain";
 import { LYRIC_SOURCE_DEFAULTS, normalizeSources, type LyricSourceSetting } from "../features/now-playing/lyricSources";
 import { normalizeSearch, type SearchSetting } from "../features/overview/search";
 import { TASKBAR_DEFAULTS, normalizeTaskbar, type TaskbarSettings } from "../features/taskbar/model";
-import { CARD_MAXES, CARD_SPEEDS } from "../features/translate/logic";
+import { CARD_MAXES, CARD_SPEEDS } from "../features/translate/cardLimits";
 import { normalizeCloudflare, type CloudflareZone } from "../features/cloudflare/cloudflare";
 import { WALLPAPER_DEFAULTS, normalizeWallpapers, type WallpaperSettings } from "../features/wallpapers/model";
 

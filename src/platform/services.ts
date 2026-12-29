@@ -2217,6 +2217,8 @@ export interface HotkeyConfig {
   translateSelection: string;
   /** Read the selection through UI Automation before copying it (clipboard.rs). */
   translateUia: boolean;
+  /** A hidden notch still answers the selection shortcut with a card (the notch is off, its alerts wanted, no hide rule): Rust decides before reading. */
+  translateAlerts: boolean;
   /** The tools' own shortcuts: each opens the notch on its tool (shell.rs). */
   tools: { id: string; keys: string }[];
   openLabel: string;

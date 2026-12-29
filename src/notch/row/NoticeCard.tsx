@@ -289,6 +289,10 @@ function ScrollLifetimeLine({ tint, lifetimeMs, clockElapsedMs, scrollElapsedMs,
 
 function CardBody({ spec, column, textW, tint }: { spec: CardSpec; column: number; textW: number; tint: string }) {
   const [hovered, setHovered] = useState(false);
+  // The scrolling text rests only under the pointer on the text itself, as it always
+  // did: hovering a card's buttons (an agent question's answers) must not stop it.
+  // The whole-card hover above is for a card's own clock (onHover), nothing else.
+  const [textHovered, setTextHovered] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   const id = useId();
   const onHover = useRef(spec.onHover);
@@ -356,9 +360,14 @@ function CardBody({ spec, column, textW, tint }: { spec: CardSpec; column: numbe
             {spec.icon}
           </span>
         )}
-        <span className="flex min-w-0 flex-col justify-center" style={{ width: column }}>
+        <span
+          className="flex min-w-0 flex-col justify-center"
+          style={{ width: column }}
+          onPointerEnter={() => setTextHovered(true)}
+          onPointerLeave={() => setTextHovered(false)}
+        >
           <span dir="auto" className="truncate text-footnote font-semibold text-label">{spec.title}</span>
-          {spec.text && <CardText text={spec.text} textWidth={textW} width={column} read={!!spec.read} speed={spec.speed} busy={spec.busy} paused={spec.hoverScrolls ? false : hovered} stay={!!spec.hoverScrolls} elapsedMs={spec.scrollElapsedMs ?? spec.elapsedMs} />}
+          {spec.text && <CardText text={spec.text} textWidth={textW} width={column} read={!!spec.read} speed={spec.speed} busy={spec.busy} paused={spec.hoverScrolls ? false : textHovered} stay={!!spec.hoverScrolls} elapsedMs={spec.scrollElapsedMs ?? spec.elapsedMs} />}
         </span>
       </button>
       {spec.actions && <span className="flex shrink-0 items-center gap-1.5">{spec.actions}</span>}
@@ -379,7 +388,7 @@ function CardBody({ spec, column, textW, tint }: { spec: CardSpec; column: numbe
             onTailStart={spec.onTailStart}
           />
         ) : (
-          <LifetimeLine ms={spec.lifetimeMs} elapsedMs={spec.elapsedMs ?? 0} tint={tint} paused={hovered} />
+          <LifetimeLine ms={spec.lifetimeMs} elapsedMs={spec.elapsedMs ?? 0} tint={tint} paused={spec.onHover ? hovered : textHovered} />
         )
       ) : (
         <motion.span

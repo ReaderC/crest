@@ -2609,7 +2609,7 @@
  "Übersetzung in der Notch": "ノッチ内の翻訳",
  "Im Terminal wird nicht kopiert, damit Strg+C nichts abbricht. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "ターミナルでは自動でコピーしません。Ctrl+C で実行中のコマンドを中断しないためです。翻訳する場合は自分でコピーしてツールに貼り付けてください",
  "Die Zwischenablage enthält ein Bild oder Dateien; Kopieren würde sie überschreiben, also wurde nicht kopiert. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken": "クリップボードには画像またはファイルがあります。コピーすると上書きされるため、自動ではコピーしませんでした。翻訳するには、選択したテキストを自分でコピーして、もう一度ショートカットを押してください",
- "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt — außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert.": "Windows のアクセシビリティで直接読み取り、クリップボードは使いません。失敗した場合はコピーしてクリップボードの元のテキストを戻します。ただしターミナル内、クリップボードに画像やファイルがある場合、何も選択されていない場合はコピーしません。",
+ "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt — außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren.": "Windows のアクセシビリティで直接読み取り、クリップボードは使いません。失敗した場合はコピーしてクリップボードの元のテキストを戻します。ただしターミナル内、クリップボードに画像やファイルがある場合、何も選択されていない場合はコピーしません。選択範囲が Windows のクリップボード履歴に残ることがあり、それまであった内容の書式は失われます。",
  "Nicht voreingestellt: erst ein Kürzel wählen, dann übersetzt es die Auswahl in der geschlossenen Notch, auch bei ausgeschaltetem Werkzeug. Löschen schaltet es aus.": "既定では未設定です。まずショートカットを選ぶと、閉じたノッチで選択範囲を翻訳します。ツールがオフでも使えます。削除すると無効になります。",
  "Nichts markiert. Zum Übersetzen Text markieren und das Kürzel erneut drücken": "何も選択されていません。翻訳するにはテキストを選択して、もう一度ショートカットを押してください",
  "Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen": "パスワード欄は自動で読み取りません。翻訳する場合は自分でコピーし、設定で「翻訳」ツールをオンにして、そこに貼り付けてください",
@@ -2618,5 +2618,6 @@
  "Kein Übersetzer bereit: in den Einstellungen unter „Übersetzen“ einen Anbieter einschalten oder das Werkzeug einschalten und ein Modell laden": "翻訳エンジンがありません：設定の「翻訳」でプロバイダーをオンにするか、ツールをオンにしてモデルをダウンロードしてください",
  "Ganze Übersetzung im Werkzeug öffnen": "ツールで訳文全体を開く",
  "Im Werkzeug öffnen": "ツールで開く",
- "Ausgeblendete Symbole von Windows anzeigen": "Windows の隠れているアイコンを表示"
+ "Ausgeblendete Symbole von Windows anzeigen": "Windows の隠れているアイコンを表示",
+ "Nicht kopiert: der Inhalt der Zwischenablage würde überschrieben und ließe sich nicht wiederherstellen. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken": "コピーしませんでした。クリップボードの内容が上書きされ、元に戻せなくなります。翻訳するには、選択範囲を自分でコピーしてショートカットをもう一度押してください"
 }

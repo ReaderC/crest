@@ -24,7 +24,7 @@ import { waterDue } from "../../features/water/store";
 import { waterNotice } from "../../features/water/WaterNotice";
 import { breakShown } from "../../features/breaks/store";
 import { breaksNotice } from "../../features/breaks/BreakNotice";
-import { pauseSelectionCard, selectionCard } from "../../features/translate/selection";
+import { pauseSelectionCard, selectionCard } from "../../features/translate/card";
 import { selectionNotice } from "../../features/translate/SelectionNotice";
 import { calendarDue } from "../../features/calendar/store";
 import { calendarNotice } from "../../features/calendar/CalendarNotice";

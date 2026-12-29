@@ -17,7 +17,7 @@ import { topNotice } from "./notices";
 import { partTool } from "./parts";
 import { asks, popping } from "../../features/notices/store";
 import { askColumn } from "../../features/notices/AskNotice";
-import { pauseSelectionCard, selectionCard } from "../../features/translate/selection";
+import { pauseSelectionCard, selectionCard } from "../../features/translate/card";
 import { usePresenting } from "../../features/privacy/store";
 import { selectionColumn } from "../../features/translate/SelectionNotice";
 import { AppIcon } from "../../features/notices/NoticePop";
