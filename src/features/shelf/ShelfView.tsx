@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowSquareOut,
@@ -34,6 +34,7 @@ import { usePresenting } from "../privacy/store";
 import { wheelSideways } from "../window/panel";
 import { HUE_PALETTE } from "../themes/themes";
 import { Redacted } from "../../ui/controls";
+import { useDragOut } from "../../ui/dragOut";
 
 /*
  * Shelf: put files on the notch and later open them with one click, show them in Explorer,
@@ -53,9 +54,6 @@ import { Redacted } from "../../ui/controls";
  */
 const shelf = createStore<ShelfItem[]>([], { persist: "shelf" });
 shelf.set(normalizeItems);
-
-/** Movement in px before a press on a card becomes a drag. */
-const DRAG_START = 6;
 
 /** Puts files at the front of the Shelf (also used by Capture for new screenshots). */
 export function addToShelf(paths: string[]) {
@@ -133,8 +131,6 @@ export function ShelfView() {
   const [rawSel, setSel] = useState<Selection>(NONE);
   const order = items.map(keyOf);
   const sel = prune(rawSel, order);
-  const press = useRef<{ x: number; y: number; key: string } | null>(null);
-  const swallowClick = useRef(false);
 
   usePasteFiles(() => void pasteTextFallback().then((ok) => !ok && flash(setNothing)));
 
@@ -233,29 +229,15 @@ export function ShelfView() {
     setSelecting(false);
   };
 
-  // Drag out: press, move a few px with the button held, then Windows takes over until the drop.
-  const onPointerDown = (e: PointerEvent, key: string) => {
-    swallowClick.current = false;
-    press.current = e.button === 0 ? { x: e.clientX, y: e.clientY, key } : null;
-  };
-  const onPointerMove = (e: PointerEvent) => {
-    const p = press.current;
-    if (!p || !(e.buttons & 1) || Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_START) return;
-    press.current = null;
-    swallowClick.current = true;
-    const { paths, text } = dragPayload(items, dragKeys(sel, p.key));
-    if (!paths.length && text === null) return;
-    draggingOut.set(true);
-    void shelfDragOut(paths, text)
-      .catch((e: unknown) => fail(e, t("Ziehen fehlgeschlagen")))
-      // The drop back on the notch reaches the page a moment after the drag ends.
-      .finally(() => setTimeout(() => draggingOut.set(false), 500));
-  };
+  const dragOut = useDragOut((key: string) => {
+    const { paths, text } = dragPayload(items, dragKeys(sel, key));
+    if (!paths.length && text === null) return null;
+    return shelfDragOut(paths, text).catch((e: unknown) => fail(e, t("Ziehen fehlgeschlagen")));
+  });
 
   // Modifier clicks and select mode pick cards instead of opening or copying them.
   const onClickCapture = (e: MouseEvent, key: string) => {
-    if (swallowClick.current) {
-      swallowClick.current = false;
+    if (dragOut.swallowClick()) {
       e.stopPropagation();
       return;
     }
@@ -368,9 +350,7 @@ export function ShelfView() {
                 animate={{ opacity: 1, transform: "scale(1)" }}
                 exit={{ opacity: 0, transform: "scale(0.94)", transition: fade }}
                 className="group relative h-full w-[112px] shrink-0"
-                onPointerDown={(e) => onPointerDown(e, key)}
-                onPointerMove={onPointerMove}
-                onPointerUp={() => (press.current = null)}
+                {...dragOut.handlers(key)}
                 onClickCapture={(e) => onClickCapture(e, key)}
                 role="option"
                 aria-selected={on}

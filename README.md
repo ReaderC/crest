@@ -178,7 +178,7 @@ Every tool below lives in the same notch, and on Windows the taskbar can carry t
 
 - **To-dos** with projects, due times and reminders. Type "call Marco tomorrow 9am" and the task gets the time (in English and Italian).
 - **Notes** saved as you type, and a **Scratchpad** with syntax colouring for code.
-- **Clipboard** history of text, links, images and files, never written to disk. Small chips decode a JWT, a Unix time, Base64, JSON or a link full of tracking.
+- **Clipboard** history of text, links, images and files, kept in memory; on Windows, drag an entry out into another app. Small chips decode a JWT, a Unix time, Base64, JSON or a link full of tracking.
 - **Shelf** to park files by dropping them on the notch, and **Send to phone**: scan a QR code and the phone downloads them from your PC over your own network.
 - **Prompter**: a teleprompter that scrolls your script at the speed you set, with a mirror mode.
 

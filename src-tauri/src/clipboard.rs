@@ -2,7 +2,8 @@
 //!
 //! A thread polls `GetClipboardSequenceNumber` (cheap, no window needed; on a Mac the pasteboard's change count) and
 //! reads the content on every change. Password manager content is skipped.
-//! History lives in memory only and is empty after a restart (privacy).
+//! History lives in memory only and is empty after a restart (privacy). Only a picture dragged out gets a file,
+//! for as long as its entry stays in the history (clip_drag.rs).
 
 use std::future::Future;
 use std::io::Cursor;
@@ -32,7 +33,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INP
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
-use crate::now_ms;
+use crate::{clip_drag, now_ms};
 
 // The Win32 name on a Mac too, so the call sites below are the same on both.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -353,6 +354,28 @@ fn ctrl_v() -> [INPUT; 4] {
     [key(VK_CONTROL, Default::default()), key(VK_V, Default::default()), key(VK_V, KEYEVENTF_KEYUP), key(VK_CONTROL, KEYEVENTF_KEYUP)]
 }
 
+/// Drags entry `id` out into another app, as a shelf card (shelf.rs): files as they are, a text whole, a picture as a PNG
+/// file (clip_drag.rs). Resolves once it is dropped or cancelled.
+#[cfg(windows)]
+#[tauri::command]
+pub async fn clipboard_drag_out(id: u64, window: WebviewWindow, app: AppHandle, state: State<'_, ClipboardState>) -> Result<(), String> {
+    use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK};
+    let content = state.entries.lock().unwrap().iter().find(|e| e.id == id).map(|e| e.content.clone()).ok_or("Entry not found")?;
+    let (paths, text, effects) = match content {
+        Content::Text(text) => (vec![], Some(text), DROPEFFECT_COPY | DROPEFFECT_LINK),
+        Content::Files(files) => (files.iter().map(|p| p.display().to_string()).collect(), None, DROPEFFECT_COPY | DROPEFFECT_LINK),
+        Content::Image(img) => {
+            let path = tauri::async_runtime::spawn_blocking(move || clip_drag::write(&clip_drag::root(), id, &img.png))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            // Copy only: a link would point at a file that goes with the history.
+            (vec![path.display().to_string()], None, DROPEFFECT_COPY)
+        }
+    };
+    crate::shelf::drag_out(paths, text, effects, window, app).await
+}
+
 #[tauri::command]
 pub fn clipboard_delete(id: u64, app: AppHandle, state: State<'_, ClipboardState>) {
     state.entries.lock().unwrap().retain(|e| e.id != id);
@@ -501,14 +524,7 @@ pub async fn clipboard_paste_files(app: tauri::AppHandle) -> Result<Vec<String>,
         let rgba = image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned()).ok_or("Cannot read image")?;
         let dir = pictures.join("Crest");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let stamp = local_stamp();
-        let mut path = dir.join(format!("Pasted {stamp}.png"));
-        for n in 2.. {
-            if !path.exists() {
-                break;
-            }
-            path = dir.join(format!("Pasted {stamp} ({n}).png"));
-        }
+        let path = clip_drag::free_path(&dir, &format!("Pasted {}", local_stamp()));
         rgba.save(&path).map_err(|e| e.to_string())?;
         Ok(vec![path.display().to_string()])
     })
@@ -531,6 +547,9 @@ fn local_stamp() -> String {
 
 pub fn spawn(app: AppHandle) {
     thread::spawn(move || {
+        // What a crash left behind.
+        #[cfg(windows)]
+        clip_drag::prune(&clip_drag::root(), |_| false);
         let formats = PrivateFormats::register();
         let state = app.state::<ClipboardState>();
         // Ignore whatever is already in the clipboard at startup.
@@ -788,7 +807,13 @@ fn items(state: &ClipboardState) -> Vec<ClipItem> {
     state.entries.lock().unwrap().iter().map(|e| e.item.clone()).collect()
 }
 
+/// Runs after every change of the history.
 fn emit(app: &AppHandle, state: &ClipboardState) {
+    #[cfg(windows)]
+    {
+        let ids: Vec<u64> = state.entries.lock().unwrap().iter().map(|e| e.id).collect();
+        clip_drag::prune(&clip_drag::root(), |id| ids.contains(&id));
+    }
     let _ = app.emit("clipboard://update", items(state));
 }
 
