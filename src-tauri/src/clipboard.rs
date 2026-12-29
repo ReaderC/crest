@@ -581,6 +581,15 @@ enum Pw {
 // their tests run off Windows too; only gathering the strings needs UI Automation.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn says_password(text: &str, loose: bool) -> bool {
+    says_password_mode(text, if loose { 1 } else { 0 })
+}
+
+/// Mode 0: a name or label, judged strictly. Mode 1: a field's own automation id / class,
+/// where a bare "pass" token also tells. Mode 2: a wrapper's automation id / class, where
+/// neither does. The one-time-code tokens count only in mode 0: a hashed CSS class such as
+/// GitHub's `___uyOtp` splits into an "otp" token, and an identifier carrying one says
+/// nothing about the field — a TOTP field is named by its label, not its class.
+fn says_password_mode(text: &str, mode: u8) -> bool {
     let lower = text.to_lowercase();
     const WORDS: &[&str] = &["密码", "密碼", "验证码", "驗證碼", "認証コード", "인증번호", "パスワード", "비밀번호", "пароль", "mot de passe", "contraseña", "senha", "wachtwoord", "hasło", "heslo", "jelszó", "şifre", "รหัสผ่าน"];
     if WORDS.iter().any(|w| lower.contains(w)) {
@@ -589,7 +598,7 @@ fn says_password(text: &str, loose: bool) -> bool {
     // Tokens split on punctuation and camel humps, so "loginPasswordInput" and "pwd-box" both tell.
     let mut token = String::new();
     let mut prev_lower = false;
-    let check = |token: &str| matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode" | "totp" | "otp") || (loose && token == "pass");
+    let check = |token: &str| matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode") || (mode == 0 && matches!(token, "totp" | "otp")) || (mode == 1 && token == "pass");
     for c in text.chars() {
         if c.is_alphanumeric() {
             if c.is_uppercase() && prev_lower && check(&token.to_lowercase()) {
@@ -632,7 +641,7 @@ fn field_says_password(strict: &[&str], loose: &[&str]) -> bool {
 /// length, still never the loose "pass" token, and never help, description or aria text. Pure.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn container_says_password(name: &str, automation_id: &str, class_name: &str) -> bool {
-    label_says_password(name) || says_password(automation_id, false) || says_password(class_name, false)
+    label_says_password(name) || says_password_mode(automation_id, 2) || says_password_mode(class_name, 2)
 }
 
 /// Whether an IsPassword variant is an answer at all: only VT_BOOL (11) is. VT_EMPTY (the Ex query
@@ -2341,6 +2350,9 @@ mod tests {
         assert!(!container_says_password("This page explains how to choose a strong password and keep your account safe", "", ""), "a long container name is page prose");
         assert!(container_says_password("This page explains how to choose a strong password and keep your account safe", "password-wrap", ""), "an identifier still tells");
         assert!(!container_says_password("", "pass-wrap", ""), "no loose token on a wrapper");
+        // A hashed CSS class splitting into an "otp" token names nothing (GitHub's heading).
+        assert!(!says_password("Primer_Brand__Heading--5___uyOtp", true));
+        assert!(!container_says_password("", "", "Primer_Brand__Heading--5___uyOtp"));
         assert!(!container_says_password("聊天记录", "", ""));
     }
 
