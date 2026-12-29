@@ -1639,6 +1639,10 @@ export const taskbar = {
   jumpOpen: (token: number, id: number): Promise<void> => (isNative ? invoke("taskbar_jump_open", { token, id }) : Promise.resolve()),
   /** The files and folders Windows recorded as opened last, newest first, each opened with jumpOpen; rejects "off" while Windows keeps no list, "failed". The bar only. */
   recent: (): Promise<JumpList> => (isNative ? invoke<JumpList>("taskbar_recent") : Promise.resolve(SAMPLE_RECENT)),
+  /** Whether Windows 11's own hidden-icons overflow button is reachable on Explorer's taskbar. */
+  nativeTrayAvailable: (): Promise<boolean> => (isNative ? invoke<boolean>("taskbar_tray_native_available") : Promise.resolve(false)),
+  /** Opens Windows 11's own hidden-icons overflow flyout via Explorer's button; false when unavailable. */
+  nativeTray: (): Promise<boolean> => (isNative ? invoke<boolean>("taskbar_tray_native") : Promise.resolve(false)),
   /** The tray's icons as Rust last listed them: none while Crest's tray does not run. */
   tray: (): Promise<TrayState> => (isNative ? invoke<TrayState>("taskbar_tray") : Promise.resolve({ icons: [] })),
   /** The tray's icons each time they change, at most every 250 ms; Rust sends them to every bar. */

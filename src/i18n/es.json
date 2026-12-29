@@ -2590,5 +2590,6 @@
  "Verschlüsselte Dateien anderer Apps werden nicht unterstützt": "No se admiten archivos cifrados de otras aplicaciones",
  "Zu viele Einträge in der Datei": "Demasiadas entradas en el archivo",
  "{n} nicht importiert (nicht unterstützt oder ungültig)": "{n} no importados (no compatibles o no válidos)",
- "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "Solo se importan nombres, usuarios, contraseñas y códigos 2FA. Las notas, las direcciones web y los demás campos se quedan solo en el archivo. Elimina el archivo sin cifrar cuando ya no lo necesites."
+ "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "Solo se importan nombres, usuarios, contraseñas y códigos 2FA. Las notas, las direcciones web y los demás campos se quedan solo en el archivo. Elimina el archivo sin cifrar cuando ya no lo necesites.",
+ "Ausgeblendete Symbole von Windows anzeigen": "Mostrar iconos ocultos de Windows"
 }

@@ -67,7 +67,7 @@ import { PreviewCard } from "./Preview";
 import { RecentMenu } from "./RecentMenu";
 import { Status } from "./Status";
 import { SYS_INFO, SysButton } from "./SysItems";
-import { Tray, TrayDrop, trayLeave } from "./Tray";
+import { Tray, TrayDrop, TrayMoreMenu, trayLeave } from "./Tray";
 import { openUnread } from "./UnreadFaces";
 import { useAppFit } from "./useAppFit";
 import { useAutoHide } from "./useAutoHide";
@@ -89,7 +89,7 @@ export const primary = !isNative || getCurrentWebviewWindow().label === "taskbar
  * folder's, a folder's own, the Crest menu, the Recycle Bin's, the files opened last, the drives Eject can eject, the hotspot's, or a
  * widget's own.
  */
-type Menu = { kind: "app" | "list" | "window" | "group" | "move" | "folder"; b: BarButton } | { kind: "crest" } | { kind: "recycle" } | { kind: "recent" } | { kind: "eject" } | { kind: "hotspot" } | { kind: "widget"; id: PartId };
+type Menu = { kind: "app" | "list" | "window" | "group" | "move" | "folder"; b: BarButton } | { kind: "crest" } | { kind: "tray" } | { kind: "recycle" } | { kind: "recent" } | { kind: "eject" } | { kind: "hotspot" } | { kind: "widget"; id: PartId };
 /** An open menu, the button it opened from (null: a right click beside the buttons) and the span it opens over, CSS px. */
 type OpenMenu = Menu & { anchor: Element | null; x: number; w: number };
 /** The open preview card: the app's button, the span it opens over, CSS px, and whether a rest on the button or a click opened it. */
@@ -953,8 +953,8 @@ export function TaskbarWindow() {
           tile={tilesFor(visible.length + 1)}
           tiles={tiles}
           more={trayMore}
-          // No menu of its own, as a widget: the Crest menu over the pointer.
-          onMenu={(e) => setMenu({ kind: "crest", anchor: null, x: e.clientX, w: 0 })}
+          // On Windows 11 with Explorer's overflow button available, offers "Show Windows' hidden icons" above the Crest menu (#182).
+          onMenu={(e) => toggle({ kind: "tray" }, e.currentTarget)}
         />
       );
     }
@@ -1147,7 +1147,9 @@ export function TaskbarWindow() {
               title={
                 menu.kind === "crest"
                   ? t("Crest-Menü")
-                  : menu.kind === "recycle"
+                  : menu.kind === "tray"
+                    ? t("Ausgeblendete Symbole anzeigen")
+                    : menu.kind === "recycle"
                     ? t("Papierkorb")
                     : menu.kind === "recent"
                       ? t("Zuletzt geöffnet")
@@ -1168,6 +1170,8 @@ export function TaskbarWindow() {
             >
               {menu.kind === "crest" ? (
                 <CrestMenu close={closeMenu} />
+              ) : menu.kind === "tray" ? (
+                <TrayMoreMenu close={closeMenu} />
               ) : menu.kind === "recycle" ? (
                 <RecycleMenu close={closeMenu} anchor={menu.anchor instanceof HTMLElement ? spanOf(menu.anchor) : { x: menu.x, w: menu.w }} />
               ) : menu.kind === "recent" ? (

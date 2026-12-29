@@ -388,6 +388,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         return LRESULT(0);
     }
     if msg != 0 && msg == TASKBAR_CREATED.load(Ordering::SeqCst) {
+        // Explorer restarted: end any active native hidden-icons pause immediately (#182).
+        tray::end_native_panel();
         if !explorer::on_taskbar_created() {
             defer(|pending| pending.created = true);
         }
@@ -410,13 +412,14 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, obj
     if object != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 {
         return;
     }
-    if event == EVENT_OBJECT_SHOW && !explorer::on_show(hwnd) {
+    if (event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_UNCLOAKED) && !explorer::on_show(hwnd) {
         defer(|pending| {
             if !pending.shown.contains(&hwnd) {
                 pending.shown.push(hwnd);
             }
         });
     }
+    tray::on_native_event(event, hwnd);
     tasks::on_event(event, hwnd);
     search::on_event(event, hwnd);
     genie::triggers::on_event(event, hwnd, || tasks::listable(hwnd, unsafe { windows::Win32::System::Threading::GetCurrentProcessId() }));

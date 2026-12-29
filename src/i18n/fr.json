@@ -2590,5 +2590,6 @@
  "Verschlüsselte Dateien anderer Apps werden nicht unterstützt": "Les fichiers chiffrés d'autres applications ne sont pas pris en charge",
  "Zu viele Einträge in der Datei": "Trop d'entrées dans le fichier",
  "{n} nicht importiert (nicht unterstützt oder ungültig)": "{n} non importés (non pris en charge ou invalides)",
- "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "Seuls les noms, noms d'utilisateur, mots de passe et codes 2FA sont importés. Les notes, adresses web et autres champs restent uniquement dans le fichier. Supprimez le fichier non chiffré lorsque vous n'en avez plus besoin."
+ "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "Seuls les noms, noms d'utilisateur, mots de passe et codes 2FA sont importés. Les notes, adresses web et autres champs restent uniquement dans le fichier. Supprimez le fichier non chiffré lorsque vous n'en avez plus besoin.",
+ "Ausgeblendete Symbole von Windows anzeigen": "Afficher les icônes cachées de Windows"
 }

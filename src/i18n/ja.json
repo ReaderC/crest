@@ -2590,5 +2590,6 @@
  "Verschlüsselte Dateien anderer Apps werden nicht unterstützt": "他のアプリの暗号化ファイルには対応していません",
  "Zu viele Einträge in der Datei": "ファイル内の項目が多すぎます",
  "{n} nicht importiert (nicht unterstützt oder ungültig)": "{n} 件はインポートされませんでした（非対応または無効）",
- "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "インポートされるのは、名前、ユーザー名、パスワード、2FA コードだけです。メモ、Web アドレス、その他のフィールドはファイルにのみ残ります。不要になったら暗号化されていないファイルを削除してください。"
+ "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "インポートされるのは、名前、ユーザー名、パスワード、2FA コードだけです。メモ、Web アドレス、その他のフィールドはファイルにのみ残ります。不要になったら暗号化されていないファイルを削除してください。",
+ "Ausgeblendete Symbole von Windows anzeigen": "Windows の隠れているアイコンを表示"
 }
