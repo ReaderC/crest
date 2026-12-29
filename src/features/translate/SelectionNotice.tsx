@@ -56,13 +56,11 @@ export function selectionNotice(card: SelectionCard, max: number) {
       actions: (
         <span className="flex items-center gap-1.5">
           {!busy && <CopyButton card={card} />}
-          {(
-            <ExpandButton
+          <ExpandButton
               // An error card opens on the whole failure, not a translation: its label says no more than that.
               label={card.state === "done" && card.truncated ? t("Ganze Übersetzung im Werkzeug öffnen") : t("Im Werkzeug öffnen")}
               onClick={() => openSelection(card)}
-            />
-          )}
+          />
           <NoticeButton label={t("Schließen")} onClick={() => dismissSelection()}>
             <X size={12} weight="bold" />
           </NoticeButton>
@@ -135,7 +133,8 @@ function openSelection(card: SelectionCard) {
   pendingSelection.set(pendingFromCard({ ...card, state: card.state }));
   selectionPanel.set(true);
   // A busy card stays: dismissing it would cancel the run whose answer the panel is
-  // waiting for. It is hidden behind the open panel and lands in the pending state.
+  // waiting for. It is hidden behind the open panel and lands in the pending state;
+  // closing the panel first leaves the run going and its answer comes back as a card.
   if (card.state !== "busy") dismissSelection();
   openOn("translate");
 }
@@ -158,7 +157,7 @@ export function selectionColumn(card: SelectionCard): { w: number; h: number; dr
  */
 function SelectionColumnButton({ card }: { card: SelectionCard }) {
   const busy = card.state === "busy";
-  const label = busy ? card.text : card.text;
+  const label = card.text;
   const root = useRef<HTMLButtonElement>(null);
   const id = useId();
   useEffect(() => {

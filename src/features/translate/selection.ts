@@ -67,7 +67,7 @@ function finishTranslateCard(id: number, text: string, via: Via) {
   // Expanded into the panel while busy: the answer lands there too, unless the source
   // was edited meanwhile (then it is the panel's own translation to make).
   const pending = pendingSelection.get();
-  if (pending?.id === id && pending.source === card.source && !pending.text && !pending.stale)
+  if (pending?.id === id && pending.source === card.source && !pending.text && !pending.stale && !pending.error)
     pendingSelection.set({ ...pending, text, via, stale: false });
   outcomeCard(id, card.source, "done", text, via);
 }
@@ -77,7 +77,7 @@ function failTranslateCard(id: number, text: string) {
   const card = selectionCard.get();
   if (card?.id !== id || card.state !== "busy") return;
   const pending = pendingSelection.get();
-  if (pending?.id === id && pending.source === card.source && !pending.text && !pending.stale)
+  if (pending?.id === id && pending.source === card.source && !pending.text && !pending.stale && !pending.error)
     pendingSelection.set({ ...pending, error: text, stale: false });
   outcomeCard(id, card.source, "error", text);
 }

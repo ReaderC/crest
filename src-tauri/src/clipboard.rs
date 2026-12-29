@@ -588,8 +588,9 @@ fn says_password(text: &str, loose: bool) -> bool {
 /// where a bare "pass" token also tells. Mode 2: a wrapper's automation id / class, where
 /// neither does. The "otp" token counts only in mode 0: a hashed CSS class such as
 /// GitHub's `___uyOtp` splits into an "otp" token, and an identifier carrying one says
-/// nothing about the field. "totp" is specific enough to count in an identifier too —
-/// Bitwarden's field carries it as its automation id and no label at all.
+/// nothing about the field. "totp" is specific enough to count in the field's own
+/// automation id or class (mode 1) — Bitwarden's field carries it there and no label
+/// at all — but not in a wrapper's (mode 2), which names the panel, not the field.
 fn says_password_mode(text: &str, mode: u8) -> bool {
     let lower = text.to_lowercase();
     const WORDS: &[&str] = &["密码", "密碼", "验证码", "驗證碼", "認証コード", "인증번호", "パスワード", "비밀번호", "пароль", "mot de passe", "contraseña", "senha", "wachtwoord", "hasło", "heslo", "jelszó", "şifre", "รหัสผ่าน"];
@@ -1650,7 +1651,8 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
                 // clipboard held at first sight must not abandon the restore with the selection
                 // left to be recorded as the user's own copy.
                 let expected = first_seen_copy(Duration::from_millis(200));
-                if expected.is_none() {
+                if expected.is_none() && unsafe { GetForegroundWindow() }.0 as isize == front
+                    && !crate::vault::secret_on_clipboard() {
                     if let Some(before) = before.as_deref().filter(|b| !b.is_empty()) {
                         let _ = crate::vault::copy_private(before, false);
                     }
@@ -1714,7 +1716,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
             // cleared it (WeChat's first round can leave only empty text), and leaving
             // it empty loses what was there before. With nothing readable on it now,
             // putting `before` back covers nothing of the user's.
-            if first_seen_copy(Duration::from_millis(50)).is_none() {
+            if first_seen_copy(Duration::from_millis(50)).is_none() && !crate::vault::secret_on_clipboard() {
                 if let Some(before) = before.as_deref().filter(|b| !b.is_empty()) {
                     let _ = crate::vault::copy_private(before, false);
                 }
@@ -2386,6 +2388,10 @@ mod tests {
         assert!(!says_password("Primer_Brand__Heading--5___uyOtp", true));
         assert!(!container_says_password("", "", "Primer_Brand__Heading--5___uyOtp"));
         assert!(!container_says_password("聊天记录", "", ""));
+        // Bitwarden's field: no label, automation id "totp" — the field's own identifier
+        // counts, a wrapper's does not.
+        assert!(field_says_password(&[""], &["totp"]));
+        assert!(!container_says_password("", "", "totp-wrap"));
     }
 
     /// Only a VT_BOOL IsPassword variant is an answer: VT_EMPTY (0, a provider that does not
