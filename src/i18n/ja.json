@@ -2630,6 +2630,8 @@
  "ca. {mb} MB": "約{mb} MB",
  "Das Sprachpaket wurde nicht entfernt": "言語パックは削除されませんでした",
  "Das Sprachpaket wurde nicht installiert": "言語パックをインストールできませんでした",
+ "Die Komponente konnte nicht heruntergeladen werden: Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und es erneut versuchen.": "コンポーネントをダウンロードできませんでした。サーバーに接続できません。接続を確認して、もう一度お試しください。",
+ "Die Komponente konnte nicht heruntergeladen werden: Die heruntergeladenen Daten sind beschädigt. Bitte es erneut versuchen.": "コンポーネントをダウンロードできませんでした。ダウンロードしたデータが破損しています。もう一度お試しください。",
  "Die Komponente wurde nicht entfernt": "コンポーネントを削除できませんでした",
  "Die Komponente wurde nicht heruntergeladen": "コンポーネントをダウンロードできませんでした",
  "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat ebenfalls keinen Text erkannt": "領域内のテキストを認識できませんでした。拡張テキスト認識は利用できず、Windows OCR でもテキストを認識できませんでした",

@@ -2630,6 +2630,8 @@
  "ca. {mb} MB": "लगभग {mb} MB",
  "Das Sprachpaket wurde nicht entfernt": "भाषा पैक नहीं हटाया गया",
  "Das Sprachpaket wurde nicht installiert": "भाषा पैक इंस्टॉल नहीं हुआ",
+ "Die Komponente konnte nicht heruntergeladen werden: Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und es erneut versuchen.": "घटक डाउनलोड नहीं हो सका: सर्वर तक नहीं पहुँचा जा सकता। कृपया कनेक्शन जाँचें और फिर से प्रयास करें।",
+ "Die Komponente konnte nicht heruntergeladen werden: Die heruntergeladenen Daten sind beschädigt. Bitte es erneut versuchen.": "घटक डाउनलोड नहीं हो सका: डाउनलोड किया गया डेटा क्षतिग्रस्त है। कृपया फिर से प्रयास करें।",
  "Die Komponente wurde nicht entfernt": "घटक हटाया नहीं गया",
  "Die Komponente wurde nicht heruntergeladen": "घटक डाउनलोड नहीं हुआ",
  "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat ebenfalls keinen Text erkannt": "क्षेत्र में कोई टेक्स्ट नहीं पहचाना गया। उन्नत टेक्स्ट पहचान उपलब्ध नहीं है; Windows OCR ने भी कोई टेक्स्ट नहीं पहचाना",

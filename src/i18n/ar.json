@@ -2630,6 +2630,8 @@
  "ca. {mb} MB": "حوالي {mb} MB",
  "Das Sprachpaket wurde nicht entfernt": "لم تتم إزالة حزمة اللغة",
  "Das Sprachpaket wurde nicht installiert": "لم يتم تثبيت حزمة اللغة",
+ "Die Komponente konnte nicht heruntergeladen werden: Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und es erneut versuchen.": "تعذر تنزيل المكون: لا يمكن الوصول إلى الخادم. يرجى التحقق من الاتصال والمحاولة مرة أخرى.",
+ "Die Komponente konnte nicht heruntergeladen werden: Die heruntergeladenen Daten sind beschädigt. Bitte es erneut versuchen.": "تعذر تنزيل المكون: البيانات التي تم تنزيلها تالفة. يرجى المحاولة مرة أخرى.",
  "Die Komponente wurde nicht entfernt": "لم تتم إزالة المكوّن",
  "Die Komponente wurde nicht heruntergeladen": "لم يتم تنزيل المكوّن",
  "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat ebenfalls keinen Text erkannt": "لم يتم التعرف على أي نص في المنطقة. التعرف المحسّن على النص غير متاح؛ ولم يتعرف Windows OCR أيضًا على أي نص",

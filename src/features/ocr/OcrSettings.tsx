@@ -99,9 +99,24 @@ let packsCache: string[] | null = null;
 /**
  * A pack change or component change already running, across remounts of these rows: a store,
  * so a row that mounts again mid-change shows it busy and disabled instead of swallowing
- * the click. The value names the change ("pack:install:ja-JP", "component:remove").
+ * the click. The value names the change and its target ("pack:install:ja-JP",
+ * "component:download:v5"), so the busy label shows on that pack or model alone.
  */
 const ocrChange = createStore<string | null>(null);
+
+/**
+ * The last failed change per target ("pack:ja-JP", "component:v5"), across remounts: a
+ * download that fails while Settings is closed must still say why when it is opened again,
+ * instead of leaving a plain download button and no trace of the failure. The code is kept,
+ * not the sentence, so the text follows the interface language; a retry or a success clears it.
+ */
+const ocrErrors = createStore<Record<string, { code: string; remove: boolean }>>({});
+const setOcrError = (key: string, error: { code: string; remove: boolean } | null) =>
+  ocrErrors.set((all) => {
+    if (error) return { ...all, [key]: error };
+    const { [key]: _gone, ...rest } = all;
+    return rest;
+  });
 
 function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   // The settings search renders every page hidden for its index: that copy must not query
@@ -114,7 +129,7 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   };
   const changeBusy = ocrChange.use();
   const busy = changeBusy?.startsWith("pack:") ? changeBusy.slice(5) : null;
-  const [error, setError] = useState<string | null>(null);
+  const errors = ocrErrors.use();
   const [picked, setPicked] = useState("");
   const loads = useRef(0);
   const load = () => {
@@ -133,17 +148,11 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   const change = (tag: string, remove: boolean) => {
     if (ocrChange.get()) return;
     ocrChange.set(`pack:${remove ? "remove" : "install"}:${tag}`);
-    setError(null);
+    setOcrError(`pack:${tag}`, null);
     (remove ? capture.ocrRemove(tag) : capture.ocrInstall(tag))
       .then(load)
       .catch((e: unknown) => {
-        setError(
-          e === "busy"
-            ? t("Ein Sprachpaket wird bereits installiert oder entfernt")
-            : e === "cancelled"
-              ? t(remove ? "Deinstallation abgebrochen" : "Installation abgebrochen")
-              : t(remove ? "Das Sprachpaket wurde nicht entfernt" : "Das Sprachpaket wurde nicht installiert"),
-        );
+        setOcrError(`pack:${tag}`, { code: typeof e === "string" ? e : "failed", remove });
         // A failed or cancelled change may still have changed something (DISM running on
         // past its timeout): the list is read again either way.
         void load();
@@ -154,6 +163,14 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
   const missing = installed === null ? [] : OCR_PACKS.filter((pack) => !has(pack));
   const choice = OCR_PACKS.some((pack) => pack.tag === picked) ? picked : (missing[0]?.tag ?? OCR_PACKS[0].tag);
   const choiceInstalled = have.some((pack) => pack.tag === choice);
+  const failed = errors[`pack:${choice}`];
+  const error = failed
+    ? failed.code === "busy"
+      ? t("Ein Sprachpaket wird bereits installiert oder entfernt")
+      : failed.code === "cancelled"
+        ? t(failed.remove ? "Deinstallation abgebrochen" : "Installation abgebrochen")
+        : t(failed.remove ? "Das Sprachpaket wurde nicht entfernt" : "Das Sprachpaket wurde nicht installiert")
+    : null;
   return (
     <>
       {installed !== null && (
@@ -169,17 +186,18 @@ function OcrPacks({ nameOf }: { nameOf: (code: string) => string }) {
           <div className="flex flex-col items-end gap-1">
             <span className="text-caption text-label-2">{t("ca. {mb} MB", { mb: OCR_PACKS.find((pack) => pack.tag === choice)?.mb ?? 0 })}</span>
             <div className="flex flex-wrap items-center justify-end gap-2">
+              {/* The choice stays switchable while a pack installs: only the buttons wait,
+                  and the busy label sits on the pack actually changing. */}
               <Select
                 value={choice}
                 options={OCR_PACKS.map((pack) => ({ value: pack.tag, label: nameOf(pack.name) }))}
                 onChange={setPicked}
-                disabled={changeBusy !== null}
               />
               <Button disabled={changeBusy !== null || choiceInstalled} onClick={() => change(choice, false)}>
-                {busy?.startsWith("install:") ? t("Wird geladen …") : t("Laden")}
+                {busy === `install:${choice}` ? t("Wird geladen …") : t("Laden")}
               </Button>
               <Button disabled={changeBusy !== null || !choiceInstalled} onClick={() => change(choice, true)}>
-                {busy?.startsWith("remove:") ? t("Wird geladen …") : t("Entfernen")}
+                {busy === `remove:${choice}` ? t("Wird geladen …") : t("Entfernen")}
               </Button>
             </div>
           </div>
@@ -206,45 +224,55 @@ const statusCache = new Map<string, { state: "absent" | "ready"; bytes: number }
 function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5" | "v6") => void }) {
   const inIndex = useContext(SearchIndexContext);
   const [status, setStatusState] = useState<{ state: "absent" | "ready"; bytes: number } | null>(statusCache.get(model) ?? null);
-  const setStatus = (next: { state: "absent" | "ready"; bytes: number } | null) => {
-    if (next) statusCache.set(model, next);
-    setStatusState(next);
-  };
   const changeBusy = ocrChange.use();
   const busy = changeBusy !== null;
-  const ownBusy = changeBusy?.startsWith("component:") ?? false;
-  const [error, setError] = useState<string | null>(null);
+  // Only the model actually changing carries the busy label; the other keeps its plain
+  // button, disabled until the change ends (one component change at a time).
+  const ownBusy = changeBusy?.startsWith("component:") === true && changeBusy.endsWith(`:${model}`);
+  const failed = ocrErrors.use()[`component:${model}`];
+  const error = failed
+    ? failed.code === "in-use"
+      ? t("Die Komponente ist noch geladen; nach einem Neustart von Crest lässt sie sich entfernen")
+      : failed.code === "busy"
+        ? t("Eine Komponente wird bereits heruntergeladen oder entfernt")
+        : failed.code === "unavailable"
+          ? t("Die Komponente konnte nicht heruntergeladen werden: Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und es erneut versuchen.")
+          : failed.code === "checksum"
+            ? t("Die Komponente konnte nicht heruntergeladen werden: Die heruntergeladenen Daten sind beschädigt. Bitte es erneut versuchen.")
+            : t(failed.remove ? "Die Komponente wurde nicht entfernt" : "Die Komponente wurde nicht heruntergeladen")
+    : null;
   const [languages, setLanguages] = useState(false);
-  const loads = useRef(0);
-  const load = () => {
-    const mine = ++loads.current;
-    return capture.ppocrStatus(model).then(
-      (next) => mine === loads.current && setStatus(next),
-      () => mine === loads.current && setStatus({ state: "absent", bytes: 0 }),
-    );
+  // The model on show, for loads that finish after a switch: their result belongs to the
+  // model they read, so it lands in that model's cache and only on screen if still shown.
+  const shown = useRef(model);
+  shown.current = model;
+  const loads = useRef<Record<string, number>>({});
+  const load = (target: "v5" | "v6") => {
+    const mine = (loads.current[target] = (loads.current[target] ?? 0) + 1);
+    const settle = (next: { state: "absent" | "ready"; bytes: number }) => {
+      if (mine !== loads.current[target]) return;
+      statusCache.set(target, next);
+      if (shown.current === target) setStatusState(next);
+    };
+    return capture.ppocrStatus(target).then(settle, () => settle({ state: "absent", bytes: 0 }));
   };
   useEffect(() => {
     if (inIndex) return;
     setStatusState(statusCache.get(model) ?? null);
-    void load();
+    void load(model);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model]);
   const ready = status?.state === "ready";
   const change = (remove: boolean) => {
     if (ocrChange.get()) return;
-    ocrChange.set(`component:${remove ? "remove" : "download"}`);
-    setError(null);
-    (remove ? capture.ppocrRemove(model) : capture.ppocrDownload(model))
-      .then(load)
+    const target = model;
+    ocrChange.set(`component:${remove ? "remove" : "download"}:${target}`);
+    setOcrError(`component:${target}`, null);
+    (remove ? capture.ppocrRemove(target) : capture.ppocrDownload(target))
+      .then(() => load(target))
       .catch((e: unknown) => {
-        setError(
-          e === "in-use"
-            ? t("Die Komponente ist noch geladen; nach einem Neustart von Crest lässt sie sich entfernen")
-            : e === "busy"
-              ? t("Eine Komponente wird bereits heruntergeladen oder entfernt")
-              : t(remove ? "Die Komponente wurde nicht entfernt" : "Die Komponente wurde nicht heruntergeladen"),
-        );
-        void load();
+        setOcrError(`component:${target}`, { code: typeof e === "string" ? e : "failed", remove });
+        void load(target);
       })
       .finally(() => ocrChange.set(null));
   };
@@ -261,6 +289,9 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
         }
       >
         <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+          {/* The model choice stays switchable while a download runs: looking at the other
+              model changes nothing about the change in flight, whose state and error are
+              kept per model above. Only the download/remove button waits. */}
           <Select
             value={model}
             options={[
@@ -268,7 +299,6 @@ function EnhancedOcr({ model, onModel }: { model: "v5" | "v6"; onModel: (v: "v5"
               { value: "v6", label: "PP-OCRv6 small" },
             ]}
             onChange={(v) => onModel(v as "v5" | "v6")}
-            disabled={busy}
           />
           <Button onClick={() => setLanguages(true)}>{t("Sprachen")}</Button>
           {status !== null && !ready && (

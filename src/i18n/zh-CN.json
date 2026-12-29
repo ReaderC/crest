@@ -2630,6 +2630,8 @@
  "ca. {mb} MB": "约 {mb} MB",
  "Das Sprachpaket wurde nicht entfernt": "语言包未能卸载",
  "Das Sprachpaket wurde nicht installiert": "语言包未能安装",
+ "Die Komponente konnte nicht heruntergeladen werden: Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und es erneut versuchen.": "组件下载失败：无法连接服务器。请检查网络连接后重试。",
+ "Die Komponente konnte nicht heruntergeladen werden: Die heruntergeladenen Daten sind beschädigt. Bitte es erneut versuchen.": "组件下载失败：下载的数据已损坏。请重试。",
  "Die Komponente wurde nicht entfernt": "组件未能移除",
  "Die Komponente wurde nicht heruntergeladen": "组件未能下载",
  "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat ebenfalls keinen Text erkannt": "未在所选区域识别到文字。增强 OCR 不可用，Windows OCR 也未识别到文字",

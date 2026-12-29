@@ -2630,6 +2630,8 @@
  "ca. {mb} MB": "about {mb} MB",
  "Das Sprachpaket wurde nicht entfernt": "The language pack was not removed",
  "Das Sprachpaket wurde nicht installiert": "The language pack was not installed",
+ "Die Komponente konnte nicht heruntergeladen werden: Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und es erneut versuchen.": "The component could not be downloaded: the server cannot be reached. Please check the connection and try again.",
+ "Die Komponente konnte nicht heruntergeladen werden: Die heruntergeladenen Daten sind beschädigt. Bitte es erneut versuchen.": "The component could not be downloaded: the downloaded data is damaged. Please try again.",
  "Die Komponente wurde nicht entfernt": "The component was not removed",
  "Die Komponente wurde nicht heruntergeladen": "The component was not downloaded",
  "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat ebenfalls keinen Text erkannt": "No text recognised in the region. Enhanced text recognition is not available; Windows OCR recognised no text either",

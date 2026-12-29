@@ -2630,6 +2630,8 @@
  "ca. {mb} MB": "близько {mb} МБ",
  "Das Sprachpaket wurde nicht entfernt": "Мовний пакет не було видалено",
  "Das Sprachpaket wurde nicht installiert": "Мовний пакет не було встановлено",
+ "Die Komponente konnte nicht heruntergeladen werden: Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und es erneut versuchen.": "Не вдалося завантажити компонент: сервер недоступний. Перевірте підключення та спробуйте ще раз.",
+ "Die Komponente konnte nicht heruntergeladen werden: Die heruntergeladenen Daten sind beschädigt. Bitte es erneut versuchen.": "Не вдалося завантажити компонент: завантажені дані пошкоджено. Спробуйте ще раз.",
  "Die Komponente wurde nicht entfernt": "Компонент не було видалено",
  "Die Komponente wurde nicht heruntergeladen": "Компонент не було завантажено",
  "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat ebenfalls keinen Text erkannt": "Текст в області не розпізнано. Розширене розпізнавання тексту недоступне; Windows OCR також не розпізнав текст",

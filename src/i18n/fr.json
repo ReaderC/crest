@@ -2630,6 +2630,8 @@
  "ca. {mb} MB": "environ {mb} Mo",
  "Das Sprachpaket wurde nicht entfernt": "Le module linguistique n'a pas été supprimé",
  "Das Sprachpaket wurde nicht installiert": "Le module linguistique n’a pas été installé",
+ "Die Komponente konnte nicht heruntergeladen werden: Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und es erneut versuchen.": "Le composant n'a pas pu être téléchargé : le serveur est injoignable. Veuillez vérifier la connexion et réessayer.",
+ "Die Komponente konnte nicht heruntergeladen werden: Die heruntergeladenen Daten sind beschädigt. Bitte es erneut versuchen.": "Le composant n'a pas pu être téléchargé : les données téléchargées sont endommagées. Veuillez réessayer.",
  "Die Komponente wurde nicht entfernt": "Le composant n'a pas été supprimé",
  "Die Komponente wurde nicht heruntergeladen": "Le composant n'a pas été téléchargé",
  "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat ebenfalls keinen Text erkannt": "Aucun texte reconnu dans la zone. La reconnaissance de texte améliorée n'est pas disponible ; Windows OCR n'a reconnu aucun texte non plus",

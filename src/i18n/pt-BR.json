@@ -2630,6 +2630,8 @@
  "ca. {mb} MB": "cerca de {mb} MB",
  "Das Sprachpaket wurde nicht entfernt": "O pacote de idioma não foi removido",
  "Das Sprachpaket wurde nicht installiert": "O pacote de idioma não foi instalado",
+ "Die Komponente konnte nicht heruntergeladen werden: Der Server ist nicht erreichbar. Bitte die Verbindung prüfen und es erneut versuchen.": "Não foi possível baixar o componente: o servidor não pode ser alcançado. Verifique a conexão e tente novamente.",
+ "Die Komponente konnte nicht heruntergeladen werden: Die heruntergeladenen Daten sind beschädigt. Bitte es erneut versuchen.": "Não foi possível baixar o componente: os dados baixados estão danificados. Tente novamente.",
  "Die Komponente wurde nicht entfernt": "O componente não foi removido",
  "Die Komponente wurde nicht heruntergeladen": "O componente não foi baixado",
  "Kein Text im Bereich erkannt. Die erweiterte Texterkennung ist nicht verfügbar; Windows OCR hat ebenfalls keinen Text erkannt": "Nenhum texto reconhecido na região. O reconhecimento de texto aprimorado não está disponível; o Windows OCR também não reconheceu texto",
