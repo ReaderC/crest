@@ -417,8 +417,8 @@ impl Picture {
 
     fn rgba(self) -> Option<image::RgbaImage> {
         Some(match self {
-            Self::Png(png) => image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?.to_rgba8(),
-            Self::File(path) => image::open(path).ok()?.to_rgba8(),
+            Self::Png(png) => image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?.into_rgba8(),
+            Self::File(path) => image::open(path).ok()?.into_rgba8(),
         })
     }
 }
@@ -442,7 +442,7 @@ pub async fn clipboard_preview(id: u64, state: State<'_, ClipboardState>) -> Res
 
 /// What an image entry says in words: `what` "text" reads it with Windows' OCR, a line to a line; "qr" is the first QR code in it.
 /// None for an entry without a picture, or nothing of that kind in it. Errors: "unsupported" (OCR off Windows), "no-ocr",
-/// "failed", "unknown".
+/// "failed", "timeout", "unknown".
 #[tauri::command]
 pub async fn clipboard_read(id: u64, what: String, state: State<'_, ClipboardState>) -> Result<Option<String>, String> {
     let Some(picture) = Picture::of(&state, id) else { return Ok(None) };
@@ -459,8 +459,12 @@ fn qr_in(img: &image::RgbaImage) -> Option<String> {
 
 #[cfg(windows)]
 async fn ocr_text(picture: Picture) -> Result<Option<String>, String> {
-    let read = move || picture.rgba().ok_or_else(|| "failed".to_string()).and_then(|img| crate::capture::find::read_picture(&img));
-    let text = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())??;
+    let read = move || picture.rgba().ok_or_else(|| "failed".to_string()).and_then(crate::capture::find::read_picture);
+    // As in Find, a timed-out worker finishes on its own without holding the panel open.
+    let text = tokio::time::timeout(crate::capture::find::TIMEOUT, tauri::async_runtime::spawn_blocking(read))
+        .await
+        .map_err(|_| "timeout")?
+        .map_err(|e| e.to_string())??;
     Ok((!text.trim().is_empty()).then_some(text))
 }
 
@@ -846,7 +850,7 @@ mod tests {
     #[ignore]
     fn ocr_reads_a_screenshot_line_by_line() {
         let img = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/media/features/clipboard.png")).unwrap().to_rgba8();
-        let text = crate::capture::find::read_picture(&img).unwrap();
+        let text = crate::capture::find::read_picture(img).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines.contains(&"Clipboard") && lines.contains(&"Nothing copied yet"), "{text}");
     }
