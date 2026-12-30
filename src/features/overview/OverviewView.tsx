@@ -82,7 +82,8 @@ export function OverviewView() {
   // The list gets the rows left under the window's maximum (it scrolls past them).
   const others = (bright !== null ? BRIGHTNESS_ROW : 0) + (quick || scheduled || refused ? CONTROLS_ROW : 0);
   const rows = overviewDrawerRows({
-    drawer,
+    // The mixer's drawer waits for its first list: it would open on an empty row and then grow.
+    drawer: drawer === "mixer" && !mix.ready ? null : drawer,
     outputsCount: outputs.length,
     mixerAppsCount: mix.apps.length,
     hasSystem: !!mix.system,
@@ -121,7 +122,7 @@ export function OverviewView() {
         </div>
       )}
       {listOpen && <OutputList outputs={outputs} rows={rows} onPick={pick} />}
-      {mixerActive && <MixerList data={mix} rows={rows} />}
+      {mixerActive && mix.ready && <MixerList data={mix} rows={rows} />}
       {bright !== null && <BrightnessTile level={bright} busy={busy} hold={hold} onLevel={setBright} />}
       {quick && <QuickControls state={quick} reload={reloadQuick} powerButtons={overviewPowerButtons} />}
       {!quick && (scheduled || refused) && (
