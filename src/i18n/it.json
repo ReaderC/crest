@@ -2592,5 +2592,7 @@
  "Zu viele Einträge in der Datei": "Troppe voci nel file",
  "{n} nicht importiert (nicht unterstützt oder ungültig)": "{n} non importati (non supportati o non validi)",
  "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "Vengono importati solo nomi, nomi utente, password e codici 2FA. Note, indirizzi web e altri campi restano solo nel file. Elimina il file non crittografato quando non ti serve più.",
- "Ausgeblendete Symbole von Windows anzeigen": "Mostra icone nascoste di Windows"
+ "Ausgeblendete Symbole von Windows anzeigen": "Mostra icone nascoste di Windows",
+ "Lautstärkemixer im Leerlauf anzeigen": "Mostra mixer volume a riposo",
+ "Zeigt den Lautstärkemixer im Musik-Tool auch dann, wenn gerade nichts läuft": "Mostra il mixer del volume nello strumento Musica anche quando non è in riproduzione nulla"
 }

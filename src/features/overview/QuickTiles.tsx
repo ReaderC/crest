@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { Check, Headphones, SpeakerHifi, SpeakerHigh, SpeakerLow, SpeakerNone, SpeakerSimpleHigh, SpeakerSimpleSlash, Sun, SunDim } from "../../ui/iconset";
+import { Check, Headphones, SlidersHorizontal, SpeakerHifi, SpeakerHigh, SpeakerLow, SpeakerNone, SpeakerSimpleHigh, SpeakerSimpleSlash, Sun, SunDim } from "../../ui/iconset";
 import { isMac } from "../../platform/native";
 import { content, springs } from "../../design/motion";
 import { systemControls, type AudioOutput, type VolumeState } from "../../platform/services";
@@ -19,7 +19,7 @@ import { keepLevel, lastLevel, wheelBrightness } from "./brightness";
  */
 
 /** Playback devices: read when the view shows and each time the list opens, so one plugged in meanwhile shows up. `device` is the default output's name, null with nothing to choose from. `on` false (Overview's Volume part switched off) reads nothing. */
-export function useOutputs(on = true): { outputs: AudioOutput[]; choice: boolean; listOpen: boolean; device: string | null; toggle: () => void; pick: (id: string) => void } {
+export function useOutputs(on = true): { outputs: AudioOutput[]; choice: boolean; listOpen: boolean; device: string | null; toggle: () => void; close: () => void; pick: (id: string) => void } {
   const [outputs, setOutputs] = useState<AudioOutput[]>([]);
   const [outputsOpen, setOutputsOpen] = useState(false);
   const loadOutputs = () => void systemControls.outputs().then(setOutputs).catch(() => setOutputs([]));
@@ -37,7 +37,8 @@ export function useOutputs(on = true): { outputs: AudioOutput[]; choice: boolean
     if (!outputsOpen) loadOutputs();
     setOutputsOpen(!outputsOpen);
   };
-  return { outputs, choice, listOpen, device: choice ? (outputs.find((o) => o.default)?.name ?? "") : null, toggle, pick };
+  const close = () => setOutputsOpen(false);
+  return { outputs, choice, listOpen, device: choice ? (outputs.find((o) => o.default)?.name ?? "") : null, toggle, close, pick };
 }
 
 // Counted across mounts: the bar's quick panel remounts on each open, and the row it keeps must go after three short opens too.
@@ -222,7 +223,7 @@ export function BrightnessTile({ level, busy, hold, onLevel }: { level: number; 
 }
 
 /** Thick volume slider like Control Center: drag anywhere, icon = mute. `device` is the default output's name, null with nothing to choose from. */
-export function VolumeTile({ device, open, onDevices }: { device: string | null; open: boolean; onDevices: () => void }) {
+export function VolumeTile({ device, open, onDevices, mixerOpen = false, onMixer }: { device: string | null; open: boolean; onDevices: () => void; mixerOpen?: boolean; onMixer?: () => void }) {
   const speakerHue = useHue("sky");
   const outputHue = useHue("teal");
   const [vol, setVol] = useState<VolumeState | null>(null);
@@ -297,20 +298,37 @@ export function VolumeTile({ device, open, onDevices }: { device: string | null;
           transition={dragging.current ? { duration: 0 } : springs.snappy}
         />
       </div>
-      <span className="tabular w-8 shrink-0 text-end text-caption font-semibold text-label-2">{vol ? Math.round(level * 100) : "-"}</span>
-      {device !== null && (
-        <button
-          aria-label={t("Ausgabegerät")}
-          aria-expanded={open}
-          title={device || t("Ausgabegerät")}
-          onClick={onDevices}
-          className={`pressable -me-1.5 flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ${
-            open ? "bg-fill-2 text-label" : "text-label-2 hover:text-label"
-          }`}
-          style={!open && outputHue ? { color: outputHue } : undefined}
-        >
-          <OutputIcon name={device} />
-        </button>
+      <span className="tabular w-7 shrink-0 text-end text-caption font-semibold text-label-2">{vol ? Math.round(level * 100) : "-"}</span>
+      {(onMixer || device !== null) && (
+        <div className="-me-1.5 flex shrink-0 items-center gap-0.5">
+          {onMixer && (
+            <button
+              aria-label={t("Lautstärkemixer")}
+              aria-expanded={mixerOpen}
+              title={t("Lautstärkemixer")}
+              onClick={onMixer}
+              className={`pressable flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ${
+                mixerOpen ? "bg-fill-2 text-label" : "text-label-2 hover:text-label"
+              }`}
+            >
+              <SlidersHorizontal size={15} weight="bold" />
+            </button>
+          )}
+          {device !== null && (
+            <button
+              aria-label={t("Ausgabegerät")}
+              aria-expanded={open}
+              title={device || t("Ausgabegerät")}
+              onClick={onDevices}
+              className={`pressable flex size-7 shrink-0 items-center justify-center rounded-full transition-colors duration-150 ${
+                open ? "bg-fill-2 text-label" : "text-label-2 hover:text-label"
+              }`}
+              style={!open && outputHue ? { color: outputHue } : undefined}
+            >
+              <OutputIcon name={device} />
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

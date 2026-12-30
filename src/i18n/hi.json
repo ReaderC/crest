@@ -2592,5 +2592,7 @@
  "Zu viele Einträge in der Datei": "फ़ाइल में बहुत अधिक प्रविष्टियाँ हैं",
  "{n} nicht importiert (nicht unterstützt oder ungültig)": "{n} आयात नहीं हुए (असमर्थित या अमान्य)",
  "Importiert werden nur Namen, Benutzernamen, Passwörter und 2FA-Codes. Notizen, Webadressen und andere Felder bleiben nur in der Datei. Lösche die unverschlüsselte Datei, wenn du sie nicht mehr brauchst.": "केवल नाम, उपयोगकर्ता नाम, पासवर्ड और 2FA कोड आयात होते हैं। नोट्स, वेब पते और अन्य फ़ील्ड सिर्फ़ फ़ाइल में रहते हैं। ज़रूरत न रहने पर बिना एन्क्रिप्ट की गई फ़ाइल हटा दें।",
- "Ausgeblendete Symbole von Windows anzeigen": "Windows के छिपे हुए आइकन दिखाएँ"
+ "Ausgeblendete Symbole von Windows anzeigen": "Windows के छिपे हुए आइकन दिखाएँ",
+ "Lautstärkemixer im Leerlauf anzeigen": "कुछ न चलने पर वॉल्यूम मिक्सर दिखाएं",
+ "Zeigt den Lautstärkemixer im Musik-Tool auch dann, wenn gerade nichts läuft": "कुछ भी न चलने पर भी संगीत टूल में वॉल्यूम मिक्सर दिखाता है"
 }
