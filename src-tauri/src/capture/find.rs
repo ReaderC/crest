@@ -24,7 +24,7 @@ use super::math::{intersect, line_rect, Rect};
 use super::{monitors, shot, Hold};
 
 /// OCR of a few screens takes about a second; past this the page says so instead of waiting.
-const TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(15);
 const HIGHLIGHT_FOR: Duration = Duration::from_secs(2);
 
 #[derive(Serialize)]
@@ -73,28 +73,42 @@ fn scan(app: &AppHandle) -> std::result::Result<Vec<FoundLine>, String> {
     Ok(out)
 }
 
+// Windows also copies the pixels into a buffer and a bitmap. Keep 4K screenshots intact, but cap
+// the working set for large pictures even when both sides fit the engine's dimension limit.
+fn ocr_size(w: u32, h: u32, max: u32) -> (u32, u32) {
+    const MAX_PIXELS: f64 = 12_000_000.0;
+    let by_area = (MAX_PIXELS / (w as f64 * h as f64)).sqrt();
+    let by_side = max as f64 / w.max(h) as f64;
+    let scale = by_area.min(by_side).min(1.0);
+    let fit = |v: u32| ((v as f64 * scale) as u32).max(1);
+    (fit(w), fit(h))
+}
+
+fn ocr_pixels(mut img: image::RgbaImage, max: u32) -> image::RgbaImage {
+    // Flatten before averaging so the colours of transparent pixels do not bleed into the text.
+    let over = crate::qr::over_white;
+    for pixel in img.pixels_mut() {
+        let [r, g, b, a] = pixel.0;
+        pixel.0 = [over(b, a), over(g, a), over(r, a), 255];
+    }
+    let (w, h) = ocr_size(img.width(), img.height(), max);
+    if (w, h) == img.dimensions() { img } else { image::imageops::thumbnail(&img, w, h) }
+}
+
 /// The text Windows' OCR reads in a picture (the Clipboard tool's images), a line of it to a line, its transparent parts read
 /// over white. Joins this thread to COM's multithreaded apartment, as `scan` does: the caller runs it on a thread of its own.
 /// "no-ocr" without an OCR language, "failed" when the read fails.
-pub(crate) fn read_picture(rgba: &image::RgbaImage) -> std::result::Result<String, String> {
+pub(crate) fn read_picture(rgba: image::RgbaImage) -> std::result::Result<String, String> {
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let engine = engine().map_err(|_| "no-ocr")?;
-    // shortcut: past OcrEngine::MaxImageDimension (10000 px) the picture is scaled down, so very small text in it may be lost.
     let max = OcrEngine::MaxImageDimension().unwrap_or(10_000).max(1);
-    let fitted;
-    let img = if rgba.width() > max || rgba.height() > max {
-        let k = max as f32 / rgba.width().max(rgba.height()) as f32;
-        let size = |v: u32| ((v as f32 * k) as u32).clamp(1, max);
-        fitted = image::imageops::resize(rgba, size(rgba.width()), size(rgba.height()), image::imageops::FilterType::Triangle);
-        &fitted
-    } else {
-        rgba
-    };
-    let over = crate::qr::over_white;
-    let bgra: Vec<u8> = img.as_raw().chunks_exact(4).flat_map(|p| [over(p[2], p[3]), over(p[1], p[3]), over(p[0], p[3]), 255]).collect();
+    let img = ocr_pixels(rgba, max);
+    let (w, h) = img.dimensions();
     let read = || -> Result<Vec<String>> {
-        let buffer = CryptographicBuffer::CreateFromByteArray(&bgra)?;
-        let bitmap = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&buffer, BitmapPixelFormat::Bgra8, img.width() as i32, img.height() as i32, BitmapAlphaMode::Ignore)?;
+        let buffer = CryptographicBuffer::CreateFromByteArray(img.as_raw())?;
+        drop(img);
+        let bitmap = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(&buffer, BitmapPixelFormat::Bgra8, w as i32, h as i32, BitmapAlphaMode::Ignore)?;
+        drop(buffer);
         let result = engine.RecognizeAsync(&bitmap)?.join()?;
         Ok(result.Lines()?.into_iter().filter_map(|line| line.Text().ok().map(|t| clean_cjk(&t.to_string()))).collect())
     };
@@ -254,6 +268,29 @@ fn highlight(rect: Rect) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::clean_cjk;
+
+    #[test]
+    fn clipboard_ocr_bounds_area_even_below_the_windows_side_limit() {
+        use super::ocr_size;
+        assert_eq!(ocr_size(3840, 2160, 10_000), (3840, 2160));
+        assert_eq!(ocr_size(20_000, 200, 10_000), (10_000, 100));
+        let (w, h) = ocr_size(8602, 5376, 10_000);
+        assert!(w * h <= 12_000_000);
+        assert!((w as f64 / h as f64 - 8602.0 / 5376.0).abs() < 0.001);
+        assert_eq!(ocr_size(5376, 8602, 10_000), (h, w));
+    }
+
+    #[test]
+    fn clipboard_ocr_reuses_the_decode_and_flattens_over_white_before_shrinking() {
+        let img = image::RgbaImage::from_raw(2, 1, vec![10, 20, 30, 255, 0, 0, 0, 0]).unwrap();
+        let pixels = super::ocr_pixels(img.clone(), 1);
+        let original = img.as_ptr();
+        let full = super::ocr_pixels(img, 10_000);
+        assert_eq!(full.as_ptr(), original);
+        assert_eq!(full.as_raw(), &[30, 20, 10, 255, 255, 255, 255, 255]);
+        assert_eq!(pixels.dimensions(), (1, 1));
+        assert_eq!(pixels.as_raw(), &[143, 138, 133, 255]);
+    }
 
     #[test]
     fn spaces_between_cjk_characters_go() {
