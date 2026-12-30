@@ -8,6 +8,8 @@
 // - A day without a time is due at 09:00. "tonight", "stasera" and an evening are 20:00, an afternoon 15:00.
 // - A time without a day is the next one that comes, today while it is ahead, else tomorrow (like an alarm clock).
 // - A bare hour ("at 9", "alle 9") is read on the 24 h clock, unless a day part says otherwise ("tonight at 9" = 21:00).
+// - Midnight of an evening is the one that ends it: "tonight at 12" and "tonight at midnight" are 00:00 of the next day.
+//   Just after midnight "tonight" is the night still going on: at 00:10, "tonight 12:30am" is 20 minutes away.
 // - "friday" and "this friday" are the next one (today counts while its time is ahead). "next friday" is the one
 //   in the following Monday to Sunday week.
 // - Not proposed: today with its time already gone, a date with a year that is past, a date that does not exist
@@ -306,8 +308,9 @@ function phraseAt(ts: Tok[], i: number): Phrase | null {
 }
 
 const atDate = (y: number, mo: number, d: number, h: number, m: number): number | null => {
-  const t = new Date(y, mo - 1, d, h, m);
-  return t.getMonth() === mo - 1 && t.getDate() === d ? t.getTime() : null; // 31 apr rolls over to 1 may: not a date
+  // Checked without the time, since hour 24 is on the next day.
+  if (new Date(y, mo - 1, d).getDate() !== d) return null; // 31 apr rolls over to 1 may: not a date
+  return new Date(y, mo - 1, d, h, m).getTime();
 };
 
 /** The moment, or null when it is not one to propose (see the rules at the top). */
@@ -318,7 +321,10 @@ function resolve(date: DateSpec | null, time: TimeSpec | null, now: number): num
   if (time && time.h !== null) {
     h = time.h;
     m = time.m;
-    if (!time.mer && h >= 1 && h <= 11 && (part === "afternoon" || part === "evening")) h += 12;
+    // 24 is 00:00 of the day after. "tonight 12pm" and "tonight at noon" have `mer` and stay noon.
+    if (part === "evening" && (h === 0 || (h === 12 && !time.mer))) {
+      h = date?.k === "days" && date.n === 0 && dueAt(now, 0, 0, m) > now ? 0 : 24;
+    } else if (!time.mer && h >= 1 && h <= 11 && (part === "afternoon" || part === "evening")) h += 12;
     // A bare early hour is the afternoon one: "call mum at 5" is 17:00, not 05:00. "at 05:00" or "5am" stays early.
     else if (time.bare && !part && h >= 1 && h <= 7) h += 12;
   } else if (part) h = PART_HOUR[part];
