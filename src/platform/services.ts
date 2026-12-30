@@ -1036,6 +1036,12 @@ const SAMPLE_RECENT: JumpList = {
     },
   ],
 };
+/** The input language's menu in the dev server: two layouts and an input method. */
+const SAMPLE_INPUTS: InputChoice[] = [
+  { id: "it", locale: "it-IT", name: null, active: true },
+  { id: "en", locale: "en-GB", name: null, active: false },
+  { id: "zh", locale: "zh-CN", name: "Microsoft Pinyin", active: false },
+];
 /** The quick panel's Bluetooth page in the dev server: headphones with their battery, a mouse without, a controller away. */
 const SAMPLE_BT: BtDevice[] = [
   { id: "1", name: "WH-1000XM5", categories: ["Audio.Headphone"], connected: true, battery: 80 },
@@ -1525,6 +1531,12 @@ export type RecycleBin = { items: number; bytes: number };
 export type InputLang = { lang: string; region: string; method: string | null };
 
 /**
+ * A keyboard layout or an input method Windows has on (taskbar/input.rs): its language's locale name, the input method's name, or the
+ * layout's where its language has others, in Windows' language, and whether the app in front types with it.
+ */
+export type InputChoice = { id: string; locale: string; name: string | null; active: boolean };
+
+/**
  * The mobile hotspot (taskbar/toggles.rs): on, off, switching, or why it cannot be used (no internet, a policy, the system, this PC);
  * how many devices use it and how many may. Never the network's name or password, nor the devices' names.
  */
@@ -1611,10 +1623,14 @@ export const taskbar = {
   focus: (): Promise<void> => (isNative ? invoke("taskbar_focus") : Promise.resolve()),
   /** Gives the keyboard back to the app in front, or the last one if only Start came after it (none after the desktop or a Crest window), after a menu or panel closed from the bar. */
   release: (): Promise<void> => (isNative ? invoke("taskbar_release") : Promise.resolve()),
-  /** The Start button: "start" opens Windows' Start (a click that closed it leaves it closed and gives the keyboard back, as `release`), "winx" its Win+X menu, "quick" its quick settings (Win+A), "taskmgr" Task Manager; the Windows buttons: "search" Search, "taskview" Task view, "widgets" Windows' widgets, "input" Windows' input language switcher (Win+Space), "desktop" shows or hides the desktop, "keyboard" Windows' On-Screen Keyboard; the quick panel's "cast" Windows' Cast panel (Win+K). */
-  shell: (action: "start" | "winx" | "quick" | "taskmgr" | "search" | "taskview" | "widgets" | "input" | "desktop" | "keyboard" | "cast"): Promise<void> => (isNative ? invoke("taskbar_shell", { action }) : Promise.resolve()),
-  /** The keyboard language of the window in front, as Windows' indicator writes it; null with one layout installed. */
-  input: (): Promise<InputLang | null> => (isNative ? invoke<InputLang | null>("taskbar_input") : Promise.resolve(null)),
+  /** The Start button: "start" opens Windows' Start (a click that closed it leaves it closed and gives the keyboard back, as `release`), "winx" its Win+X menu, "quick" its quick settings (Win+A), "taskmgr" Task Manager; the Windows buttons: "search" Search, "taskview" Task view, "widgets" Windows' widgets, "desktop" shows or hides the desktop, "keyboard" Windows' On-Screen Keyboard; the quick panel's "cast" Windows' Cast panel (Win+K). */
+  shell: (action: "start" | "winx" | "quick" | "taskmgr" | "search" | "taskview" | "widgets" | "desktop" | "keyboard" | "cast"): Promise<void> => (isNative ? invoke("taskbar_shell", { action }) : Promise.resolve()),
+  /** The keyboard language of the app in front, as Windows' indicator writes it; null with one layout installed. Rust follows it (`onInput`) until this is called with false. */
+  input: (on: boolean): Promise<InputLang | null> => (isNative ? invoke<InputLang | null>("taskbar_input", { on }) : Promise.resolve(null)),
+  /** Every keyboard layout and input method Windows has on, in its order. */
+  inputs: (): Promise<InputChoice[]> => (isNative ? invoke<InputChoice[]>("taskbar_inputs") : Promise.resolve(SAMPLE_INPUTS)),
+  /** Gives the keyboard back to the app in front, which types with this one (`inputs`' id) from now on. Rejects when Windows no longer has it on, or when the app takes nothing from Crest (one run as administrator). */
+  setInput: (id: string): Promise<void> => (isNative ? invoke("taskbar_input_set", { id }) : Promise.resolve()),
   /** The input language each time it changes; Rust sends it to the primary bar only. */
   onInput(handler: (lang: InputLang | null) => void): () => void {
     if (!isNative) return () => {};

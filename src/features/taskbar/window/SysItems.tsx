@@ -7,7 +7,7 @@ import { systemDark } from "../../../notch/glass/media";
 import { systemControls, taskbar, type Hotspot } from "../../../platform/services";
 import { settings } from "../../../settings/store";
 import { privacy } from "../../privacy/store";
-import { inputLang, startInput } from "../input";
+import { inputLang } from "../input";
 import { methodShort, privacyParts, widgetScale, widgetWidth } from "../widgets";
 import { recycleName, type SysId } from "../model";
 import { barShown, recycleBin } from "../store";
@@ -54,8 +54,8 @@ const LINE = "block whitespace-nowrap text-center text-caption leading-[13px] fo
  * without magnifying and without a name above it (a screen reader still reads it). A click opens Windows' own (start.rs
  * `taskbar_shell`, the notification centre as the other bars' clock opens it), the bar held up while it comes to the front; Windows
  * may refuse, and nothing changes then. `dragged` says the click is a drag's release; `onOpen` opens what a button shows over
- * itself, the Recently opened menu, Eject's menu or the search box's field; `say` puts a note, or what went wrong, in the label above
- * the button.
+ * itself, the Recently opened menu, Eject's menu, the input language's or the search box's field; `say` puts a note, or what went
+ * wrong, in the label above the button.
  */
 export function SysButton({ id, item, dragged, onOpen, say }: {
   id: SysId;
@@ -64,7 +64,7 @@ export function SysButton({ id, item, dragged, onOpen, say }: {
   onOpen?: (anchor: HTMLElement, keyboard?: boolean) => void;
   say: (text: string, failed: boolean) => void;
 }) {
-  if (id === "input") return <InputButton item={item} dragged={dragged} />;
+  if (id === "input") return <InputButton item={item} dragged={dragged} onOpen={onOpen} />;
   if (id === "privacy") return <PrivacyButton item={item} dragged={dragged} />;
   if (id === "recycle") return <RecycleButton item={item} dragged={dragged} onOpen={onOpen} />;
   if (id === "theme") return <ThemeButton item={item} dragged={dragged} />;
@@ -165,10 +165,9 @@ export function SearchBoxFace({ k }: { k: number }) {
  * The input language, as Windows' indicator by the tray: the language over the region ("ITA" over "IT"), nothing while Windows has
  * one keyboard layout and it is not Chinese, Japanese or Korean. An input method other than a plain layout takes the region's place
  * by its short name ("ZHO" over "微信"), and its full name goes in the button's name and label: Microsoft Pinyin, WeChat Input, Rime
- * and Sogou share one layout (#99). It follows the window in front (taskbar/input.rs); a click opens Windows' switcher, as Win+Space.
+ * and Sogou share one layout (#99). It follows the app in front (taskbar/input.rs); a click opens the list of them (InputMenu).
  */
-function InputButton({ item, dragged }: { item: Omit<ItemProps, "onClick" | "children">; dragged: (e: { detail: number }) => boolean }) {
-  useEffect(() => startInput(), []);
+function InputButton({ item, dragged, onOpen }: { item: Omit<ItemProps, "onClick" | "children">; dragged: (e: { detail: number }) => boolean; onOpen?: (anchor: HTMLElement) => void }) {
   const lang = inputLang.use();
   const { taskbar: bar } = settings.use();
   if (!lang) return null;
@@ -182,8 +181,7 @@ function InputButton({ item, dragged }: { item: Omit<ItemProps, "onClick" | "chi
       magnify={undefined}
       onClick={(e) => {
         if (dragged(e)) return;
-        holdBriefly();
-        void taskbar.shell("input").catch(() => {});
+        onOpen?.(e.currentTarget);
       }}
     >
       <span aria-hidden className="block" style={{ zoom: k }}>

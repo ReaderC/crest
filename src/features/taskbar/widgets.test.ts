@@ -4,7 +4,7 @@ import { PART_IDS, type PartId } from "../../notch/row/parts.ts";
 import { DEFAULT_OFF, TOOL_IDS } from "../../settings/tools.ts";
 import { TASKBAR_DEFAULTS, TOOL_BUTTONS, type BarItem, type Zone } from "./model.ts";
 import { statusPill } from "./statusModel.ts";
-import { SLIDE_KEEP_MS, addWidget, addableSys, addableTools, applyChoice, chosenChoice, privacyOnBar, privacyParts, clockHasSeconds, barPartsFor, barSources, barWidgets, hasWidgetMenu, isSys, isTool, isWidget, methodShort, offeredWidgets, pillWidget, previewInk, removeWidget, shownZones, sourcesAfter, sysPrimaryOnly, todoOnBar, toolOf, toolShown, trashable, variantKey, weatherWanted, widgetChoices, widgetPanel, widgetScale, widgetTool, widgetWidth } from "./widgets.ts";
+import { SLIDE_KEEP_MS, addWidget, addableSys, addableTools, applyChoice, chosenChoice, privacyOnBar, privacyParts, clockHasSeconds, barPartsFor, barSources, barWidgets, hasWidgetMenu, inputName, isSys, isTool, isWidget, methodShort, offeredWidgets, pillWidget, previewInk, removeWidget, shownZones, sourcesAfter, sysPrimaryOnly, todoOnBar, toolOf, toolShown, trashable, variantKey, weatherWanted, widgetChoices, widgetPanel, widgetScale, widgetTool, widgetWidth } from "./widgets.ts";
 
 test("a widget's preview wears the bar's ink: Dark's under Liquid Glass + whatever the surface, the closed notch's on Notch, the theme's otherwise", () => {
   const dark = { "--color-label": "white", "--theme-accent": "blue" }, closed = { "--color-label": "white", "--accent": "red" };
@@ -152,6 +152,22 @@ test("an input method's short name tells apart the ones that share a language (#
   assert.equal(methodShort("Microsoft 입력기"), "MIC");
   assert.equal(methodShort(" Rime "), "RIM");
   assert.equal(methodShort(""), "");
+});
+
+test("a row of the input language's menu says the language in Crest's own, then the name Windows gives the method or layout (#294)", () => {
+  const row = (locale: string, name: string | null = null) => ({ id: "0", locale, name, active: false });
+  assert.equal(inputName(row("en-GB"), "en"), "English (United Kingdom)");
+  assert.equal(inputName(row("en-GB"), "it"), "Inglese (Regno Unito)");
+  // With a name the region is only its code: written out it pushed the name, which tells a language's rows apart, out of the menu.
+  assert.equal(inputName(row("zh-CN", "微信输入法"), "en"), "Chinese (CN) · 微信输入法");
+  assert.equal(inputName(row("en-US", "Vereinigte Staaten-International"), "de"), "Englisch (US) · Vereinigte Staaten-International");
+  // The US layout may be on for two Englishes, each with another one beside it.
+  assert.notEqual(inputName(row("en-US", "US"), "en"), inputName(row("en-GB", "US"), "en"));
+  assert.equal(inputName(row("sr-Latn-RS", "US"), "en"), "Serbian (RS) · US");
+  assert.equal(inputName(row("eo", "US"), "en"), "Esperanto · US");
+  // Windows writes a sort order into some names, and Intl throws on others: neither may take the bar down.
+  assert.equal(inputName(row("es-ES_tradnl"), "en"), "Spanish (Spain)");
+  assert.equal(inputName(row("qps-Latn-x-sh"), "en"), "Qps-Latn-x-sh");
 });
 
 test("Stato can be added back like the tray", () => {

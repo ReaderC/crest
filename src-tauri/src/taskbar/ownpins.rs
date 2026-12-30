@@ -281,7 +281,7 @@ fn from_window(hwnd: HWND, check_prevent: bool) -> Result<OwnPin, &'static str> 
 }
 
 /// The text of an indirect string (`@file,-id`, `ms-resource:`); a plain one comes back as it is. None when it cannot be read.
-fn indirect(source: &str) -> Option<String> {
+pub(super) fn indirect(source: &str) -> Option<String> {
     let mut buf = [0u16; 512];
     unsafe { SHLoadIndirectString(&HSTRING::from(source), &mut buf, None) }.ok()?;
     let text = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())]);
