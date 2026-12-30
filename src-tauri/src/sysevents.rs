@@ -21,7 +21,7 @@
 //! mode has none that is documented: a thread waits on its registry key. The power mode and the battery's report call back on their own.
 //! Changes Crest makes itself (the output device, Do Not Disturb, the power plan) are marked with `own` and not told back.
 //! The session's lock and its move to a remote client or away from the console come as WM_WTSSESSION_CHANGE; with the
-//! screen and sleep state they go to the page as `status://session`, which the glass's live copy waits on.
+//! screen and sleep state they go to the page as `status://session`, which the glass's live copy waits on. The vault closes with the lock.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -31,7 +31,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use windows::core::{implement, s, w, BOOL, GUID, PCWSTR, PWSTR};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Get_DevNode_PropertyW, CM_Get_Device_ID_ListW, CM_Get_Device_ID_List_SizeW, CM_Locate_DevNodeW, CM_GETIDLIST_FILTER_ENUMERATOR,
@@ -327,6 +327,7 @@ fn run(app: AppHandle) {
         let page = app.clone();
         thread::spawn(move || {
             for now in changes {
+                crate::vault::follow_session(&page.state::<crate::vault::VaultState>(), now.locked);
                 if let Some(why) = now.halts() {
                     crate::capture::glass_live::halt(&page, why);
                 }
