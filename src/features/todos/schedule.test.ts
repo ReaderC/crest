@@ -9,6 +9,9 @@ test("parse time", () => {
   assert.deepEqual(parseTime("9"), { h: 9, m: 0 });
   assert.deepEqual(parseTime("930"), { h: 9, m: 30 });
   assert.deepEqual(parseTime(" 09:30 "), { h: 9, m: 30 });
+  assert.deepEqual(parseTime("09：30"), { h: 9, m: 30 });
+  assert.deepEqual(parseTime("9：15 PM"), { h: 21, m: 15 });
+  assert.equal(parseTime("09：60"), null);
   assert.deepEqual(parseTime("21.05"), { h: 21, m: 5 });
   assert.deepEqual(parseTime("9pm"), { h: 21, m: 0 });
   assert.deepEqual(parseTime("9:15 PM"), { h: 21, m: 15 });

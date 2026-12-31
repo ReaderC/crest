@@ -1182,7 +1182,7 @@ static SECRET_SEQ: AtomicU32 = AtomicU32::new(0);
 /// Whether the clipboard still holds the Vault's secret: the sequence is the one the
 /// secret was copied at, so the timed clear will still take it. A simulated copy over
 /// it would restore the secret under a new sequence and defeat that clear, so the
-/// selection capture refuses while this holds (clipboard.rs).
+/// selection capture refuses while this holds (selection.rs).
 pub(crate) fn secret_on_clipboard() -> bool {
     let seq = SECRET_SEQ.load(Ordering::Relaxed);
     seq != 0 && unsafe { GetClipboardSequenceNumber() } == seq

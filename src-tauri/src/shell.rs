@@ -46,9 +46,9 @@ struct Bound {
     search: Option<Shortcut>,
     /// Completing the bar's Next to-do objective without opening the notch.
     todo_done: Option<Shortcut>,
-    /// Translating the selected text (clipboard.rs `capture_selection`).
+    /// Translating the selected text (selection.rs `capture_selection`).
     translate_selection: Option<Shortcut>,
-    /// Whether the selection is read through UI Automation before copying (clipboard.rs).
+    /// Whether the selection is read through UI Automation before copying (selection.rs).
     translate_uia: bool,
     /// Whether a hidden notch still answers the selection shortcut with a card: the notch
     /// is off and its alerts are wanted, and no hide rule is in force (the page judges
@@ -91,7 +91,7 @@ pub struct HotkeyConfig {
     /// default; the frontend sends a combination only once the user has set one (#280).
     #[serde(default)]
     translate_selection: String,
-    /// Read the selection through UI Automation first (clipboard.rs); on unless switched off.
+    /// Read the selection through UI Automation first (selection.rs); on unless switched off.
     #[serde(default = "yes")]
     translate_uia: bool,
     /// A hidden notch answers with a card (see Bound::translate_alerts).
@@ -293,7 +293,7 @@ pub enum Action {
     Find,
     Mic,
     Search,
-    /// Translate the selection: whether it may be read directly (clipboard.rs), and
+    /// Translate the selection: whether it may be read directly (selection.rs), and
     /// whether a hidden notch still answers with a card.
     TranslateSelection { uia: bool, alerts: bool, presenting: bool },
     TodoDone,
@@ -312,7 +312,7 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     // the capture lifts the modifiers for its Ctrl+C, and a letter still held then
     // repeats into the app in front as plain typing over the selection. Every other
     // shortcut acts on the press, as before. On the press the selection shortcut only
-    // sends the menu mask key, while Alt is still held (clipboard.rs mask_alt).
+    // sends the menu mask key, while Alt is still held (selection.rs mask_alt).
     let pressed = event.state() == ShortcutState::Pressed;
     if pressed {
         note_foreground(app);
@@ -338,8 +338,10 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         Some(Action::TranslateSelection { alerts, presenting, .. }) if pressed => {
             #[cfg(windows)]
             if selection_allowed(app, alerts, presenting) {
-                crate::clipboard::mask_alt();
+                crate::selection::mask_alt();
             }
+            #[cfg(not(windows))]
+            let _ = (alerts, presenting);
         }
         Some(action) if pressed || matches!(action, Action::TranslateSelection { .. }) => run(app, action),
         _ => {}
@@ -431,8 +433,8 @@ pub fn run(app: &AppHandle, action: Action) {
             {
                 // The letter may come up while Alt is still held: the mask key again,
                 // so that Alt release does not open the app in front's menu either
-                // (clipboard.rs). Sent on the press already; harmless twice.
-                crate::clipboard::mask_alt();
+                // (selection.rs). Sent on the press already; harmless twice.
+                crate::selection::mask_alt();
                 // One capture at a time: holding the key down must not pile up threads behind a
                 // hung app's UIA, each answering out of order when it finally returns.
                 static CAPTURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -441,7 +443,7 @@ pub fn run(app: &AppHandle, action: Action) {
                     std::thread::spawn(move || {
                         // A panic must not leave the gate shut and the shortcut dead; the answer
                         // goes out before the gate opens, so two presses cannot answer out of order.
-                        let (text, password, error) = std::panic::catch_unwind(|| crate::clipboard::capture_selection(uia))
+                        let (text, password, error) = std::panic::catch_unwind(|| crate::selection::capture_selection(uia))
                             .unwrap_or_else(|_| (String::new(), false, Some("unconfirmed")));
                         let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password, "error": error }));
                         CAPTURING.store(false, std::sync::atomic::Ordering::SeqCst);

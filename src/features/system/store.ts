@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { createStore } from "../../lib/store";
+import { liveSession } from "../../notch/glass/live";
 import { isMac } from "../../platform/native";
 import { barParts, rowVisible } from "../../notch/row/visibility";
 import { fetchSystem, type GpuReading, type ProcReading, type SystemStats, type SystemWant } from "../../platform/services";
@@ -57,7 +58,7 @@ const emptyHistory = (): Record<SystemKey, number[]> => ({ cpu: [], mem: [], gpu
 /**
  * Runs in the background from app start (not only while the tool is open), so the
  * history is a minute long when opened and gaming mode shares the same values.
- * Only pauses when neither the Hardware tool, a bar's panel showing it, gaming mode nor readings in the closed row or on Crest's
+ * Pauses when locked or asleep, or when neither the Hardware tool, a bar's panel showing it, live gaming nor readings in the row or on Crest's
  * bar are on. The process list is also kept for the bar's Top apps widget, on the background rhythm and fresh at most every 5 s.
  *
  * Three rhythms, slow ones filled in linearly so the history keeps one value per second:
@@ -124,9 +125,22 @@ function rowWant(): SystemWant {
   return systemWant(s.closed.parts.readings && rowVisible.get(), s.closed.readings, barParts.get(), variantOf(s.taskbar.variants, "readings"));
 }
 
+// An expensive probe may outlive the interval or a change of view. Coalesce
+// requests and let only the current subscription publish its answer.
+let generation = 0;
+let inFlight = false;
+let pending: (() => void) | null = null;
+
 function poll(ms: number, full: boolean, gpuRhythm: boolean) {
+  if (inFlight) {
+    pending = () => poll(ms, full, gpuRhythm);
+    return;
+  }
+  inFlight = true;
+  const requested = generation;
   const want = full ? { net: true, temps: true, power: true, battery: true, processes: true } : rowWant();
   void fetchSystem(full, gpuRhythm, want).then((raw) => {
+    if (requested !== generation) return;
     // Seconds since the last answer, at most one poll's worth: a rhythm switch right after an answer adds nothing, a long pause no more than one poll.
     const at = performance.now();
     let steps = 1;
@@ -204,8 +218,19 @@ function poll(ms: number, full: boolean, gpuRhythm: boolean) {
       };
     });
   }).catch(() => {
-    // A failed read (the probe busy or gone for a moment) skips this poll; the next one tries again.
+    // A failed read skips this poll.
+  }).finally(() => {
+    inFlight = false;
+    const next = pending;
+    pending = null;
+    next?.();
   });
+}
+
+function gamingNow(): boolean {
+  const s = settings.get();
+  const target = s.display.monitorMode === "all" ? "fullscreen" : s.gaming.monitor;
+  return gamingLive(s.gaming.mode, fullscreen.get(), target, fullscreenAny.get());
 }
 
 /** Whether anything but the bar's Temperatures widget asks for the values. */
@@ -214,11 +239,18 @@ function wantedBesidesTemps(): boolean {
   if (shown.get() > 0) return true;
   const s = settings.get();
   // The nest's pet runs with the CPU load, so it reads the background rhythm too.
-  return s.tools.some((x) => x.id === "system" && x.enabled) || s.gaming.mode !== "off" || ((s.closed.parts.readings || s.closed.pet.id !== null) && rowVisible.get()) || barParts.get().includes("readings") || barParts.get().includes("processes");
+  // The enabled Hardware tool keeps its one-minute history. Merely enabling
+  // automatic gaming mode should not keep the probe alive between games.
+  const history = s.tools.some((x) => x.id === "system" && x.enabled);
+  const row = rowVisible.get() && (s.closed.parts.readings || s.closed.pet.id !== null || gamingNow());
+  return history || row || barParts.get().includes("readings") || barParts.get().includes("processes");
 }
 
 // system_stats has no Mac backend.
-const wanted = () => !isMac && (wantedBesidesTemps() || barParts.get().includes("temps"));
+function wanted() {
+  const { asleep, locked } = liveSession.get();
+  return !isMac && !asleep && !locked && (wantedBesidesTemps() || barParts.get().includes("temps"));
+}
 
 /**
  * How far apart the reads are, whether they are full, and whether they read the GPU: shown, every half second to 5 seconds as chosen on the
@@ -229,8 +261,7 @@ function rhythm(): [ms: number, full: boolean, gpu: boolean] {
   if (shown.get() > 0) return [s.system.interval * SECOND, true, true];
   // Temperatures alone: one read per point of its line, a fifth of the background's reads.
   if (!wantedBesidesTemps()) return [TEMP_STEP_MS, false, false];
-  const target = s.display.monitorMode === "all" ? "fullscreen" : s.gaming.monitor;
-  const gaming = gamingLive(s.gaming.mode, fullscreen.get(), target, fullscreenAny.get());
+  const gaming = gamingNow();
   const inRow = rowVisible.get() && (s.closed.parts.readings || gaming), onBar = barParts.get().includes("readings");
   // Gaming puts the GPU in the row even with the readings part off.
   const gpu = (rowVisible.get() && shownLoads(s.closed, gaming).includes("gpu")) || (onBar && s.closed.readings.gpu);
@@ -244,7 +275,13 @@ let applied = "";
 
 function apply() {
   if (!wanted()) {
-    if (timer) clearInterval(timer);
+    if (!timer) return;
+    generation++;
+    pending = null;
+    lastAnswer = null;
+    lastNet = null;
+    lastProcesses = null;
+    clearInterval(timer);
     if (quick) clearTimeout(quick);
     timer = quick = null;
     applied = "";
@@ -253,10 +290,12 @@ function apply() {
   const [ms, full, gpu] = rhythm();
   const key = `${ms}|${full}|${gpu}|${Object.values(rowWant()).join()}|${settings.get().system.gpu}#${settings.get().system.gpuIndex}`;
   if (timer && applied === key) return;
+  generation++;
+  pending = null;
   if (timer) clearInterval(timer);
   if (quick) clearTimeout(quick);
   quick = null;
-  // Switching rhythm: fresh values right away, not after the next tick.
+  // Switching rhythm: request fresh values immediately.
   poll(ms, full, gpu);
   timer = setInterval(() => poll(ms, full, gpu), ms);
   applied = key;
@@ -272,6 +311,7 @@ export function startSystemPolling() {
   });
   apply();
   settings.subscribe(apply);
+  liveSession.subscribe(apply);
   shown.subscribe(apply);
   rowVisible.subscribe(apply);
   barParts.subscribe(apply);

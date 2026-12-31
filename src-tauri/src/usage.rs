@@ -575,26 +575,55 @@ fn codex_from_sessions() -> Option<Provider> {
     // Newest first by file name (contains the timestamp); mtime is unreliable
     // because Codex rewrites old files when resuming.
     for file in newest_files(&sessions, 15) {
-        let Some(text) = read_tail(&file, SESSION_TAIL_BYTES) else { continue };
-        for line in text.lines().rev() {
-            if !line.contains("\"rate_limits\":{") {
-                continue;
-            }
-            let Ok(event) = serde_json::from_str::<Value>(line) else { continue };
-            let limits = &event["payload"]["rate_limits"];
-            if !limits.is_object() {
-                continue;
-            }
-            let plan = event["payload"]["plan_type"].as_str().or(limits["plan_type"].as_str()).map(capitalize);
-            let windows: Vec<Window> = ["primary", "secondary"].iter().filter_map(|k| codex_window(&limits[*k])).collect();
-            if windows.is_empty() {
-                continue;
-            }
-            let updated_at = event["timestamp"].as_str().and_then(parse_iso_ms).unwrap_or_else(now_ms);
-            return Some(Provider { plan, windows, updated_at, ..Provider::new("codex") });
+        let Ok(mut input) = std::fs::File::open(file) else { continue };
+        if let Ok(Some(provider)) = latest_codex_limits(&mut input) {
+            return Some(provider);
         }
     }
     None
+}
+
+/// Look backwards in disjoint blocks. A record crossing a boundary stays in the buffer until
+/// its beginning is known. Only the last 2 MiB of the original snapshot can be read.
+fn latest_codex_limits(input: &mut (impl std::io::Read + std::io::Seek)) -> std::io::Result<Option<Provider>> {
+    use std::io::SeekFrom;
+    let end = input.seek(SeekFrom::End(0))?;
+    let start = end.saturating_sub(SESSION_TAIL_BYTES);
+    let mut cursor = (end - start) as usize;
+    let mut bytes = vec![0; cursor];
+    let mut line_end = cursor;
+    while cursor > 0 {
+        let left = cursor.saturating_sub(64 * 1024);
+        input.seek(SeekFrom::Start(start + left as u64))?;
+        input.read_exact(&mut bytes[left..cursor])?;
+        for i in (left..cursor).rev() {
+            if bytes[i] == b'\n' {
+                if let Some(provider) = codex_record(&bytes[i + 1..line_end]) {
+                    return Ok(Some(provider));
+                }
+                line_end = i;
+            }
+        }
+        cursor = left;
+    }
+    // A clipped first line could be part of an unrelated JSON value.
+    Ok(if start == 0 { codex_record(&bytes[..line_end]) } else { None })
+}
+
+fn codex_record(line: &[u8]) -> Option<Provider> {
+    let text = String::from_utf8_lossy(line);
+    if !text.contains("\"rate_limits\":{") {
+        return None;
+    }
+    let event: Value = serde_json::from_str(&text).ok()?;
+    let limits = &event["payload"]["rate_limits"];
+    let plan = event["payload"]["plan_type"].as_str().or(limits["plan_type"].as_str()).map(capitalize);
+    let windows: Vec<Window> = ["primary", "secondary"].iter().filter_map(|k| codex_window(&limits[*k])).collect();
+    if windows.is_empty() {
+        return None;
+    }
+    let updated_at = event["timestamp"].as_str().and_then(parse_iso_ms).unwrap_or_else(now_ms);
+    Some(Provider { plan, windows, updated_at, ..Provider::new("codex") })
 }
 
 fn codex_window(w: &Value) -> Option<Window> {
@@ -1249,6 +1278,42 @@ fn parse_iso_ms(s: &str) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn codex_tail_stops_at_the_newest_complete_record_across_blocks() {
+        use std::io::Cursor;
+        let event = r#"{"payload":{"rate_limits":{"primary":{"window_minutes":300,"used_percent":8}}}}"#;
+        let older = event.replace(":8", ":4");
+        let padding = "x".repeat(64 * 1024 - 32);
+        let log = format!("{older}\n{event}\r\n{padding}\n{{\"payload\":");
+        let found = super::latest_codex_limits(&mut Cursor::new(log)).unwrap().unwrap();
+        assert_eq!(found.windows[0].used_percent, 8.0);
+        let clipped = format!("{event}\n{}", "x".repeat(super::SESSION_TAIL_BYTES as usize));
+        assert!(super::latest_codex_limits(&mut Cursor::new(clipped)).unwrap().is_none());
+    }
+
+    #[test]
+    fn recent_codex_limits_need_only_one_read() {
+        use std::io::{Cursor, Read, Seek, SeekFrom};
+        struct Measured(Cursor<Vec<u8>>, usize);
+        impl Read for Measured {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = self.0.read(buf)?;
+                self.1 += n;
+                Ok(n)
+            }
+        }
+        impl Seek for Measured {
+            fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+                self.0.seek(pos)
+            }
+        }
+        let mut data = vec![b' '; 1024 * 1024];
+        data.extend_from_slice(b"\n{\"payload\":{\"rate_limits\":{\"primary\":{\"window_minutes\":300,\"used_percent\":1}}}}");
+        let mut input = Measured(Cursor::new(data), 0);
+        assert!(super::latest_codex_limits(&mut input).unwrap().is_some());
+        assert_eq!(input.1, 64 * 1024);
+    }
+
     use super::{agy_command, claude_org, claude_web_plan, web_instead, desktop_token, open_chromium_secret, claude_windows, csrf_token, find_jwt_after, find_jwt_in_file, logged_http_port, quota_windows, next_utc, parse_agy_usage, parse_deepseek, parse_iso_ms, parse_openrouter, parse_retry_after, parse_zai, read_tail};
     use serde_json::json;
 

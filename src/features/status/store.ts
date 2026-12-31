@@ -49,7 +49,7 @@ let statusRevealGen = 0;
  * own copies, so the button asks for the same "Text copied" alert directly instead. It shows in
  * the closed notch. Neither the Copy indicator's switch nor focus mode silences it: those govern
  * alerts about copies made elsewhere, and this one is the answer to a button the user just pressed,
- * whose card has gone to make room for it — silenced, the press would seem to have done nothing.
+ * whose card has gone to make room for it: silenced, the press would seem to have done nothing.
  * The timer takes down only this alert: one that replaced it meanwhile keeps its own time.
  */
 export function showOwnCopyNotice(ok = true) {

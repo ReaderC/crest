@@ -9,7 +9,9 @@
 //!   and the copy for the open panel (backdrop.rs) finds the notch out.
 //! - The copy is Windows.Graphics.Capture of the window's monitor, without the yellow border and the cursor, on the GPU that
 //!   drives that monitor, into frames that hold the monitor from its top left corner to the zone's far corner (Windows clips
-//!   the rest). Windows sends at most that many frames a second (`interval`). One D3D11 device is kept for each GPU a window's
+//!   the rest). Windows sends at most that many frames a second (`interval`). In frames nearly as large as the monitor, the
+//!   bar's, it draws only what changed since the one before (`render`); only the changed parts are copied, over the zone as it
+//!   was. One D3D11 device is kept for each GPU a window's
 //!   glass is on, its copy paused or not, until no window's is: a new one for each session cost 0.2 to 2.5 s and memory that
 //!   did not all come back.
 //! - 8-bit frames on an HDR monitor too: what Windows shows in SDR comes out exact, HDR content is cut at SDR white.
@@ -28,10 +30,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Environment12, ICoreWebView2_17};
-use windows::core::{factory, Interface, Ref, HRESULT};
+use windows::core::{factory, Interface, Ref, Weak, HRESULT};
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::Capture::{
-    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind, GraphicsCaptureItem, GraphicsCaptureSession,
+    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind, GraphicsCaptureDirtyRegionMode,
+    GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
@@ -511,8 +514,16 @@ fn staging(device: &ID3D11Device, zone: Rect) -> windows::core::Result<ID3D11Tex
     record::out(texture)
 }
 
+/// Whether Windows draws whole frames or only what changed in them. Measured in the app at 20 frames a second: under a bar at the
+/// bottom the changes alone take the compositor from 1 to 4 points of the GPU to 0.3, in the closed notch's small frames they
+/// take it from 0.3 to 1. Sizes in between were not measured: half the monitor is a guess.
+fn render(frame: SizeInt32, monitor: SizeInt32) -> GraphicsCaptureDirtyRegionMode {
+    let area = |s: SizeInt32| i64::from(s.Width) * i64::from(s.Height);
+    if area(frame) * 2 >= area(monitor) { GraphicsCaptureDirtyRegionMode::ReportAndRender } else { GraphicsCaptureDirtyRegionMode::ReportOnly }
+}
+
 /// Where a frame for the page goes: its `seq` and the zone's rows.
-type Sink = Box<dyn Fn(u32, Vec<u8>) + Send>;
+type Sink = Box<dyn Fn(u32, Arc<Vec<u8>>) + Send>;
 /// Called when the session has to stop on its own, with the reason for the page.
 type Fault = Arc<dyn Fn(&'static str) + Send + Sync>;
 
@@ -547,6 +558,8 @@ fn open(monitor: HMONITOR, zone: Rect, size: SizeInt32, every: i64, gen: u32, al
     let _ = session.SetIsCursorCaptureEnabled(false);
     session.SetIsBorderRequired(false).map_err(|_| "border-denied")?;
     session.SetMinUpdateInterval(TimeSpan { Duration: every }).map_err(failed)?;
+    // Refused, the frames come whole, which reads the same.
+    let _ = session.SetDirtyRegionMode(render(size, content));
     let frames = Arc::new(Mutex::new(Frames {
         done: false,
         seq: 0,
@@ -556,7 +569,8 @@ fn open(monitor: HMONITOR, zone: Rect, size: SizeInt32, every: i64, gen: u32, al
         zone,
         size,
         content,
-        last: Vec::new(),
+        session: session.downgrade().map_err(failed)?,
+        last: Arc::default(),
         renewed: false,
         copies: 0,
         send,
@@ -603,7 +617,7 @@ fn close(live: Live) -> u32 {
     let mut frames = lock(&live.frames);
     frames.done = true;
     // The last copy goes now, not when Windows lets the handler go.
-    frames.last = Vec::new();
+    frames.last = Arc::default();
     live.gen
 }
 
@@ -658,16 +672,16 @@ fn to_page(window: WebviewWindow, alive: Arc<AtomicBool>, gen: u32, at: Rect, wi
 
 /// The frame waiting for the main thread, at most one: a busy main thread never piles copies up.
 #[derive(Default)]
-struct Waiting(Mutex<Option<(Vec<u8>, String)>>);
+struct Waiting(Mutex<Option<(Arc<Vec<u8>>, String)>>);
 
 impl Waiting {
     /// Leaves a frame to wait, in place of an older one; true when no post is on its way to take it.
-    fn put(&self, frame: (Vec<u8>, String)) -> bool {
+    fn put(&self, frame: (Arc<Vec<u8>>, String)) -> bool {
         lock(&self.0).replace(frame).is_none()
     }
 
     /// The frame for the post, unless its session stopped since (`alive` down).
-    fn take(&self, alive: &AtomicBool) -> Option<(Vec<u8>, String)> {
+    fn take(&self, alive: &AtomicBool) -> Option<(Arc<Vec<u8>>, String)> {
         lock(&self.0).take().filter(|_| alive.load(Ordering::SeqCst))
     }
 }
@@ -686,8 +700,10 @@ struct Frames {
     size: SizeInt32,
     /// The monitor's size at the start: frames of another size mean it changed, and the zone with it.
     content: SizeInt32,
-    /// The zone's bytes last sent, empty before the session's first frame.
-    last: Vec<u8>,
+    /// Weak, as the session's pool holds the handler, and the handler this.
+    session: Weak<GraphicsCaptureSession>,
+    /// The zone's bytes last sent, empty before the session's first frame. Shared with the frame on its way to the page.
+    last: Arc<Vec<u8>>,
     /// The device was made again once; a second loss stops the session.
     renewed: bool,
     /// Zones read, sent or not (the live test looks at it).
@@ -703,7 +719,7 @@ unsafe impl Send for Frames {}
 /// What a frame comes to.
 enum Step {
     Skip,
-    Send(u32, Vec<u8>),
+    Send(u32, Arc<Vec<u8>>),
     Stop(&'static str),
 }
 
@@ -719,11 +735,11 @@ impl Frames {
             Err(e) if !e.code().is_err() => return Step::Skip,
             Err(e) => Err(e),
         };
-        // A lost device shows as an error here or from Map: a new device once, then the session stops. Any other error loses
-        // this frame only.
+        // A lost device shows as an error here or from Map: a new device once, then the session stops. Any other error loses what
+        // changed in this frame, so the zone is read whole again too.
         taken.unwrap_or_else(|e| {
             let lost = device_lost(e.code(), unsafe { self.gpu.device.GetDeviceRemovedReason() }.is_err());
-            if lost && (std::mem::replace(&mut self.renewed, true) || self.renew(pool).is_err()) {
+            if (lost && std::mem::replace(&mut self.renewed, true)) || (self.renew(pool).is_err() && lost) {
                 Step::Stop("device")
             } else {
                 Step::Skip
@@ -736,17 +752,20 @@ impl Frames {
             return Ok(Step::Stop("monitor"));
         }
         let z = self.zone;
-        // No dirty regions (they cannot be read) count as the zone dirty.
-        if !self.last.is_empty() && frame.DirtyRegions().is_ok_and(|dirty| !touches(dirty, z)) {
+        // A session's first frame is whole. After it a frame may hold only its dirty regions (`render`), the rest of it is not the screen.
+        let parts = if self.last.is_empty() { vec![z] } else { dirty_parts(frame.DirtyRegions()?, z) };
+        if parts.is_empty() {
             return Ok(Step::Skip);
         }
         let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
         let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
-        let area = D3D11_BOX { left: z.x as u32, top: z.y as u32, front: 0, right: z.right() as u32, bottom: z.bottom() as u32, back: 1 };
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         let context = &self.gpu.context;
         let changed = unsafe {
-            context.CopySubresourceRegion(&self.staging, 0, 0, 0, 0, &texture, 0, Some(&area));
+            for p in parts {
+                let area = D3D11_BOX { left: p.x as u32, top: p.y as u32, front: 0, right: p.right() as u32, bottom: p.bottom() as u32, back: 1 };
+                context.CopySubresourceRegion(&self.staging, 0, (p.x - z.x) as u32, (p.y - z.y) as u32, 0, &texture, 0, Some(&area));
+            }
             context.Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
             let (row, pitch) = (z.w as usize * 4, mapped.RowPitch as usize);
             let rows = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * (z.h as usize - 1) + row);
@@ -762,8 +781,14 @@ impl Frames {
         Ok(Step::Send(self.seq, self.last.clone()))
     }
 
-    /// A new device on the monitor's GPU and the pool made again on it, as the Screen capture docs say for a lost device.
+    /// A new device on the monitor's GPU if it was lost, and the pool made again on it, as the Screen capture docs say for a lost
+    /// device. A pool made again starts with a frame that holds its dirty regions only, unlike a new session's: from here on the
+    /// frames come whole, and the next one is read as a first one.
     fn renew(&mut self, pool: &Direct3D11CaptureFramePool) -> windows::core::Result<()> {
+        if let Some(session) = self.session.upgrade() {
+            let _ = session.SetDirtyRegionMode(GraphicsCaptureDirtyRegionMode::ReportOnly);
+        }
+        self.last = Arc::default();
         let gpu = gpu(self.monitor, false)?;
         let staging = staging(&gpu.device, self.zone)?;
         pool.Recreate(&gpu.winrt, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, self.size)?;
@@ -778,24 +803,25 @@ fn device_lost(error: HRESULT, removed: bool) -> bool {
     error == DXGI_ERROR_DEVICE_REMOVED || error == DXGI_ERROR_DEVICE_RESET || removed
 }
 
-/// Whether one of a frame's dirty regions reaches the zone, both px in the monitor.
-fn touches(dirty: impl IntoIterator<Item = RectInt32>, zone: Rect) -> bool {
-    dirty.into_iter().any(|r| intersect(Rect { x: r.X, y: r.Y, w: r.Width, h: r.Height }, zone).is_some())
+/// What a frame's dirty regions cover of the zone, all px in the monitor; empty when they do not reach it.
+fn dirty_parts(dirty: impl IntoIterator<Item = RectInt32>, zone: Rect) -> Vec<Rect> {
+    dirty.into_iter().filter_map(|r| intersect(Rect { x: r.X, y: r.Y, w: r.Width, h: r.Height }, zone)).collect()
 }
 
 /// Copies the zone's rows, `pitch` bytes apart in `mapped` and `row` bytes long, over `last`; whether a byte changed. An empty
-/// `last` is the session's first frame, which always counts.
-fn refresh(last: &mut Vec<u8>, mapped: &[u8], pitch: usize, row: usize) -> bool {
+/// `last` is the session's first frame, which always counts. A frame still on its way to the page keeps its bytes: only then
+/// `last` is copied, at the first row that changed.
+fn refresh(last: &mut Arc<Vec<u8>>, mapped: &[u8], pitch: usize, row: usize) -> bool {
     let rows = mapped.chunks(pitch);
     let first = last.is_empty();
     if first {
-        last.resize(rows.len() * row, 0);
+        *last = Arc::new(vec![0; rows.len() * row]);
     }
     let mut changed = first;
-    for (to, from) in last.chunks_exact_mut(row).zip(rows) {
-        let from = &from[..row];
-        if to != from {
-            to.copy_from_slice(from);
+    for (y, from) in rows.enumerate() {
+        let (at, from) = (y * row..(y + 1) * row, &from[..row]);
+        if last[at.clone()] != *from {
+            Arc::make_mut(last)[at].copy_from_slice(from);
             changed = true;
         }
     }
@@ -898,12 +924,23 @@ mod tests {
     }
 
     #[test]
+    fn only_frames_nearly_as_large_as_the_monitor_hold_the_changes_alone() {
+        let monitor = SizeInt32 { Width: 2880, Height: 1800 };
+        let mode = |w, h| render(SizeInt32 { Width: w, Height: h }, monitor);
+        // A bar at the bottom.
+        assert_eq!(mode(2880, 1800), GraphicsCaptureDirtyRegionMode::ReportAndRender);
+        // The closed notch, a bar at the top.
+        assert_eq!(mode(1740, 120), GraphicsCaptureDirtyRegionMode::ReportOnly);
+        assert_eq!(mode(2880, 120), GraphicsCaptureDirtyRegionMode::ReportOnly);
+    }
+
+    #[test]
     fn only_a_changed_zone_counts_and_the_first_always() {
         // Two rows of 2 px (8 bytes) in a mapping 12 bytes apart: 4 bytes of padding after the first row.
         let mut mapped = vec![1u8; 20];
-        let mut last = Vec::new();
+        let mut last = Arc::default();
         assert!(refresh(&mut last, &mapped, 12, 8));
-        assert_eq!(last, vec![1u8; 16]);
+        assert_eq!(*last, vec![1u8; 16]);
         assert!(!refresh(&mut last, &mapped, 12, 8));
         mapped[10] = 9;
         assert!(!refresh(&mut last, &mapped, 12, 8), "the padding is not the zone");
@@ -911,18 +948,31 @@ mod tests {
         assert!(refresh(&mut last, &mapped, 12, 8));
         assert_eq!(last[9], 9);
         assert!(!refresh(&mut last, &mapped, 12, 8));
+        // A frame still on its way to the page keeps its bytes while the next one is read; once it is gone nothing is copied.
+        let sent = last.clone();
+        mapped[0] = 7;
+        assert!(refresh(&mut last, &mapped, 12, 8));
+        assert_eq!((sent[0], last[0], last[9]), (1, 7, 9));
+        let kept = last.as_ptr();
+        mapped[0] = 8;
+        assert!(refresh(&mut last, &mapped, 12, 8));
+        assert_eq!(last.as_ptr(), kept);
         // A black first frame goes too.
-        assert!(refresh(&mut Vec::new(), &[0u8; 8], 8, 8));
+        assert!(refresh(&mut Arc::default(), &[0u8; 8], 8, 8));
     }
 
     #[test]
-    fn a_frame_is_read_when_a_dirty_region_reaches_the_zone() {
+    fn a_frame_is_read_where_its_dirty_regions_reach_the_zone() {
         let zone = Rect { x: 1140, y: 0, w: 600, h: 120 };
         let r = |x, y, w, h| RectInt32 { X: x, Y: y, Width: w, Height: h };
-        assert!(!touches(vec![], zone));
-        assert!(!touches(vec![r(0, 500, 300, 300), r(1740, 0, 50, 120)], zone), "beside the zone");
-        assert!(touches(vec![r(0, 500, 300, 300), r(1700, 100, 200, 200)], zone));
-        assert!(touches(vec![r(0, 0, 2880, 1800)], zone));
+        assert_eq!(dirty_parts(vec![], zone), vec![]);
+        assert_eq!(dirty_parts(vec![r(0, 500, 300, 300), r(1740, 0, 50, 120)], zone), vec![], "beside the zone");
+        // The rest of the frame is not the screen: no px outside a region may be read.
+        assert_eq!(
+            dirty_parts(vec![r(0, 500, 300, 300), r(1700, 100, 200, 200), r(1200, 10, 8, 8)], zone),
+            vec![Rect { x: 1700, y: 100, w: 40, h: 20 }, Rect { x: 1200, y: 10, w: 8, h: 8 }]
+        );
+        assert_eq!(dirty_parts(vec![r(0, 0, 2880, 1800)], zone), vec![zone]);
     }
 
     #[test]
@@ -968,14 +1018,14 @@ mod tests {
     fn waiting_frames_belong_to_their_own_session() {
         let (notch, bar) = (AtomicBool::new(true), AtomicBool::new(true));
         let (a, b) = (Waiting::default(), Waiting::default());
-        assert!(a.put((vec![1], "a".into())));
-        assert!(!a.put((vec![2], "b".into())), "the newer frame takes the older one's place");
-        assert!(b.put((vec![9], "z".into())));
+        assert!(a.put((vec![1].into(), "a".into())));
+        assert!(!a.put((vec![2].into(), "b".into())), "the newer frame takes the older one's place");
+        assert!(b.put((vec![9].into(), "z".into())));
         // The bar's session stops: the notch's frame still goes.
         bar.store(false, Ordering::SeqCst);
         assert_eq!(b.take(&bar), None);
-        assert_eq!(a.take(&notch), Some((vec![2], "b".into())));
-        assert!(b.put((vec![10], "y".into())), "dropped, and the slot free again");
+        assert_eq!(a.take(&notch), Some((vec![2].into(), "b".into())));
+        assert!(b.put((vec![10].into(), "y".into())), "dropped, and the slot free again");
     }
 
     #[test]
@@ -1144,7 +1194,7 @@ mod live {
         eprintln!("borderless allowed: {}", borderless());
         // The zone is the grey window, which the stand-in notch sits in.
         let (_, zone, size) = clip(Rect { x: 0, y: 0, w: behind.w, h: behind.h }, behind, monitor).unwrap();
-        let frames: Arc<Mutex<Vec<(u32, Vec<u8>)>>> = Arc::default();
+        let frames: Arc<Mutex<Vec<(u32, Arc<Vec<u8>>)>>> = Arc::default();
         let faults: Arc<Mutex<Vec<&'static str>>> = Arc::default();
         let start = || {
             let (sent, failed) = (frames.clone(), faults.clone());

@@ -46,14 +46,14 @@ export const away = () => {};
 /** The page's timers stand still until a test moves them on. */
 mock.timers.enable({ apis: ["setTimeout"] });
 Object.assign(globalThis, { window: globalThis });
-/** What the page asked of Rust and has no answer to yet, the oldest first. */
-let asked: Record<"scan" | "read" | "connect", ((answer?: WifiList) => void)[]>;
-const ask = (what: keyof typeof asked) => new Promise((answer) => asked[what].push(answer));
+/** What the page asked of Rust and has no answer to yet, the oldest first; a word is a refusal. */
+let asked: Record<"scan" | "read" | "connect", ((answer?: WifiList | string) => void)[]>;
+const ask = (what: keyof typeof asked) => new Promise((answer, refuse) => asked[what].push((a) => (typeof a === "string" ? refuse(a) : answer(a))));
 export const taskbar = { wifiScan: (scan: boolean) => ask(scan ? "scan" : "read"), wifiConnect: () => ask("connect") };
 
 // ---------- The page ----------
 
-interface Drawn { type: unknown; props: { children?: unknown; actions?: unknown; className?: string; disabled?: boolean; "aria-label"?: string; n?: WifiNetwork; onClick?: () => void } }
+interface Drawn { type: unknown; props: { children?: unknown; actions?: unknown; className?: string; disabled?: boolean; "aria-label"?: string; note?: string | null; n?: WifiNetwork; busy?: object | null; onClick?: () => void } }
 let wifi: typeof import("./WifiPage"), starts = 0, drawn: Drawn[] = [];
 /** Crest just started: a new copy of the page's code, which has read nothing yet. */
 async function start() {
@@ -84,12 +84,12 @@ function open(): string[] {
   return draw();
 }
 /** Rust answers the oldest `what`. */
-async function answer(what: keyof typeof asked, list?: WifiList) {
+async function answer(what: keyof typeof asked, list?: WifiList | string) {
   asked[what].shift()!(list);
   await new Promise((done) => setImmediate(done));
 }
 /** Rust answers the oldest `what`: what the page shows then. */
-async function land(what: keyof typeof asked, list?: WifiList): Promise<string[]> {
+async function land(what: keyof typeof asked, list?: WifiList | string): Promise<string[]> {
   await answer(what, list);
   return draw();
 }
@@ -180,4 +180,21 @@ test("a network joined while the open's scan runs shows at once, the refresh ico
   assert.deepEqual(refresh(), [true, true]);
   await land("scan", list("Cafe*", "Home"));
   assert.deepEqual(refresh(), [false, false]);
+});
+
+test("a connect that runs out of time says so, frees its row and shows what Windows joined meanwhile; one refused at once reads nothing", async () => {
+  const click = (ssid: string) => drawn.find((e) => e.props.n?.ssid === ssid)!.props.onClick!();
+  const page = () => [drawn.find((e) => e.props.note !== undefined)!.props.note, drawn.find((e) => e.props.n)!.props.busy];
+  await start();
+  open();
+  await land("read", list("Home*", "Cafe"));
+  await land("scan", list("Home*", "Cafe"));
+  click("Cafe");
+  await land("connect", "unavailable");
+  assert.deepEqual([asked.read.length, ...page()], [0, "Netzwerk nicht erreichbar", null]);
+  click("Cafe");
+  await land("connect", "timeout");
+  assert.deepEqual([asked.read.length, ...page()], [1, "Zeitüberschreitung", null]);
+  assert.deepEqual(await land("read", list("Lab*", "Home", "Cafe")), ["Lab*", "Home", "Cafe"]);
+  assert.deepEqual(page(), ["Zeitüberschreitung", null]);
 });

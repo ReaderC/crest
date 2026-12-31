@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { BellSimpleSlash, CaretRight, Microphone, MicrophoneSlash, Monitor, Moon, SlidersHorizontal, User } from "../../../ui/iconset";
 import { content } from "../../../design/motion";
@@ -77,12 +77,20 @@ export default function QuickPanel() {
   // The panel heads once for the page's size: Wi-Fi's one size whatever it finds, the others' last one.
   const open = (p: QuickPage) => quickPage.set({ page: p, rows: openRows(p), extra: 0 });
   const wifi = wifiTile(quick?.wifi === true, network);
+  const shown = page?.page ?? "main";
+  // The page the clicks in a row began on.
+  const began = useRef(shown);
 
   return (
     <AnimatePresence initial={false} mode="popLayout">
       <motion.div
-        key={page?.page ?? "main"}
+        key={shown}
         className="h-full"
+        // The second click of a double click on what opened a page is not for what came up under it (#301).
+        onClickCapture={(e) => {
+          if (e.detail < 2) began.current = shown;
+          else if (began.current !== shown) e.stopPropagation();
+        }}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1, transition: content.enter }}
         exit={{ opacity: 0, transition: content.exit }}

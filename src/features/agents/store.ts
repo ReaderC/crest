@@ -1,11 +1,10 @@
 import { useEffect } from "react";
+import { liveSession } from "../../notch/glass/live";
 import { createStore } from "../../lib/store";
 import { windowShell } from "../../platform/services";
 import { fetchAgentsText } from "./api";
-import { parseAgents, trackWaits, type AgentSession, type Waits } from "./sessions";
+import { nextPollMs, parseAgents, trackWaits, type AgentSession, type Waits } from "./sessions";
 
-/** The next reading starts this long after the last one ended, so two never overlap. */
-const POLL_MS = 10_000;
 /** With these there is nothing to read until something changes on the PC; the refresh button tries again. */
 const GIVE_UP = new Set(["not-found", "too-old"]);
 
@@ -65,40 +64,57 @@ export function refreshAgents(): Promise<void> {
 /** The window is hidden (the hide shortcut or an app rule) while the notch is still open on this tool. */
 let hidden = false;
 
-function schedule() {
-  if (viewers === 0 || hidden || timer) return;
-  timer = setTimeout(() => {
-    timer = null;
-    void poll();
-  }, POLL_MS);
+let previousEmpty = false;
+
+function paused() {
+  const { locked, asleep } = liveSession.get();
+  return viewers === 0 || hidden || locked || asleep;
 }
 
 async function poll() {
-  if (viewers === 0 || hidden) return;
+  if (paused()) return;
   await refreshAgents();
-  const { error } = agents.get();
-  if (!error || !GIVE_UP.has(error)) schedule();
+  if (paused() || timer) return;
+  const { sessions, error } = agents.get();
+  if (error && GIVE_UP.has(error)) return;
+  const empty = !error && sessions.length === 0;
+  const interval = nextPollMs(previousEmpty, empty);
+  previousEmpty = empty;
+  timer = setTimeout(() => {
+    timer = null;
+    void poll();
+  }, interval);
 }
 
 /** The refresh button: read now, and go on polling after a CLI that was missing has turned up. */
 export function refreshAgentsNow() {
   if (timer) clearTimeout(timer);
   timer = null;
+  previousEmpty = false;
   void poll();
 }
 
-/** For the Agents view: it reads every 10 seconds while mounted (the notch is open on this tool), never otherwise. */
+/** Read immediately on open and resume. A lock or sleep stops even a still-mounted view. */
 export function useAgentsViewer() {
   useEffect(() => {
-    if (viewers++ === 0) void poll();
+    if (viewers++ === 0) {
+      hidden = false;
+      refreshAgentsNow();
+    }
+    let stopped = paused();
+    const visibility = () => {
+      const next = paused();
+      if (next === stopped) return;
+      stopped = next;
+      refreshAgentsNow();
+    };
+    const offSession = liveSession.subscribe(visibility);
     const off = windowShell.onHidden((h) => {
       hidden = h;
-      if (h && timer) {
-        clearTimeout(timer);
-        timer = null;
-      } else if (!h) schedule();
+      visibility();
     });
     return () => {
+      offSession();
       off();
       if (--viewers === 0 && timer) {
         clearTimeout(timer);

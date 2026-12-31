@@ -172,7 +172,7 @@ function LifetimeLine({ ms, elapsedMs, tint, paused }: { ms: number; elapsedMs: 
 /**
  * The bottom line of a card whose scroll runs on under the pointer, as cardLine.ts segments: hovering
  * freezes the fraction it shows, leaving resumes it over what is left, and the tail counts that same
- * fraction down — never a fresh line growing back to full, which is what reusing LifetimeLine for the
+ * fraction down, never a fresh line growing back to full, which is what reusing LifetimeLine for the
  * tail did (its arriving stretch replayed, over a text that had also jumped back to its start).
  * Hovering or leaving during the tail replaces no segment. A mount that arrives mid-tail starts from
  * the owner's tail elapsed time and starting fraction, so being covered and shown again resets
@@ -319,7 +319,7 @@ function CardBody({ spec, column, textW, tint }: { spec: CardSpec; column: numbe
   const scrollElapsedAtMount = useRef(spec.scrollElapsedMs ?? spec.elapsedMs ?? 0);
   // One marquee lap (cycles.ts: 1.5 s rest, the overflow at the card's speed, 1.5 s rest).
   const periodMs = 3000 + ((textW - column) / (spec.speed ?? 24)) * 1000;
-  // A mount that arrives after the scroll already ended — covered while it finished, or mid-tail —
+  // A mount that arrives after the scroll already ended (covered while it finished, or mid-tail)
   // starts done, with the text at its end, instead of replaying the lap or its closing stretch.
   const [scrollDone, setScrollDone] = useState(() => spec.tailElapsedMs != null || (scrolling && scrollElapsedAtMount.current >= periodMs));
   // The tail stands once it begins, on this mount or an earlier one (the owner's tailElapsedMs);

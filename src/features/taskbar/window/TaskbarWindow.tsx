@@ -1206,7 +1206,7 @@ export function TaskbarWindow() {
               ) : menu.kind === "folder" ? (
                 <FolderMenu id={menu.b.folder!.id} close={closeMenu} rename={() => openFolder(menu.b.folder!.id, "name")} />
               ) : (
-                <WindowList b={menu.b} close={closeMenu} onRefused={refusedOn(menu.b)} />
+                <WindowList b={menu.b} close={closeMenu} onRefused={refusedOn(menu.b)} dismissOnWindowClose />
               )}
             </BarMenu>
           )}

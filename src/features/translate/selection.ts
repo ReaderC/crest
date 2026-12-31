@@ -13,8 +13,8 @@ import { presentingNow, privacy, snoozed } from "../privacy/store";
 import { recording } from "../capture/store";
 
 /*
- * Translate the selection: the shortcut (shell.rs) reads the text selected in the app in front —
- * UI Automation first, a simulated copy only as the fallback (clipboard.rs) — and the same engines
+ * Translate the selection: the shortcut (shell.rs) reads the text selected in the app in front,
+ * UI Automation first, a simulated copy only as the fallback (selection.rs), and the same engines
  * as the tool translate it, the answer on a card in the closed notch (SelectionNotice.tsx) that
  * scrolls through it once and goes. Long answers are capped on the card. There is no other
  * trigger: no keyboard hook watches for a double
@@ -219,7 +219,7 @@ export function startTranslateSelection(first: [string, boolean, string?][] = []
   // Judged by the window's actual visibility (windowHidden), not the screen rule alone: a hide rule
   // with the panel opened over it is visible and answers. The one standing exception is the notch
   // switched off with its alerts wanted (alertsRevealNow), where the card comes out as an alert like
-  // the others — but not under a hide rule, where the row never renders it and it would queue stale.
+  // the others, but not under a hide rule, where the row never renders it and it would queue stale.
   // Rust has already decided before reading (shell.rs); this also waits for the initial screen rule
   // so queued first presses are not judged against a default "normal".
   let windowHidden = initialHidden;

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { motion, useIsPresent, useReducedMotion } from "motion/react";
-import { Check } from "../../../ui/iconset";
+import { Check, X } from "../../../ui/iconset";
 import { design } from "../../../design/design";
 import { popover } from "../../../design/motion";
 import { t } from "../../../i18n";
@@ -20,8 +20,15 @@ import { useBarEdge } from "./barEdge";
 
 /** Room a menu keeps from the window's top edge, CSS px, as placeMenu keeps from its sides. */
 const EDGE = 8;
-/** A menu's rows: its commands and its settings. */
-export const ROWS = "[role^=menuitem]:not(:disabled)";
+const WINDOW_CLOSE = "[data-window-close]";
+/** A menu's rows for vertical navigation; a window's side action is reached horizontally. */
+export const ROWS = `[role^=menuitem]:not(:disabled):not(${WINDOW_CLOSE})`;
+
+/** From a side action, Up and Down still start at that window's title. */
+export function focusedMenuRow(): HTMLElement {
+  const active = document.activeElement as HTMLElement;
+  return active?.matches(WINDOW_CLOSE) ? active.parentElement?.querySelector<HTMLElement>(ROWS) ?? active : active;
+}
 
 /** A zone of the page that takes the pointer, CSS px. */
 export interface HitRect {
@@ -88,7 +95,7 @@ export function BarMenu(props: {
         return;
       }
       const rows = [...(ref.current?.querySelectorAll<HTMLElement>(ROWS) ?? [])];
-      const to = menuKey(e.key, rows.indexOf(document.activeElement as HTMLElement), rows.length);
+      const to = menuKey(e.key, rows.indexOf(focusedMenuRow()), rows.length);
       if (to === undefined) return;
       e.preventDefault();
       rows[to].focus({ preventScroll: true });
@@ -332,20 +339,59 @@ export function FolderMenu({ id, close, rename }: { id: string; close: () => voi
   );
 }
 
-/** The windows of an app with several, by title; a click brings that one forward. `onRefused` hears Windows keep it back. */
-export function WindowList({ b, close, onRefused }: { b: BarButton; close: () => void; onRefused: (code: unknown) => void }) {
+/** A title brings its window forward; the separate cross asks that window to close. */
+export function WindowList({ b, close, onRefused, dismissOnWindowClose }: {
+  b: BarButton;
+  close: () => void;
+  onRefused: (code: unknown) => void;
+  /** A menu opened from a panel holds a snapshot, so dismiss it rather than show a stale list. */
+  dismissOnWindowClose?: boolean;
+}) {
+  const closeLabel = t("Fenster schließen");
   return (
     <>
-      {b.windows.map((win) => (
-        <Row
-          key={win.id}
-          label={win.title || b.name}
-          onClick={() => {
-            close();
-            taskbar.window(win.id, "activate").catch(onRefused);
-          }}
-        />
-      ))}
+      {b.windows.map((win) => {
+        const title = win.title || b.name;
+        return (
+          <div
+            key={win.id}
+            role="group"
+            className="flex min-w-0 items-center gap-0.5 pe-0.5"
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+              const towardClose = e.key === (document.documentElement.dir === "rtl" ? "ArrowLeft" : "ArrowRight");
+              const next = e.currentTarget.querySelector<HTMLElement>(towardClose ? WINDOW_CLOSE : ROWS);
+              e.preventDefault();
+              e.stopPropagation();
+              next?.focus({ preventScroll: true });
+            }}
+          >
+            <div className="min-w-0 flex-1">
+              <Row
+                label={title}
+                onClick={() => {
+                  close();
+                  taskbar.window(win.id, "activate").catch(onRefused);
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              data-window-close
+              aria-label={`${closeLabel}: ${title}`}
+              title={closeLabel}
+              className="flex size-6 shrink-0 items-center justify-center rounded-[4px] text-red outline-none transition-colors hover:bg-fill-2 focus-visible:bg-fill-2 material:rounded-full pressable-wide"
+              onClick={() => {
+                if (dismissOnWindowClose) close();
+                void taskbar.window(win.id, "close").catch(() => {});
+              }}
+            >
+              <X aria-hidden="true" size={12} weight="regular" />
+            </button>
+          </div>
+        );
+      })}
     </>
   );
 }

@@ -54,11 +54,22 @@ pub(super) fn on_event(event: u32, hwnd: HWND) {
         if h != 0 && OPEN.load(Ordering::SeqCst) != h && is_panel(hwnd) && shows(hwnd) {
             OPEN.store(h, Ordering::SeqCst);
             tell(Some(hwnd));
+            if start::open() {
+                crate::display::wake();
+            }
         }
     } else if (event == EVENT_OBJECT_CLOAKED || event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY) && h != 0 && OPEN.load(Ordering::SeqCst) == h {
         OPEN.store(0, Ordering::SeqCst);
         tell(None);
     }
+}
+
+/// Recent Windows builds show Start in SearchHost's panel. It may be on another
+/// monitor than the previous foreground window when the launcher state changes.
+pub(super) fn panel_monitor() -> Option<isize> {
+    let id = OPEN.load(Ordering::SeqCst);
+    let hwnd = HWND(id as _);
+    (id != 0 && shows(hwnd) && is_panel(hwnd)).then(|| tasks::monitor_of(hwnd))
 }
 
 /// Start showed or hid: the bars are told again for the panel that shows, if any (mod.rs `START_CHANGED`).

@@ -93,6 +93,7 @@ pub mod secrets;
 mod settings_window;
 #[cfg(windows)]
 mod shelf;
+mod selection;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod shell;
 mod startup;

@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use windows::core::{w, GUID, HSTRING, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HWND, LPARAM, PROPERTYKEY, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, HWND, LPARAM, PROPERTYKEY, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, HMONITOR, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Storage::Packaging::Appx::{GetApplicationUserModelId, APPLICATION_USER_MODEL_ID_MAX_LENGTH};
@@ -28,6 +28,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::Shell::{ExtractIconExW, IVirtualDesktopManager, VirtualDesktopManager};
 use windows::Win32::UI::WindowsAndMessaging::{
+    CopyImage, DestroyIcon, LoadIconW, ICON_SMALL, IDI_APPLICATION, IDI_WINLOGO, IMAGE_ICON, LR_DEFAULTCOLOR, SMTO_ERRORONEXIT,
     AllowSetForegroundWindow, BringWindowToTop, GetAncestor, GetClassLongPtrW, GetWindowThreadProcessId, GetDesktopWindow, GetForegroundWindow, GetLastActivePopup, GetPropW, GetShellWindow, GetWindow, GetWindowLongPtrW,
     CascadeWindows, GetWindowTextW, IsHungAppWindow, IsIconic, IsWindowVisible, IsZoomed, SwitchToThisWindow, TileWindows, KillTimer, PostMessageW, SendMessageTimeoutW, SetForegroundWindow, SetTimer, ShowWindowAsync, EVENT_OBJECT_CLOAKED,
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
@@ -310,17 +311,43 @@ fn has_icon(file: &str) -> bool {
     !matches!(unsafe { ExtractIconExW(&HSTRING::from(file), -1, None, None, 0) }, 0 | u32::MAX)
 }
 
+/// A class icon may be a copy of the stock Windows application icon. The
+/// handle alone cannot identify it. Encode each common size once, on demand.
+static PLACEHOLDERS: LazyLock<Vec<Vec<u8>>> = LazyLock::new(|| {
+    let mut images = Vec::new();
+    for id in [IDI_APPLICATION, IDI_WINLOGO] {
+        let Ok(stock) = (unsafe { LoadIconW(None, id) }) else { continue };
+        images.extend(unsafe { mixer::icon_to_png(stock) });
+        for size in [16, 20, 24, 28, 32, 40, 48, 64] {
+            // Without LR_COPYRETURNORG the copy is ours. Never destroy the shared icon.
+            if let Ok(copy) = unsafe { CopyImage(HANDLE(stock.0), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) } {
+                let icon = HICON(copy.0);
+                images.extend(unsafe { mixer::icon_to_png(icon) });
+                let _ = unsafe { DestroyIcon(icon) };
+            }
+        }
+    }
+    images
+});
+
+fn app_icon(icon: HICON) -> Option<Vec<u8>> {
+    if icon.is_invalid() {
+        return None;
+    }
+    unsafe { mixer::icon_to_png(icon) }.filter(|image| !PLACEHOLDERS.contains(image))
+}
+
 /// The icon a window offers, as a data URL: its own, the big one first, or its class's when it has none or does not answer in time (some
 /// toolkits leave that one Windows' generic icon). None without either.
 fn window_icon(id: isize) -> Option<String> {
     let hwnd = HWND(id as _);
-    let own = [ICON_BIG, ICON_SMALL2].into_iter().map(|kind| unsafe {
+    let own = [ICON_BIG, ICON_SMALL2, ICON_SMALL].into_iter().map(|kind| unsafe {
         let mut icon = 0;
-        SendMessageTimeoutW(hwnd, WM_GETICON, WPARAM(kind as usize), LPARAM(0), SMTO_ABORTIFHUNG, ICON_MS, Some(&mut icon));
-        icon
-    });
+        let sent = SendMessageTimeoutW(hwnd, WM_GETICON, WPARAM(kind as usize), LPARAM(0), SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, ICON_MS, Some(&mut icon));
+        (sent.0 != 0).then_some(icon)
+    }).map_while(|answer| answer);
     let class = [GCLP_HICON, GCLP_HICONSM].into_iter().map(|index| unsafe { GetClassLongPtrW(hwnd, index) });
-    let png = own.chain(class).find_map(|icon| unsafe { mixer::icon_to_png(HICON(icon as _)) })?;
+    let png = own.chain(class).find_map(|icon| app_icon(HICON(icon as _)))?;
     Some(super::tray::data_url(png))
 }
 
@@ -1182,6 +1209,16 @@ fn command(hwnd: HWND, sc: u32, listed: &[isize]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn stock_window_icons_are_skipped_before_an_app_icon() {
+        use super::{app_icon, LoadIconW, IDI_APPLICATION};
+        use windows::Win32::UI::WindowsAndMessaging::IDI_INFORMATION;
+        let stock = unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap();
+        let other = unsafe { LoadIconW(None, IDI_INFORMATION) }.unwrap();
+        assert!(app_icon(stock).is_none());
+        assert!([stock, other].into_iter().find_map(app_icon).is_some());
+    }
+
     use windows::Win32::Foundation::LRESULT;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, LoadIconW, RegisterClassW, SendMessageW, ICON_SMALL, IDI_APPLICATION, IDI_SHIELD, WM_SETICON, WNDCLASSW, WS_POPUP,
@@ -1350,7 +1387,7 @@ otepad.exe", root), None);
         let class = WNDCLASSW { lpfnWndProc: Some(plain), hIcon: generic, lpszClassName: w!("CrestIconClassTest"), ..Default::default() };
         assert_ne!(unsafe { RegisterClassW(&class) }, 0);
         let window = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, class.lpszClassName, w!("Crest icon test"), WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap();
-        assert_eq!(window_icon(window.0 as isize), png(generic), "none of its own yet");
+        assert_eq!(window_icon(window.0 as isize), None, "a generic class icon must leave the file fallback in place");
         unsafe { SendMessageW(window, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(own.0 as isize))) };
         assert_eq!(window_icon(window.0 as isize), png(own));
         unsafe { DestroyWindow(window) }.unwrap();

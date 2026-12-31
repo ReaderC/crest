@@ -362,7 +362,7 @@ function useHotkey(kind: HotkeyKind) {
 
 /**
  * One shortcut as a captioned field for a shared row (the Translate settings): the name above the box, and
- * below it only what is wrong with this combination (AltGr risk, clash, taken) — each field keeps its own
+ * below it only what is wrong with this combination (AltGr risk, clash, taken); each field keeps its own
  * warning, since it belongs to the combination, not the row.
  */
 export function HotkeyField({ kind }: { kind: HotkeyKind }) {

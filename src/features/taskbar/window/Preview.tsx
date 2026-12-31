@@ -12,13 +12,13 @@ import { menuKey, movedOrder, placeMenu, previewDrop, previewFallsBack, previewK
 import { dragThreshold } from "../panelModel";
 import { pressDragged, startPress } from "./press";
 import { popupAt, popupY } from "../position";
-import { WindowList, type HitRect } from "./BarMenu";
+import { WindowList, ROWS as MENU_ROWS, focusedMenuRow, type HitRect } from "./BarMenu";
 import { useBarEdge } from "./barEdge";
 
 /** Room the card keeps from the window's top edge, CSS px, as a menu does. */
 const EDGE = 8;
 /** What the arrows step through: the tiles, or the list's rows. */
-const ROWS = "[data-window],[role^=menuitem]";
+const ROWS = `[data-window],${MENU_ROWS}`;
 /** The card's fade in, a constant so its end is told from an exit's. */
 const FADE_IN = { opacity: 1, transition: fade };
 
@@ -161,7 +161,7 @@ export function PreviewCard(props: {
         return;
       }
       const all = rows();
-      const to = menuKey(previewKey(e.key, document.documentElement.dir === "rtl"), all.indexOf(document.activeElement as HTMLElement), all.length);
+      const to = menuKey(previewKey(e.key, document.documentElement.dir === "rtl"), all.indexOf(focusedMenuRow()), all.length);
       if (to === undefined) return;
       e.preventDefault();
       all[to].focus({ preventScroll: true });

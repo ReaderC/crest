@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::WebviewWindow;
 use windows::core::{s, GUID, HSTRING};
-use windows::Devices::WiFi::{WiFiAccessStatus, WiFiAdapter, WiFiAvailableNetwork, WiFiConnectionResult, WiFiConnectionStatus, WiFiReconnectionKind};
+use windows::Devices::WiFi::{WiFiAccessStatus, WiFiAdapter, WiFiAvailableNetwork, WiFiConnectionStatus, WiFiReconnectionKind};
 use windows::Networking::Connectivity::{ConnectionProfileFilter, NetworkAuthenticationType, NetworkInformation};
 use windows::Security::Authorization::AppCapabilityAccess::{AppCapability, AppCapabilityAccessStatus};
 use windows::Security::Credentials::PasswordCredential;
@@ -34,7 +34,7 @@ use windows::Win32::NetworkManagement::WiFi::{
 };
 use windows::Win32::System::LibraryLoader::GetProcAddress;
 use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
-use windows_future::IAsyncOperation;
+use windows_future::AsyncStatus;
 
 use super::bar;
 use crate::sysevents::Wlan;
@@ -190,17 +190,39 @@ fn connect_code(s: WiFiConnectionStatus) -> Result<(), &'static str> {
     }
 }
 
-/// The answer of a connect: "cancelled" when Cancel stopped it, whatever Windows answered then, else Windows' answer as a word.
-fn finish(cancelled: bool, status: Result<WiFiConnectionStatus, ()>) -> Result<(), &'static str> {
-    if cancelled {
-        return Err("cancelled");
+/// How long a connect may take from the click on: Windows may never answer one (#301).
+const CONNECT_LIMIT: Duration = Duration::from_secs(30);
+/// How long a scan may hold up the connects that wait for it: some 4 s are usual, and Windows gives one up itself after 20 s.
+const SCAN_LIMIT: Duration = Duration::from_secs(25);
+
+/// Looks every 50 ms until it is `over`, or `end` has come: whether it was over.
+fn by(end: Instant, mut over: impl FnMut() -> bool) -> bool {
+    while !over() {
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
-    connect_code(status.map_err(|_| "failed")?)
+    true
 }
 
-/// The connect under way, so its row's Cancel can stop it (#174), and whether it was cancelled.
-static CONNECTING: Mutex<Option<IAsyncOperation<WiFiConnectionResult>>> = Mutex::new(None);
+/// Whether the operation of that status has yet to end.
+fn running(status: windows::core::Result<AsyncStatus>) -> bool {
+    status == Ok(AsyncStatus::Started)
+}
+
+/// Set by the connecting row's Cancel (#174), which the connect under way sees as it waits.
 static CANCELLED: AtomicBool = AtomicBool::new(false);
+
+/// `by` for a connect: "cancelled" once `cancel` is set, also when it was over, "timeout" when `end` came first.
+fn waited(end: Instant, cancel: &AtomicBool, mut over: impl FnMut() -> bool) -> Result<(), &'static str> {
+    let cancelled = || cancel.load(Ordering::SeqCst);
+    let ended = by(end, || cancelled() || over());
+    if cancelled() {
+        return Err("cancelled");
+    }
+    ended.then_some(()).ok_or("timeout")
+}
 
 /// The calling window must be a bar. The Store package declares `wiFiControl` for the page (packaging/store/AppxManifest.xml).
 fn guard(window: &WebviewWindow) -> Result<(), String> {
@@ -221,7 +243,8 @@ pub(crate) fn checked() -> &'static str {
 /// Windows' own list has at that moment.
 static ADAPTER: Mutex<Option<WiFiAdapter>> = Mutex::new(None);
 
-/// Held while a scan runs: Windows holds one for 20 s and then fails it when an adapter is looked up meanwhile.
+/// Held while a scan runs, and by a connect as it looks its network up: Windows holds a scan for 20 s and then fails it when an
+/// adapter is looked up meanwhile.
 static SCANNING: Mutex<()> = Mutex::new(());
 
 /// Waits for the scan under way, if any, and keeps the next from starting.
@@ -315,7 +338,7 @@ pub async fn taskbar_wifi_scan(window: WebviewWindow, scan: bool) -> Result<Wifi
                 adapter()
             }
             // A failed scan still leaves the last report.
-            _held => rescanned(&ADAPTER, find_adapter, |a| a.ScanAsync().map_err(|_| "failed").map(|op| { let _ = op.join(); })),
+            _held => rescanned(&ADAPTER, find_adapter, |a| a.ScanAsync().map_err(|_| "failed").map(|op| { by(Instant::now() + SCAN_LIMIT, || !running(op.Status())); })),
         };
         let adapter = match found {
             Err("none") => return Ok(WifiList { state: "none", networks: vec![] }),
@@ -359,7 +382,8 @@ pub fn taskbar_wifi_focus(window: WebviewWindow) -> Result<(), String> {
 }
 
 /// Joins `ssid` as the last report saw it, or as Windows' own list has it now (no scan of its own), with Windows' saved profile
-/// when `password` is None, else with that password, which Windows saves with automatic reconnection as it does itself.
+/// when `password` is None, else with that password, which Windows saves with automatic reconnection as it does itself. It starts
+/// once the scan under way is over.
 #[tauri::command]
 pub async fn taskbar_wifi_connect(window: WebviewWindow, ssid: String, password: Option<String>) -> Result<(), String> {
     guard(&window)?;
@@ -368,20 +392,27 @@ pub async fn taskbar_wifi_connect(window: WebviewWindow, ssid: String, password:
             return Err("denied");
         }
         CANCELLED.store(false, Ordering::SeqCst);
+        let end = Instant::now() + CONNECT_LIMIT;
+        // The page scans as it opens, so most clicks fall into a scan: maybe why Windows left some without an answer (#301).
+        let mut idle = None;
+        waited(end, &CANCELLED, || {
+            idle = SCANNING.try_lock().ok();
+            idle.is_some()
+        })?;
         let mut adapter = adapter()?;
         let mut net = reported(&adapter, &ssid)?;
         if net.is_none() {
             // A row only Windows' own list has yet: with no scan under way a new adapter's report is that list.
-            let _idle = after_scan();
             adapter = find_adapter()?;
             net = reported(&adapter, &ssid)?;
         }
+        drop(idle);
         let net = net.ok_or("unavailable")?;
         let auth = net.SecuritySettings().and_then(|s| s.NetworkAuthenticationType()).map_err(|_| "failed")?;
         if kind_of(auth) == Kind::Enterprise {
             return Err("settings");
         }
-        // Cancelled while it waited for the scan.
+        // Cancelled as it looked the network up: the one in use stays.
         if CANCELLED.load(Ordering::SeqCst) {
             return Err("cancelled");
         }
@@ -397,26 +428,25 @@ pub async fn taskbar_wifi_connect(window: WebviewWindow, ssid: String, password:
             None => adapter.ConnectAsync(&net, auto),
         }
         .map_err(|_| "failed")?;
-        *CONNECTING.lock().unwrap() = Some(op.clone());
-        let status = op.join().and_then(|r| r.ConnectionStatus()).map_err(drop);
-        CONNECTING.lock().unwrap().take();
-        finish(CANCELLED.swap(false, Ordering::SeqCst), status)
+        if let Err(word) = waited(end, &CANCELLED, || !running(op.Status())) {
+            let _ = op.Cancel();
+            // Cancel leaves what Windows had joined of it; out of time, Windows may be on another network by now, which stays.
+            if word == "cancelled" {
+                let _ = adapter.Disconnect();
+            }
+            return Err(word);
+        }
+        connect_code(op.GetResults().and_then(|r| r.ConnectionStatus()).map_err(|_| "failed")?)
     })
     .await
 }
 
-/// Stops the connect under way (its row's Cancel, #174), and leaves what Windows had joined of it. Nothing when none is.
+/// Stops the connect under way (its row's Cancel, #174), whatever it waits for. Nothing when none is.
 #[tauri::command]
-pub async fn taskbar_wifi_cancel(window: WebviewWindow) -> Result<(), String> {
+pub fn taskbar_wifi_cancel(window: WebviewWindow) -> Result<(), String> {
     guard(&window)?;
-    run(|| {
-        CANCELLED.store(true, Ordering::SeqCst);
-        // None yet while the connect waits for a scan: it reads the word after that.
-        let Some(op) = CONNECTING.lock().unwrap().clone() else { return Ok(()) };
-        let _ = op.Cancel();
-        adapter()?.Disconnect().map_err(|_| "failed")
-    })
-    .await
+    CANCELLED.store(true, Ordering::SeqCst);
+    Ok(())
 }
 
 /// Leaves the network in use.
@@ -429,10 +459,7 @@ pub async fn taskbar_wifi_disconnect(window: WebviewWindow) -> Result<(), String
         }
         adapter()?.Disconnect().map_err(|_| "failed")?;
         // Windows answers before it has left, and the page reads its list next.
-        let asked = Instant::now();
-        while asked.elapsed() < Duration::from_secs(1) && nearby().is_some_and(|l| l.iter().any(|n| n.connected)) {
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        by(Instant::now() + Duration::from_secs(1), || !nearby().is_some_and(|l| l.iter().any(|n| n.connected)));
         Ok(())
     })
     .await
@@ -442,6 +469,7 @@ pub async fn taskbar_wifi_disconnect(window: WebviewWindow) -> Result<(), String
 mod tests {
     use super::*;
     use windows::Win32::NetworkManagement::WiFi::{DOT11_AUTH_ALGO_RSNA, DOT11_AUTH_ALGO_WPA, DOT11_AUTH_ALGO_WPA3_ENT};
+    use windows_future::{IAsyncAction, IAsyncOperation};
 
     fn seen(ssid: &str, bars: u8, auth: NetworkAuthenticationType) -> Seen {
         Seen { ssid: ssid.into(), bars, kind: kind_of(auth), direct: false }
@@ -590,12 +618,33 @@ mod tests {
     }
 
     #[test]
-    fn a_cancelled_connection_says_so_whatever_windows_answered() {
-        use WiFiConnectionStatus as S;
-        assert_eq!(finish(true, Err(())), Err("cancelled"));
-        assert_eq!(finish(true, Ok(S::Success)), Err("cancelled"));
-        assert_eq!(finish(false, Ok(S::Timeout)), Err("timeout"));
-        assert_eq!(finish(false, Err(())), Err("failed"));
+    fn a_connects_wait_ends_with_windows_answer_its_cancel_or_its_limit() {
+        let (cancel, later) = (AtomicBool::new(false), || Instant::now() + Duration::from_secs(9));
+        let op = IAsyncOperation::spawn(|| {
+            std::thread::sleep(Duration::from_millis(120));
+            Ok(7)
+        });
+        assert_eq!(waited(later(), &cancel, || !running(op.Status())), Ok(()));
+        assert_eq!(op.GetResults(), Ok(7));
+        // One Windows never answers.
+        let (_open, never) = std::sync::mpsc::channel::<()>();
+        let op = IAsyncAction::spawn(move || never.recv().map_err(|_| windows::core::Error::empty()));
+        let over = || !running(op.Status());
+        assert_eq!(waited(Instant::now() + Duration::from_millis(120), &cancel, over), Err("timeout"));
+        // Cancel needs nothing from Windows, and counts also over an answer that came with it.
+        cancel.store(true, Ordering::SeqCst);
+        assert_eq!(waited(later(), &cancel, over), Err("cancelled"));
+        assert_eq!(waited(later(), &cancel, || true), Err("cancelled"));
+    }
+
+    #[test]
+    fn a_connect_starts_once_the_scan_is_over_and_waits_for_nothing_without_a_limit() {
+        // Windows may never answer one, and the page then said "connecting" for good (#301).
+        let src = include_str!("wifi.rs");
+        let connect = &src[src.find("fn taskbar_wifi_connect").unwrap()..];
+        let connect = &connect[..connect.find("\n}").unwrap()];
+        assert!(connect.find("SCANNING").expect("waits for the scan") < connect.find("adapter()").unwrap());
+        assert!(!connect.contains(".join()") && !connect.contains("after_scan()"));
     }
 
     #[test]

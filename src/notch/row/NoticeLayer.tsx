@@ -174,7 +174,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     // Asked for by the shortcut just now: shows on the idle line too, like a question.
     // The card's title is the selected text itself: not while presenting, like the thumbnail. A hidden
     // notch is out only for the notice that brought it out (a status alert, a power warning), so the card
-    // waits there too, its clock held below — unless alerts bring the notch out anyway, when it is the
+    // waits there too, its clock held below, unless alerts bring the notch out anyway, when it is the
     // card that brings it out.
     translate: !!sel && !presenting && (!hidden || alertsRevealNow()),
     saved: !urgentOnly && !!shot && !presenting,

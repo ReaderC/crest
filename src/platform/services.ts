@@ -2231,7 +2231,7 @@ export interface HotkeyConfig {
   todoDone: string;
   /** Translate the selected text in the closed notch, also with the Translate tool off; unset by default, clearing it turns it off. */
   translateSelection: string;
-  /** Read the selection through UI Automation before copying it (clipboard.rs). */
+  /** Read the selection through UI Automation before copying it (selection.rs). */
   translateUia: boolean;
   /** A hidden notch still answers the selection shortcut with a card (the notch is off, its alerts wanted, no hide rule): Rust decides before reading. */
   translateAlerts: boolean;

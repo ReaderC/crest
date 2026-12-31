@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_SESSIONS, WAIT_GAP_MS, lastFolder, parseAgents, phaseOf, resumeCommand, spanParts, trackWaits, waitedMs, type AgentSession } from "./sessions.ts";
+import { MAX_SESSIONS, WAIT_GAP_MS, nextPollMs, lastFolder, parseAgents, phaseOf, resumeCommand, spanParts, trackWaits, waitedMs, type AgentSession } from "./sessions.ts";
 
 const NOW = Date.UTC(2026, 10, 6, 12, 0, 0);
 const MIN = 60_000;
@@ -190,4 +190,11 @@ test("a span in days, hours and minutes", () => {
   assert.deepEqual(spanParts(61 * MIN), { d: 0, h: 1, m: 1 });
   assert.deepEqual(spanParts((26 * 60 + 5) * MIN), { d: 1, h: 2, m: 5 });
   assert.deepEqual(spanParts(-5 * MIN), { d: 0, h: 0, m: 0 });
+});
+
+test("only consecutive empty readings slow down the Agents view", () => {
+  assert.equal(nextPollMs(false, true), 10_000);
+  assert.equal(nextPollMs(true, true), 30_000);
+  assert.equal(nextPollMs(true, false), 10_000);
+  assert.equal(nextPollMs(false, false), 10_000);
 });

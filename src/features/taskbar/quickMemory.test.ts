@@ -24,6 +24,24 @@ test("every way into a quick page opens it at openRows, and each page's size is 
   assert.match(read("./panel.ts"), /lastRows\[page\] = rows;/);
 });
 
+test("the second click of a double click on what opened a page presses nothing there, and a page keeps its own double clicks (#301)", () => {
+  const src = readFileSync(new URL("./window/QuickPanel.tsx", import.meta.url), "utf8");
+  const handler = src.match(/onClickCapture=\{(\(e\) => \{.+?\n {8}\})\}/s);
+  assert.ok(handler, "the pages' clicks pass QuickPanel first");
+  const began = { current: "main" };
+  /** Whether a click, the `detail`th in a row, reaches the buttons of that page. */
+  const reaches = (shown: string, detail: number) => {
+    let through = true;
+    new Function("began", "shown", `return ${handler[1]}`)(began, shown)({ detail, stopPropagation: () => (through = false) });
+    return through;
+  };
+  // On the Bluetooth chevron, then on Back.
+  assert.deepEqual([reaches("main", 1), reaches("bluetooth", 2), reaches("bluetooth", 3)], [true, false, false]);
+  assert.deepEqual([reaches("bluetooth", 1), reaches("main", 2)], [true, false]);
+  // An app muted and unmuted; the keyboard, whose clicks count 0.
+  assert.deepEqual([reaches("main", 1), reaches("mixer", 1), reaches("mixer", 2), reaches("wifi", 0)], [true, true, true, true]);
+});
+
 test("a page opened over the last open's radios takes only one that was on from them, and waits for its own read before it says off or closes", () => {
   // What the Bluetooth page draws, null once it goes back to the main page (QuickPanel).
   const page = (bluetooth: boolean | null, fresh: boolean) => {

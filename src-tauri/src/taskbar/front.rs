@@ -33,7 +33,7 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
 use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetCursorPos, GetWindowRect, IsIconic, GA_ROOTOWNER};
 
-use super::{input, reserve, screens, start, tasks};
+use super::{input, reserve, screens, search, start, tasks};
 use crate::display;
 
 /// "Hide when a window touches it" is on. The notch applies it, as it does the bar's other settings (`taskbar_auto_hide`).
@@ -158,6 +158,11 @@ fn from_bar_at_first(first: &mut Option<(isize, bool)>, now: Option<isize>, poin
 /// The window with no button in front, and whether the pointer was on a bar when it came (`from_bar_at_first`).
 static FIRST_OTHER: Mutex<Option<(isize, bool)>> = Mutex::new(None);
 
+/// Prefer the known shell panel over a stale foreground or pointer during a Start transition.
+fn start_monitor(open: bool, panel: impl FnOnce() -> Option<isize>, fallback: impl FnOnce() -> Option<isize>) -> Option<isize> {
+    if open { panel().or_else(fallback) } else { None }
+}
+
 /// A bar hides over a full-screen app in front of its monitor, except while Start shows on that monitor (`start_on`): Start
 /// brings Windows' taskbar up over a maximized window or a game, and the bar comes up with it. Once up it stays while it is
 /// being used (`kept`), or a click on it, which closes Start, would hide it before the click lands (#131).
@@ -259,13 +264,14 @@ pub(crate) fn poll(app: &AppHandle, raw: HWND, foreground: HWND) {
     }
     let auto_hide = AUTO_HIDE.load(Ordering::SeqCst);
     let active_only = ACTIVE_ONLY.load(Ordering::SeqCst);
+    let start_open = start::open();
     let hold = auto_hide && {
         // A null foreground (nothing active) holds nothing, or the bars would stay up as long as it lasts; Start is heard on its own.
         let other = !raw.is_invalid() && Fg::of(raw, own) == Fg::Other && !screens::is_bar(raw.0 as isize) && !display::switcher(raw);
         let same_app = matches!(fg, Fg::Listed(id) if display::window_pid(HWND(id as _)) == display::window_pid(raw));
         let pointer_on_bar = bars.iter().any(|&(_, bar, _)| pointer_on(bar));
         let from_bar = from_bar_at_first(&mut FIRST_OTHER.lock().unwrap_or_else(|e| e.into_inner()), other.then_some(raw.0 as isize), pointer_on_bar);
-        held(start::open(), holds_other(other, same_app, from_bar), display::window_pid(raw) == own)
+        held(start_open, holds_other(other, same_app, from_bar), display::window_pid(raw) == own)
     };
     // Each bar on a change, before the frames, so a bar under a surface never starts to slide; false once the option is off.
     if HELD.swap(hold, Ordering::SeqCst) != hold {
@@ -276,7 +282,9 @@ pub(crate) fn poll(app: &AppHandle, raw: HWND, foreground: HWND) {
     let monitors = if auto_hide { monitors() } else { Vec::new() };
     // While Start shows it is the window Windows calls the foreground, so its monitor is that window's; in the moment before
     // Windows gives it the front, the pointer's, where the Start button or the key opened it.
-    let start_on = start::open().then(|| if raw.is_invalid() { pointer_monitor() } else { Some(tasks::monitor_of(raw)) }).flatten();
+    let start_on = start_monitor(start_open, search::panel_monitor, || {
+        if raw.is_invalid() { pointer_monitor() } else { Some(tasks::monitor_of(raw)) }
+    });
     let mut rects = Vec::new();
     let crest_front = !raw.is_invalid() && display::window_pid(raw) == own;
     let mut up_over_full = UP_OVER_FULL.lock().unwrap();
@@ -446,6 +454,15 @@ mod tests {
         assert_eq!(desktop.next(Fg::Other, m2), desktop); // then Start: still the desktop on m1
         assert_eq!(desktop.next(Fg::Listed(5), m1).next(Fg::Desktop, m2).desktop_on, m2); // an app, then the desktop from m2
         assert_eq!(Seen::default().next(Fg::Other, m1), Seen::default()); // nothing before: each monitor's top window
+    }
+
+    #[test]
+    fn start_uses_the_visible_panel_even_when_focus_is_still_on_the_other_display() {
+        let on = super::start_monitor(true, || Some(2), || Some(1));
+        assert!(hides(true, on, 1, false));
+        assert!(!hides(true, on, 2, false));
+        assert_eq!(super::start_monitor(true, || None, || Some(1)), Some(1));
+        assert_eq!(super::start_monitor(false, || panic!(), || panic!()), None);
     }
 
     #[test]

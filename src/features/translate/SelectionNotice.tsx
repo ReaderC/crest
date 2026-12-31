@@ -15,8 +15,8 @@ import { showOwnCopyNotice } from "../status/store";
  * through once under it (selection.ts times the card to that lap, then it goes). Copy takes the
  * whole translation, not the card's capped share, and says so in the closed notch; expand (or
  * clicking the card) opens the tool. The error card copies and opens the same way, so a failure
- * can be read whole and handed to whoever fixes it. The busy card opens too — the panel shows
- * its source at once and the answer lands there — but copies nothing yet; its close button
+ * can be read whole and handed to whoever fixes it. The busy card opens too (the panel shows
+ * its source at once and the answer lands there), but copies nothing yet; its close button
  * cancels the translation instead.
  */
 export function selectionNotice(card: SelectionCard, max: number) {
@@ -74,9 +74,9 @@ export function selectionNotice(card: SelectionCard, max: number) {
 
 /**
  * Copy the whole translation (or the whole failure). Copied, the card goes, so the closed notch can
- * show the "Text copied" alert — it ranks below the card, which would otherwise cover it until it
+ * show the "Text copied" alert: it ranks below the card, which would otherwise cover it until it
  * expires. A card since replaced by a newer translation stays, and no alert is queued behind it to
- * surface stale once it goes. A copy that fails keeps the card — the text is still only there —
+ * surface stale once it goes. A copy that fails keeps the card (the text is still only there)
  * and says so on the button itself, where the alert would be covered by the card it belongs to.
  */
 function CopyButton({ card }: { card: SelectionCard }) {
@@ -126,7 +126,7 @@ function ExpandButton({ label, onClick }: { label: string; onClick: () => void }
 
 /**
  * Open the tool on the card's whole text, held in memory there (pendingSelection) so the saved draft
- * behind it is untouched, and take the card down. The tool may be off — the shortcut stands alone —
+ * behind it is untouched, and take the card down. The tool may be off (the shortcut stands alone),
  * so it stays among the visible tools for this open only (selectionPanel, Notch.tsx); both go when
  * the panel closes. Set before openOn, so the panel's first render already shows the tool.
  */
@@ -142,7 +142,7 @@ function openSelection(card: SelectionCard) {
 
 /**
  * The same translation on a side edge, where the column has no room for the card's text: the state as an
- * icon — translating with its animated dots, done, failed. A click opens the tool, as the card
+ * icon (translating with its animated dots, done, failed). A click opens the tool, as the card
  * does, busy icon included; cancelling is the card's close button, not a click here. Unlike the
  * passive text notices that stay off the column, this one is an answer the user is waiting for,
  * so its state must show there too.

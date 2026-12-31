@@ -26,7 +26,7 @@ export function dayDiff(now: number, at: number): number {
 
 /** "9", "930", "9:30", "09.30", "21:05", "9pm", "12am" → hours and minutes; anything else → null. */
 export function parseTime(input: string): { h: number; m: number } | null {
-  const s = input.trim().toLowerCase().replace(/\s+/g, "");
+  const s = input.trim().toLowerCase().replace(/：/g, ":").replace(/\s+/g, "");
   const match = /^(\d{1,2})(?:[:.]?(\d{2}))?(am|pm)?$/.exec(s);
   if (!match) return null;
   let h = Number(match[1]);

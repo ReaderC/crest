@@ -127,6 +127,8 @@ export function WifiPage({ on, job }: { on: boolean; job: SwitchJob }) {
         setNote(a.note);
         // Windows may have left the network in use for the one cancelled: the list says what is joined now.
         if (code === "cancelled") return read(false);
+        // Out of time it may have joined another (#301). The row is free without waiting for that read, whose list clears the note.
+        if (code === "timeout") void read(false).then(() => setNote(a.note));
         if (a.password) setOpen(n.ssid);
         if (a.settings) away(() => taskbar.settings("wifi"));
       })

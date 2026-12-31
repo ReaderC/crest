@@ -56,7 +56,7 @@ const nameOf = (code: string) => {
 export function TranslateView() {
   const { text: draftText, from: draftFrom, to: draftTo } = draft.use();
   // Expanded from the selection card: its source, whole translation (or whole error) and languages
-  // are edited in memory only (logic.ts PendingSelection) — the persisted draft behind it is neither
+  // are edited in memory only (logic.ts PendingSelection): the persisted draft behind it is neither
   // shown nor overwritten, and closing the panel drops the pending state and brings the draft back.
   const pending = pendingSelection.use();
   const text = pending?.source ?? draftText;
@@ -295,8 +295,8 @@ export function TranslateView() {
             ...LANGS.map((code) => ({ value: code, label: nameOf(code) })),
           ]}
           onChange={(v) => {
-            // Picking the language already in effect — the detected one outright, or "auto"
-            // again — is no change: the pending translation or error stands (logic.ts).
+            // Picking the language already in effect (the detected one outright, or "auto"
+            // again) is no change: the pending translation or error stands (logic.ts).
             const same = sourceOf(v, text) === from;
             if (!same) setError(null);
             if (pending) pendingSelection.set(pendingLanguages(pending, v, pending.to, same));

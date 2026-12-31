@@ -43,7 +43,7 @@ export function resumeCardLine(segment: CardLineSegment, elapsedMs: number, rema
 
 /**
  * The scroll ends under the pointer: the tail counts the frozen fraction down over its whole length.
- * Once this segment stands, hovering and leaving do not replace it — the caller keeps it until the
+ * Once this segment stands, hovering and leaving do not replace it: the caller keeps it until the
  * card goes, so the line only ever moves one way through the tail.
  */
 export function tailCardLine(segment: CardLineSegment, elapsedMs: number, tailMs: number): CardLineSegment {

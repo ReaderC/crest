@@ -30,7 +30,7 @@ export const selectionCard = createStore<SelectionCard | null>(null);
 /**
  * The card was expanded into the tool while the tool itself is off: the notch keeps Translate among its
  * visible tools until the panel closes (Notch.tsx), like a scheduled action keeps Overview. Expanding
- * must not switch the tool on for good — the shortcut and the panel are separate choices.
+ * must not switch the tool on for good: the shortcut and the panel are separate choices.
  */
 export const selectionPanel = createStore(false);
 /**
@@ -41,16 +41,16 @@ export const pendingSelection = createStore<PendingSelection | null>(null);
 
 let timer: number | undefined;
 /** The outcome card's remaining life and when it started counting: the clock runs only while
- * the card is actually on show — not behind a higher notice, not while presenting, not under
- * the pointer — so a result cannot expire unseen. */
+ * the card is actually on show (not behind a higher notice, not while presenting, not under
+ * the pointer), so a result cannot expire unseen. */
 let cardLeft = 0;
 let cardSince = 0;
 /** The tail a scrolling card gets once its scroll ends under the pointer: long enough to finish the last line, then it goes even though the pointer is still on it. */
 export const SELECTION_TAIL_MS = 4000;
 /**
  * The card's scroll has finished (NoticeCard.tsx reports it) and the tail above is counting. Hovering
- * holds the clock while the scroll runs on under the pointer — holding the scroll too left a long
- * translation stopped mid-sentence — so without the tail a card hovered early would wait out its
+ * holds the clock while the scroll runs on under the pointer (holding the scroll too left a long
+ * translation stopped mid-sentence), so without the tail a card hovered early would wait out its
  * whole remaining life after the scroll was already done and read.
  */
 let scrollDone = false;
@@ -72,8 +72,8 @@ let scrollSince = 0;
 const cardPauses = new Set<string>();
 /**
  * Who reports the card on show: the notice layer on the top edge, the column on a side edge, each under
- * its own name. The clock is held while nobody does — a card that arrives while the panel is open, a
- * higher notice covers it, or presenting hides it must not count down before anyone has seen it — and one
+ * its own name. The clock is held while nobody does: a card that arrives while the panel is open, a
+ * higher notice covers it, or presenting hides it must not count down before anyone has seen it, and one
  * owner leaving (its exit still playing while the other edge's layer mounts) must not hold a card the
  * other already shows.
  */
@@ -140,7 +140,7 @@ export function pauseSelectionCard(reason: string, paused: boolean) {
   } else {
     // The pointer leaving a scrolling card before its scroll ends: the scroll ran on while the
     // clock held, so what is left is measured from the scroll's progress, not from where the
-    // clock stopped — otherwise the card would sit out the whole hover again after being read.
+    // clock stopped; otherwise the card would sit out the whole hover again after being read.
     // A short card (no scroll, the glance minimum) keeps its held remainder as before.
     const card = selectionCard.get();
     if (card?.ms && card.ms > SELECTION_TAIL_MS && !scrollDone && cardScrollOwners.has(scrollOwner(card)) && ![...cardPauses].some((r) => r.startsWith("hover:"))) {
@@ -198,7 +198,7 @@ export function showSelectionCard(card: SelectionCard, ms?: number) {
   window.clearTimeout(timer);
   // The pauses stand: they say where this card arrives (covered, presenting, under the open panel, the
   // pointer on its button), and the busy card becoming its answer changes none of that. Clearing them here
-  // let the answer expire unseen, and nothing re-paused it — the layer's effect runs on the notice kind,
+  // let the answer expire unseen, and nothing re-paused it: the layer's effect runs on the notice kind,
   // which a busy card turning done does not change. A pause whose owner goes away lifts itself: the layer
   // and column report the card on show again, a hover ends with its actions unmounting.
   cardLeft = ms ?? 0;

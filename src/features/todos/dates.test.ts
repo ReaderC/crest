@@ -319,6 +319,45 @@ test("midnight of an evening is the one that ends it", () => {
   none(["31 apr evening at 12"]);
 });
 
+test("1 to 4 of an evening are the night after it", () => {
+  const one = at(2026, 11, 5, 1);
+  table([
+    ["taxi tonight at 1", one],
+    ["at 1 tonight", one],
+    ["tonight 1:30", at(2026, 11, 5, 1, 30)],
+    ["tonight 01:00", one],
+    ["tonight 1am", one],
+    ["tonight at 2", at(2026, 11, 5, 2)],
+    ["tonight at 3", at(2026, 11, 5, 3)],
+    ["tonight at 4:59", at(2026, 11, 5, 4, 59)],
+    ["this evening at 1", one],
+    ["stasera all'una", one],
+    ["stasera alle 2", at(2026, 11, 5, 2)],
+    ["tomorrow night at 1", at(2026, 11, 6, 1)],
+    ["domani sera alle 2", at(2026, 11, 6, 2)],
+    ["friday night at 2", at(2026, 11, 7, 2)],
+    ["31 dec evening at 1", at(2027, 1, 1, 1)],
+    ["end of the month evening at 1", at(2026, 12, 1, 1)],
+    // From 5 on it is the evening itself, and "pm" or another part of the day is as written.
+    ["tonight at 5", at(2026, 11, 4, 17)],
+    ["tonight 1pm", at(2026, 11, 4, 13)],
+    ["this afternoon at 1", at(2026, 11, 4, 13)],
+    ["tomorrow at 1", at(2026, 11, 5, 13)],
+  ]);
+  table([["tonight at 1", one], ["wednesday night at 1", one]], at(2026, 11, 4, 22));
+  // After midnight "tonight" is the night still going on, while its time is ahead.
+  table(
+    [
+      ["tonight at 1", at(2026, 11, 4, 1)],
+      ["tonight 1am", at(2026, 11, 4, 1)],
+      ["stasera alle 2", at(2026, 11, 4, 2)],
+      ["tomorrow night at 1", at(2026, 11, 6, 1)],
+    ],
+    at(2026, 11, 4, 0, 10),
+  );
+  table([["tonight at 1", one], ["tonight at 4", at(2026, 11, 4, 4)]], at(2026, 11, 4, 1, 30));
+});
+
 test("today and tomorrow with the default time", () => {
   const early = at(2026, 11, 4, 7, 0);
   assert.equal(due("today", early), at(2026, 11, 4, 9));

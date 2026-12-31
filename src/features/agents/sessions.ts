@@ -158,3 +158,8 @@ export function spanParts(ms: number): { d: number; h: number; m: number } {
   const min = Math.floor(Math.max(0, ms) / 60_000);
   return { d: Math.floor(min / 1440), h: Math.floor((min % 1440) / 60), m: min % 60 };
 }
+
+/** Only back off after two successful empty lists. A waiting or idle session still needs updates. */
+export function nextPollMs(previousEmpty: boolean, empty: boolean): number {
+  return previousEmpty && empty ? 30_000 : 10_000;
+}
