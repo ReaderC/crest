@@ -143,9 +143,9 @@ function openSelection(card: SelectionCard) {
 /**
  * The same translation on a side edge, where the column has no room for the card's text: the state as an
  * icon — translating with its animated dots, done, failed. A click opens the tool, as the card
- * does; on the busy icon it cancels the translation instead, and its label says so. Unlike the passive text notices that stay off the column, this one is an
- * answer the user is waiting for, so its state must show there too. The busy icon opens the
- * tool like the card; cancelling is the card's close button, not a click here.
+ * does, busy icon included; cancelling is the card's close button, not a click here. Unlike the
+ * passive text notices that stay off the column, this one is an answer the user is waiting for,
+ * so its state must show there too.
  */
 export function selectionColumn(card: SelectionCard): { w: number; h: number; draw: () => ReactNode } {
   return { w: 17, h: card.state === "busy" ? 24 : 20, draw: () => <SelectionColumnButton card={card} /> };

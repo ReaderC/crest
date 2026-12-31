@@ -1138,7 +1138,11 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
             // empty range turned into a copy clearance; an ancestor document's empty answer
             // over a focused edit stays an empty answer, so an empty input does not copy.
             let answer = read_selection(&automation, &current, read, focused_document && step == 0);
-            if !matches!(answer, Sel::None) {
+            // Only an Empty counts as a pattern answering here (Text and Selection return
+            // below): Unseen is a pattern that cannot answer about the selection, which is
+            // the shape a terminal-type pattern reports, so it does not clear a window/pane
+            // frame for the copy fallback.
+            if matches!(answer, Sel::Empty) {
                 pattern_answered = true;
             }
             if step == 0 && control_type(&focused) == 50004 && matches!(answer, Sel::Empty) {

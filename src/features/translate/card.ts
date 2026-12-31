@@ -6,9 +6,9 @@ export { CARD_MAXES, CARD_SPEEDS, pendingFromCard, selectionPanelClears, type Pe
 /*
  * The selection card's state and clock, apart from the translation itself
  * (selection.ts): the notch draws the card from this alone, so the capture and
- * provider code in selection.ts loads only on the first press of the shortcut (main.tsx
- * imports selection.ts then). The two card constants live here too, as the
- * settings store reads them at startup.
+ * provider code in selection.ts loads only on the first press of the shortcut
+ * (selectionStart.ts, which main.tsx imports, loads it then). The card constants
+ * live in cardLimits.ts, which the settings store reads at startup.
  */
 
 export interface SelectionCard {

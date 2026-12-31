@@ -93,8 +93,8 @@ export function startStatusWatch() {
     const everywhere = settings.get().closed.statusAlerts.everywhere;
     if (!alert || !on || focusMode.get() || heldBack(alert.kind, { fullscreen: fullscreen.get(), everywhere }) || ((alert.kind === "bt" || alert.kind === "output") && presentingNow())) return false;
     statusAlert.set(alert);
-const reveals = !notchOpen.get() && (((everywhere || settings.get().behavior.behind) && INDICATORS.has(alert.kind)) || alertsRevealNow());
-reveal(reveals);
+    const reveals = !notchOpen.get() && (((everywhere || settings.get().behavior.behind) && INDICATORS.has(alert.kind)) || alertsRevealNow());
+    reveal(reveals);
     clearTimeout(hide);
     const gen = ++statusHideGen;
     statusRevealGen = reveals ? gen : 0;

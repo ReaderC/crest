@@ -3,8 +3,9 @@
 import { OFFLINE_TARGETS, detectLanguage, modelCode, pairsFor } from "../now-playing/offline.ts";
 import type { PendingSelection, Via } from "./cardLimits.ts";
 
-// The card's own state and constants live in card.ts, which the notch and the settings
-// store load at startup; this file (the engines' planning) loads on first use.
+// The card's own state lives in card.ts and its constants in cardLimits.ts, which the
+// notch and the settings store load at startup; this file (the engines' planning)
+// loads on first use.
 export type { PendingSelection, Via };
 export { pendingFromCard, selectionPanelClears } from "./cardLimits.ts";
 

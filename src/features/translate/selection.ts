@@ -8,7 +8,8 @@ import { providerInfo, streamChat } from "../ask/providers";
 import { offlineStatus, translateOffline } from "../now-playing/offlineEngine";
 import { askReady } from "../taskbar/search/understand";
 import { cardMs, cardText, emptySelectionAction, joinLines, linesOf, MAX_CHARS, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
-import { clearSelectionCard, pendingFromCard, pendingSelection, selectionCard, setSelectionRunCancel, showSelectionCard, type SelectionCard, type Via } from "./card";
+import { clearSelectionCard, dismissSelection, pendingFromCard, pendingSelection, selectionCard, setSelectionRunCancel, showSelectionCard, type SelectionCard, type Via } from "./card";
+import { presentingNow, privacy, snoozed } from "../privacy/store";
 
 /*
  * Translate the selection: the shortcut (shell.rs) reads the text selected in the app in front —
@@ -238,6 +239,14 @@ export function startTranslateSelection(first: [string, boolean, string?][] = []
     }
   };
   windowShell.onHidden((hidden) => (windowHidden = hidden));
+  // Presenting starting takes any card down with it, busy run included: a card held back
+  // behind a recording and shown when it ends is a stale answer nobody asked to keep.
+  const dropWhilePresenting = () => {
+    if (presentingNow()) dismissSelection();
+  };
+  privacy.subscribe(dropWhilePresenting);
+  snoozed.subscribe(dropWhilePresenting);
+  settings.subscribe(dropWhilePresenting);
   windowShell.onScreen(onScreen);
   void windowShell.screen().then(
     (behavior) => {
@@ -249,6 +258,10 @@ export function startTranslateSelection(first: [string, boolean, string?][] = []
   );
   const handlePress = (text: string, password: boolean, error?: string) => {
     if (windowHidden && (screenHidden || !alertsRevealNow())) return;
+    // Rust stops the shortcut while presenting, before reading; a capture that raced the
+    // auto-detection (the poll and the hotkey sync lag the recording's start) lands here
+    // instead, and is dropped rather than translated behind the recording and shown after it.
+    if (presentingNow()) return;
     // Defence in depth: a password refusal never carries text onward, whatever arrived with it.
     const source = password ? "" : text.trim();
     if (!source) {
