@@ -453,8 +453,10 @@ pub fn mask_alt() {
 
 /// The selected text in the app in front, for translating it (shell.rs), whether it sits in a password
 /// field, and why it was refused when that could not be told apart. First UI Automation reads the
-/// selection directly, leaving the clipboard alone; apps that expose none (self-drawn ones like WeChat)
-/// fall back to Ctrl+C, read, put the old text back. "" when nothing was selected or the app would not
+/// selection directly, leaving the clipboard alone; where no pattern answers but the focused
+/// element confirms it is no password field, Ctrl+C is the fallback, then the old text goes back.
+/// A window/pane frame with no pattern answering is refused instead (uia_read): that shape is an
+/// embedded terminal as often as a self-drawn app like WeChat, which loses the copy path for now. "" when nothing was selected or the app would not
 /// copy. A password field is refused either way — read or copied, never — and so is a field whose
 /// password state UI Automation cannot confirm (a timeout, a failed query): refusing a translation is
 /// recoverable, sending a password to a provider is not. The simulated copy itself is refused (#280)
@@ -1225,9 +1227,10 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
         }
         // No pattern answered at all (a self-drawn app): the focused element's own confirmation is
         // the only one there is, and without it the copy is refused rather than guessed at. A
-        // window/pane frame is refused whatever IsPassword says: Windows answers false for any
-        // window with no accessibility of its own, so a terminal inside an IDE, PuTTY inside
-        // another program and a remote desktop all report that shape with a plain "no", and
+        // window/pane frame with no pattern answering is refused whatever IsPassword says:
+        // Windows answers false for any window with no accessibility of its own, so a terminal
+        // inside an IDE, PuTTY inside another program and a remote desktop all report that
+        // shape with a plain "no", and
         // there Ctrl+C stops the running command. The same shape a self-drawn chat client
         // reports is therefore refused too until an opt-in switch for such apps exists. An
         // ancestor answering Yes, or a name saying password, has already refused above either way.
@@ -1743,8 +1746,9 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
     if crate::vault::secret_on_clipboard() {
         // The Vault's secret landed during the copy window: restoring over it would leave
         // it on the clipboard past its 30 s clear, so nothing is put back and nothing is
-        // translated.
-        return (String::new(), true, None);
+        // translated. The card is the private one: the secret is marked not to be recorded,
+        // and no password field was involved.
+        return (String::new(), false, Some("private"));
     }
     let (text, expected) = match candidate {
         Some(RestoreExpected::Text(text)) => (text.clone(), RestoreExpected::Text(text)),
