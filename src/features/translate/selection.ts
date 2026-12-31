@@ -215,6 +215,8 @@ function emptyNote(password: boolean, error: string | undefined): string {
       return tool
         ? t("Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
         : t("Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
+    case "clipboard-private":
+      return t("Nicht kopiert: die Zwischenablage enthält bereits einen als nicht aufzuzeichnen markierten Text, und ihn wiederherzustellen würde sein zeitgesteuertes Löschen aufheben. Zum Übersetzen etwas anderes kopieren und das Kürzel erneut drücken");
     case "unconfirmed":
       return tool
         ? t("Nicht gelesen: ob das ein Passwortfeld ist, ließ sich nicht sicher feststellen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
@@ -230,7 +232,7 @@ function emptyNote(password: boolean, error: string | undefined): string {
     case "foreground":
       return t("Nicht gelesen: das Fenster im Vordergrund hat gewechselt, oder Windows hat das Kopieren blockiert. Zum Übersetzen Text markieren und das Kürzel erneut drücken");
     case "vault":
-      return t("Nicht kopiert: die Zwischenablage enthält ein Geheimnis aus dem Tresor, und es wiederherzustellen würde sein zeitgesteuertes Löschen aufheben. Zum Übersetzen warten, bis es gelöscht ist, und das Kürzel erneut drücken");
+      return t("Nicht kopiert: die Zwischenablage enthält ein Geheimnis mit zeitgesteuertem Löschen (Tresor oder Einmalcode), und es wiederherzustellen würde das Löschen aufheben. Zum Übersetzen warten, bis es gelöscht ist, und das Kürzel erneut drücken");
     case "clipboard-busy":
       return t("Nicht kopiert: die Zwischenablage ist gerade belegt oder nicht lesbar. Zum Übersetzen einen Moment warten und das Kürzel erneut drücken");
     case "imprecise":

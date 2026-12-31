@@ -138,7 +138,7 @@ test("the character limit counts code points, not UTF-16 units", () => {
 test("each capture error keeps its own note, and an unknown code is a failure, not nothing selected", () => {
   assert.equal(emptyNoteKind(true, undefined), "password");
   assert.equal(emptyNoteKind(true, "foreground"), "password");
-  for (const code of ["private", "unconfirmed", "terminal", "clipboard", "clipboard-other", "foreground", "vault", "clipboard-busy", "imprecise"] as const)
+  for (const code of ["private", "clipboard-private", "unconfirmed", "terminal", "clipboard", "clipboard-other", "foreground", "vault", "clipboard-busy", "imprecise"] as const)
     assert.equal(emptyNoteKind(false, code), code);
   assert.equal(emptyNoteKind(false, undefined), "nothing");
   assert.equal(emptyNoteKind(false, ""), "nothing");

@@ -222,6 +222,10 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
     // registration is skipped altogether, so no press falls into the gap where the keys are
     // unregistered, swallowed by the foreground app without the menu mask. On Linux the
     // desktop portal holds open, hide and mic outside these slots, so it always applies.
+    // The tray item's text is set after the lock drops, in both paths below:
+    // set_text can wait on the main thread, where the shortcut handler takes
+    // this same lock, so calling it under the lock can stall both.
+    let mut tray_label: Option<(MenuItem<Wry>, String)> = None;
     let skipped = {
         let mut b = state.0.lock().unwrap();
         b.translate_uia = config.translate_uia;
@@ -230,7 +234,7 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
         if !cfg!(target_os = "linux") && bindings_unchanged(&b, &config) {
             b.open_label = if b.open.is_some() { config.open_label.clone() } else { String::new() };
             if let Some(item) = &b.tray_open {
-                let _ = item.set_text(label_text(&b.open_text, &b.open_label));
+                tray_label = Some((item.clone(), label_text(&b.open_text, &b.open_label)));
             }
             let status = |slot: &Option<Shortcut>, text: &str| if slot.is_some() { "active" } else if text.is_empty() { "unset" } else { "invalid" };
             Some(HotkeyStatus {
@@ -249,6 +253,9 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
             None
         }
     };
+    if let Some((item, text)) = tray_label.take() {
+        let _ = item.set_text(text);
+    }
     if let Some(status) = skipped {
         return Ok(status);
     }
@@ -291,15 +298,19 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
             tools.push((shortcut, tool.id));
         }
     }
-    let mut b = state.0.lock().unwrap();
-    b.open_label = if open.is_some() { config.open_label } else { String::new() };
-    if let Some(item) = &b.tray_open {
-        let _ = item.set_text(label_text(&b.open_text, &b.open_label));
+    let tray_label = {
+        let mut b = state.0.lock().unwrap();
+        b.open_label = if open.is_some() { config.open_label } else { String::new() };
+        let tray_label = b.tray_open.as_ref().map(|item| (item.clone(), label_text(&b.open_text, &b.open_label)));
+        (b.open, b.hide, b.resize, b.find, b.mic, b.search, b.todo_done, b.translate_selection, b.tools) = (open, hide, resize, find, mic, search, todo_done, translate_selection, tools);
+        b.translate_uia = config.translate_uia;
+        b.translate_alerts = config.translate_alerts;
+        b.translate_presenting = config.translate_presenting;
+        tray_label
+    };
+    if let Some((item, text)) = tray_label {
+        let _ = item.set_text(text);
     }
-    (b.open, b.hide, b.resize, b.find, b.mic, b.search, b.todo_done, b.translate_selection, b.tools) = (open, hide, resize, find, mic, search, todo_done, translate_selection, tools);
-    b.translate_uia = config.translate_uia;
-    b.translate_alerts = config.translate_alerts;
-    b.translate_presenting = config.translate_presenting;
     Ok(status)
 }
 
@@ -384,19 +395,29 @@ pub enum Action {
 /// a hung app's UI Automation, each answering out of order when it finally returns. The
 /// guard clears the gate on drop, so a panic in the capture, in the emit after it, or in
 /// spawning the thread cannot leave the shortcut dead.
-static SELECTION_CAPTURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// A press that arrived while a capture was running: remembered, not dropped, so the
-/// selection the user just made is the one answered. The running capture's thread picks
-/// it up after answering; further presses only refresh the direct-read setting, as one
-/// pending press is all a changed selection needs.
-static SELECTION_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static SELECTION_PENDING_UIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// The capture gate and the remembered press as one state, so no press can
+/// fall between "capturing" clearing and "pending" being read: 0 idle,
+/// 1 capturing, 2 capturing with a press remembered (direct read off),
+/// 3 capturing with a press remembered (direct read on). A press that
+/// arrives while a capture runs is remembered, not dropped, so the selection
+/// the user just made is the one answered; further presses only refresh the
+/// direct-read setting, as one pending press is all a changed selection
+/// needs. Every transition is a compare-exchange on this one word: a press
+/// either starts the capture thread (0 to 1) or is folded into the pending
+/// state, and the thread either takes the pending press (2/3 to 1) or goes
+/// idle (1 to 0), retrying when a press landed in between. Split across
+/// separate flags, a press in the gap was remembered by nobody and then
+/// answered a press later, or answered twice.
+static SELECTION_STATE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 struct SelectionGate;
 
 impl Drop for SelectionGate {
     fn drop(&mut self) {
-        SELECTION_CAPTURING.store(false, std::sync::atomic::Ordering::SeqCst);
+        // The thread's loop leaves the state idle itself; this is the panic
+        // path, where a remembered press is dropped rather than answered by
+        // a thread that no longer exists.
+        SELECTION_STATE.store(0, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -534,27 +555,54 @@ pub fn run(app: &AppHandle, action: Action) {
             let _ = uia;
             #[cfg(windows)]
             {
-                if SELECTION_CAPTURING.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    SELECTION_PENDING_UIA.store(uia, std::sync::atomic::Ordering::SeqCst);
-                    SELECTION_PENDING.store(true, std::sync::atomic::Ordering::SeqCst);
-                } else {
+                use std::sync::atomic::Ordering::SeqCst;
+                // Fold this press into the state (SELECTION_STATE): idle starts
+                // the capture thread, capturing remembers the press for it.
+                let mut state = SELECTION_STATE.load(SeqCst);
+                let started = loop {
+                    let next = if state == 0 { 1 } else if uia { 3 } else { 2 };
+                    match SELECTION_STATE.compare_exchange(state, next, SeqCst, SeqCst) {
+                        Ok(_) => break state == 0,
+                        Err(current) => state = current,
+                    }
+                };
+                if started {
                     let gate = SelectionGate;
                     let app = app.clone();
                     std::thread::spawn(move || {
-                        // The answer goes out before the gate drops, so two presses cannot
-                        // answer out of order; a panic anywhere here still drops it. A press
-                        // remembered while this capture ran is answered next, in the same
-                        // thread, so its answer cannot overtake this one either.
+                        // The answer goes out before the next capture starts, so two
+                        // presses cannot answer out of order; a panic anywhere here
+                        // still drops the gate. A press remembered while this capture
+                        // ran is answered next, in the same thread, so its answer
+                        // cannot overtake this one either.
                         let _gate = gate;
                         let mut uia = uia;
                         loop {
                             let (text, password, error) = std::panic::catch_unwind(|| crate::selection::capture_selection(uia))
                                 .unwrap_or_else(|_| (String::new(), false, Some("unconfirmed")));
                             let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password, "error": error }));
-                            if !SELECTION_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                                break;
+                            // Take a remembered press, or go idle. A press landing
+                            // between the answer and this exchange moves 1 to 2/3,
+                            // the exchange from 1 fails, and the loop re-judges
+                            // instead of going idle over it.
+                            let mut state = SELECTION_STATE.load(SeqCst);
+                            let next_uia = loop {
+                                if state == 1 {
+                                    match SELECTION_STATE.compare_exchange(1, 0, SeqCst, SeqCst) {
+                                        Ok(_) => break None,
+                                        Err(current) => state = current,
+                                    }
+                                } else {
+                                    match SELECTION_STATE.compare_exchange(state, 1, SeqCst, SeqCst) {
+                                        Ok(_) => break Some(state == 3),
+                                        Err(current) => state = current,
+                                    }
+                                }
+                            };
+                            match next_uia {
+                                Some(next) => uia = next,
+                                None => break,
                             }
-                            uia = SELECTION_PENDING_UIA.load(std::sync::atomic::Ordering::SeqCst);
                         }
                     });
                 }
@@ -600,10 +648,14 @@ pub fn set_tray_open(app: &App, item: MenuItem<Wry>) {
 /// The "Open Crest" item in the interface language (lib.rs `tray_texts`).
 pub fn set_open_text(app: &AppHandle, text: String) {
     let state = app.state::<Hotkeys>();
-    let mut b = state.0.lock().unwrap();
-    b.open_text = text;
-    if let Some(item) = &b.tray_open {
-        let _ = item.set_text(label_text(&b.open_text, &b.open_label));
+    // set_text after the lock drops, as in hotkeys_apply.
+    let tray_label = {
+        let mut b = state.0.lock().unwrap();
+        b.open_text = text;
+        b.tray_open.as_ref().map(|item| (item.clone(), label_text(&b.open_text, &b.open_label)))
+    };
+    if let Some((item, text)) = tray_label {
+        let _ = item.set_text(text);
     }
 }
 

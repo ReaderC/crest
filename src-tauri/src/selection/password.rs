@@ -70,8 +70,9 @@ fn password_tokens(text: &str) -> Vec<(String, bool)> {
 
 /// Mode 0: a name or label, judged strictly. Mode 1: a field's own automation id / class,
 /// where a bare "pass" token also tells. Mode 2: a wrapper's automation id / class, where
-/// neither does. The "otp" token counts only in mode 0: a hashed CSS class such as
-/// GitHub's `___uyOtp` splits into an "otp" token, and an identifier carrying one says
+/// neither does. The "otp" token counts in mode 0, and in mode 1 only starting its run
+/// ("otpInput", "otp-input", "OTPInput"): a hashed CSS class such as GitHub's `___uyOtp`
+/// splits into an "otp" token at a hash tail, and an identifier carrying one there says
 /// nothing about the field. "totp" is specific enough to count in the field's own
 /// automation id or class (mode 1), as Bitwarden's field carries it there and no label
 /// at all, but not in a wrapper's (mode 2), which names the panel, not the field. The
@@ -79,8 +80,11 @@ fn password_tokens(text: &str) -> Vec<(String, bool)> {
 /// count in modes 0 and 1, as a label or the field's own identifier; the short forms
 /// "otc" and "2fa" count only in mode 1 and only starting their run, so a label reading
 /// "OTC" (a pharmacy shelf as readily as a code) and a hash tail tell nothing, while
-/// Microsoft's `idTxtBx_SAOTCC_OTC` and a "2fa-input" id do. "mfa" counts in modes 0
-/// and 1. A wrapper (mode 2) gets none of the one-time-code forms: it names the panel.
+/// Microsoft's `idTxtBx_SAOTCC_OTC` and a "2fa-input" id do. A label reading "2FA"
+/// (mode 0, run-start) tells the same way. "mfa" counts in modes 0 and 1. A wrapper
+/// (mode 2) gets none of the one-time-code forms: it names the panel. A bare "PIN"
+/// label is deliberately not counted: it names too much else (a map pin, a pinned
+/// item) for the false refusals it would cause.
 fn says_password_mode(text: &str, mode: u8) -> bool {
     let lower = text.to_lowercase();
     const WORDS: &[&str] = &["密码", "密碼", "验证码", "驗證碼", "認証コード", "인증번호", "パスワード", "비밀번호", "пароль", "mot de passe", "contraseña", "senha", "wachtwoord", "hasło", "heslo", "jelszó", "şifre", "รหัสผ่าน"];
@@ -93,7 +97,7 @@ fn says_password_mode(text: &str, mode: u8) -> bool {
             || (mode <= 1 && matches!(token, "totp" | "mfa" | "verificationcode" | "authcode" | "securitycode" | "onetimecode"))
             || (mode == 0 && token == "otp")
             || (mode == 1 && token == "pass")
-            || (mode == 1 && token == "otc" && run_start)
+            || (mode == 1 && matches!(token, "otp" | "otc") && run_start)
     };
     if tokens.iter().any(|(token, run_start)| single(token, *run_start)) {
         return true;
@@ -103,12 +107,13 @@ fn says_password_mode(text: &str, mode: u8) -> bool {
     }
     // Adjacent tokens, so "Verification code", "verificationCode" and "one-time code"
     // (one, time, code) all tell the same way. "2fa" splits into "2" and "fa"; the pair
-    // counts only in mode 1 with the "2" starting its run, as "otc" above.
+    // counts with the "2" starting its run, in a label (mode 0) as in the field's own
+    // identifier (mode 1), as "otc" above.
     tokens.windows(2).any(|pair| {
         let (a, a_start) = (&pair[0].0, pair[0].1);
         let b = &pair[1].0;
-        matches!((a.as_str(), b.as_str()), ("verification", "code") | ("auth", "code") | ("authentication", "code") | ("security", "code"))
-            || (mode == 1 && a == "2" && a_start && b == "fa")
+        matches!((a.as_str(), b.as_str()), ("verification", "code") | ("auth", "code") | ("authentication", "code") | ("security", "code") | ("sms", "code") | ("verify", "code") | ("confirmation", "code"))
+            || (a == "2" && a_start && b == "fa")
     }) || tokens.windows(3).any(|triple| triple[0].0 == "one" && triple[1].0 == "time" && matches!(triple[2].0.as_str(), "code" | "password" | "passcode"))
 }
 
@@ -128,7 +133,9 @@ pub(super) fn field_says_password(strict: &[&str], loose: &[&str]) -> bool {
 }
 
 /// A help text or full description naming the field a password, judged as a label: only a
-/// short one counts. A long description is prose about the field ("Forgot your password?
+/// short one counts. A short sentence that merely mentions passwords ("We'll never share
+/// your password") still refuses the sole edit it describes; that residue is accepted,
+/// as telling it from a short naming label would take prose judgement, not a length line. A long description is prose about the field ("Forgot your password?
 /// Enter your account name…", "Do not type your password here"), and refusing the account
 /// or chat field it describes helps no one; a short one ("Enter the verification code")
 /// is the field naming itself. The same 48-character line as a label, so the two are
@@ -267,22 +274,23 @@ mod tests {
             assert!(says_password(yes, false), "{yes}");
         }
         // English one-time-code labels, strict as a name is judged.
-        for yes in ["Verification code", "verificationCode", "One-time code", "one-time password", "Auth code", "Authentication code", "Security code", "MFA code", "Enter the verification code"] {
+        for yes in ["Verification code", "verificationCode", "One-time code", "one-time password", "Auth code", "Authentication code", "Security code", "MFA code", "Enter the verification code", "SMS code", "Verify code", "Confirmation code", "2FA", "2FA code"] {
             assert!(says_password(yes, false), "{yes}");
         }
         // The field's own identifier, loose: Microsoft's TOTP box, a 2fa id, an otc id.
-        for yes in ["idTxtBx_SAOTCC_OTC", "2fa-input", "otcInput", "verification-code-input", "authCode"] {
+        for yes in ["idTxtBx_SAOTCC_OTC", "2fa-input", "otcInput", "verification-code-input", "authCode", "otpInput", "otp-input", "otp_code", "OTPInput"] {
             assert!(says_password(yes, true), "{yes}");
         }
-        // "otc" and "2fa" are not labels, and none of the one-time-code forms names a
-        // wrapper: the panel is not the field.
+        // "otc" is not a label, and none of the one-time-code forms names a
+        // wrapper: the panel is not the field. A bare "PIN" label names too much
+        // else to count.
         assert!(!says_password("OTC", false));
-        assert!(!says_password("2FA", false));
+        assert!(!says_password("PIN", false));
         assert!(!container_says_password("", "verification-code-wrap", ""));
         assert!(!container_says_password("", "", "otc-wrap"));
         assert!(!container_says_password("", "2fa-wrap", ""));
         // A hashed class tail tells nothing, in either spelling.
-        for no in ["Primer_Brand__Heading--5___uyOtp", "___uyOtc", "___x2fa", "chat-input2", "search2fa"] {
+        for no in ["Primer_Brand__Heading--5___uyOtp", "___uyOtp", "___uyOtc", "___x2fa", "chat-input2", "search2fa"] {
             assert!(!says_password(no, true), "{no}");
         }
         // A wrapper naming the panel, not the field, does not refuse its sole edit;

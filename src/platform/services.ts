@@ -2321,8 +2321,13 @@ export const windowShell = {
    * The translate-selection shortcut: the selected text ("" when nothing was read), whether it sits
    * in a password field, which is refused, and why nothing was read when it was not ("unconfirmed":
    * the password state could not be told; "terminal": no simulated copy in a terminal; "private":
-   * the copy carried a private mark; "clipboard": the clipboard holds an image or files and was
-   * not overwritten; "clipboard-other": it holds content only text could not be put back over).
+   * the copy carried a private mark; "clipboard-private": the text already on the clipboard
+   * carries one, so copying over it was refused; "clipboard": the clipboard holds an image or
+   * files and was not overwritten; "clipboard-other": it holds content only text could not be
+   * put back over; "foreground": the foreground window changed, or the copy chord was blocked;
+   * "vault": the clipboard holds a secret on a timed clear; "clipboard-busy": the clipboard was
+   * held or unreadable; "imprecise": the selection could not be read exactly and copying was
+   * not possible there).
    */
   onTranslateSelection: (handler: (text: string, password: boolean, error?: string) => void): (() => void) => {
     if (!isNative || !isNotchWindow) return () => {};

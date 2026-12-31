@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 #[cfg(windows)]
 use super::guard::{
-    candidate_private, clipboard_holds_image_or_files, clipboard_holds_unrestorable, clipboard_marked_private, clipboard_text_bytes, first_seen_copy, restore_before, restore_over_nothing, same_copy_text, settle_sequence, terminal_in_front, PrivateCheck, RestoreExpected, MAX_CLIPBOARD_TEXT_BYTES,
+    candidate_private, clipboard_holds_image_or_files, clipboard_holds_unrestorable, clipboard_marked_private, clipboard_text_bytes, first_seen_copy, restore_before, restore_over_nothing, same_copy_text, settle_sequence, terminal_in_front, PrivateCheck, RestoreExpected, TextSize, MAX_CLIPBOARD_TEXT_BYTES,
 };
 #[cfg(windows)]
 use super::uia::{uia_selection, Uia};
@@ -159,8 +159,10 @@ pub fn mask_alt() {
 /// could only read imprecisely is never sent as read: it goes through the same copy fallback,
 /// and a refusal there answers "imprecise" rather than the gate that refused. The other refusal
 /// codes name their cause for the card: "foreground" (the window changed, or the chord was
-/// blocked), "vault" (the Vault's secret), "clipboard-busy" (the clipboard held, changing, or
-/// unreadable at first sight), "private" (a private mark), beside "terminal", "clipboard",
+/// blocked), "vault" (a secret on a timed clear), "clipboard-busy" (the clipboard held,
+/// changing, or unreadable at first sight), "private" (the selection's own copy carried a
+/// private mark), "clipboard-private" (the text already on the clipboard carries one, so
+/// copying over it is refused), beside "terminal", "clipboard",
 /// "clipboard-other" and "unconfirmed". Only text is saved and restored on the fallback:
 /// rich-text formatting on the clipboard is lost to the copy, as with any Ctrl+C. The restore
 /// is marked private (vault.rs), so histories do not record it; the selection itself may still
@@ -175,9 +177,8 @@ pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
     CAPTURING.store(0, Ordering::Relaxed);
     let front = unsafe { GetForegroundWindow() };
     let answer = uia_selection(uia);
-    // Placeholder name, to align with the UI Automation side when it lands:
-    // a selection that could only be read imprecisely, which must go through
-    // the copy fallback below and is refused as "imprecise" where that fails.
+    // A selection that could only be read imprecisely goes through the copy
+    // fallback below and is refused as "imprecise" where that fails.
     let imprecise = matches!(answer, Uia::Imprecise);
     match answer {
         Uia::Text(text) => (text, false, None),
@@ -231,7 +232,10 @@ pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
                 // The fallback was refused, or copied nothing: the selection
                 // could not be read exactly and could not be copied either,
                 // which is the reason the card states, over the gate's own.
-                (String::new(), false, Some("imprecise"))
+                // A password refusal on the retry keeps its own answer: the
+                // card must say the field is not read, not that the selection
+                // was imprecise.
+                (String::new(), result.1, Some("imprecise"))
             } else {
                 result
             }
@@ -256,10 +260,12 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
     for _ in 0..3 {
         seq = unsafe { GetClipboardSequenceNumber() };
         match clipboard_text_bytes() {
-            Some(Some(bytes)) if bytes > MAX_CLIPBOARD_TEXT_BYTES => {
+            TextSize::Bytes(bytes) if bytes > MAX_CLIPBOARD_TEXT_BYTES => {
                 return (String::new(), false, Some("clipboard-other"));
             }
-            None => return (String::new(), false, Some("clipboard-busy")),
+            TextSize::Held | TextSize::Unreadable => {
+                return (String::new(), false, Some("clipboard-busy"));
+            }
             _ => {}
         }
         match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
@@ -286,16 +292,22 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
     // window carries the mark and is refused the same way, as the mark alone
     // counts as private. A copy made through a browser extension may carry no
     // mark at all; that residue cannot be told from an ordinary copy and stays.
-    // The one mark that does not refuse is a restore's own: the text put back
-    // by the last capture carries Crest's marks, and refusing over them would
-    // break every second press (vault::restore_on_clipboard).
+    // The marks that do not refuse are Crest's own where no timed clear runs:
+    // a restore's (the text put back by the last capture carries Crest's marks,
+    // and refusing over them would break every second press) and a Vault
+    // username copy's (vault::restore_on_clipboard, own_private_on_clipboard).
+    // Anything else marked refuses as "clipboard-private": the mark is on the
+    // text already there, not on the selection, and the card says so.
     let marked = clipboard_marked_private();
     if unsafe { GetClipboardSequenceNumber() } != seq {
         return (String::new(), false, Some("clipboard-busy"));
     }
     match marked {
-        Some(true) if !crate::vault::restore_on_clipboard(seq, before.as_deref().unwrap_or("")) => {
-            return (String::new(), false, Some("private"));
+        Some(true)
+            if !crate::vault::restore_on_clipboard(seq, before.as_deref().unwrap_or(""))
+                && !crate::vault::own_private_on_clipboard(seq, before.as_deref().unwrap_or("")) =>
+        {
+            return (String::new(), false, Some("clipboard-private"));
         }
         None => return (String::new(), false, Some("clipboard-busy")),
         // Unmarked, or marked only by a restore of Crest's own.
@@ -543,7 +555,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
             // together, as the whole text is never read to bind them by.
             let judged_seq = unsafe { GetClipboardSequenceNumber() };
             let marked = clipboard_marked_private();
-            let same_size = matches!(clipboard_text_bytes(), Some(Some(current)) if current == *bytes);
+            let same_size = matches!(clipboard_text_bytes(), TextSize::Bytes(current) if current == *bytes);
             if judged_seq != *fixed_seq
                 || unsafe { GetClipboardSequenceNumber() } != judged_seq
                 || !same_size

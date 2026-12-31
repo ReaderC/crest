@@ -504,14 +504,17 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
             // field the range widened over refuses instead of riding along. The threshold
             // (two interactive children, at most 32 children checked) is the part to tune
             // from on-device probes of what providers report for widened and legitimate
-            // ranges; GetChildren failing or reporting no children is not by itself
-            // suspicious and reads as before.
+            // ranges. GetChildren or its length failing is not read as "no children":
+            // the check that exists to confirm the range could not run, so the range
+            // answers Imprecise and the copy decides, fail-closed like a child element
+            // that will not answer below. Reporting no children at all is an answer,
+            // and reads as before.
             for (range, enclosing_kind) in checked.iter().zip(&enclosing_kinds) {
                 if !matches!(*enclosing_kind, t if t == UIA_GroupControlTypeId.0 || t == UIA_CustomControlTypeId.0) {
                     continue;
                 }
-                let Ok(children) = range.GetChildren() else { continue };
-                let Ok(child_count) = children.Length() else { continue };
+                let Ok(children) = range.GetChildren() else { return Sel::Imprecise };
+                let Ok(child_count) = children.Length() else { return Sel::Imprecise };
                 if child_count > 32 {
                     // Too many children to confirm: the direct read gives up and the copy
                     // fallback, which needs no child check, decides under its gates.
@@ -547,7 +550,21 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
                     }
                 }
                 // Fewer than two interactive children: this range may still be read, so
-                // every child it spans is password-checked before any text is taken.
+                // every child it spans is password-checked before any text is taken. A
+                // container child (group, pane, custom, or a kind that will not answer)
+                // is not checked through: the password walk goes up from an element,
+                // never down into it, so a revealed password field wrapped in such a
+                // container would answer clean and ride along. Rather than scan down
+                // into every container a range spans, a container child makes the
+                // range Imprecise and the copy, which takes the selection alone,
+                // decides. A paragraph's own spans report as text, not containers, so
+                // ordinary prose keeps its direct read; a selection the provider
+                // reports through wrapper containers pays the clipboard round trip,
+                // and where the copy is refused it answers imprecise instead of
+                // reading text nobody confirmed.
+                if kinds.iter().any(|kind| matches!(*kind, t if t == UIA_GroupControlTypeId.0 || t == UIA_PaneControlTypeId.0 || t == UIA_CustomControlTypeId.0 || t == 0)) {
+                    return Sel::Imprecise;
+                }
                 for (index, child_kind) in kinds.iter().enumerate() {
                     if over_budget() {
                         return Sel::Imprecise;

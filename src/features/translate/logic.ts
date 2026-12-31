@@ -112,7 +112,7 @@ export function cardText(text: string, max: number): { text: string; truncated: 
  * each keep their own reason, and a code this build does not know is a generic failure,
  * never "nothing selected", which would send the user to select text that was selected.
  */
-export type EmptyNoteKind = "password" | "private" | "unconfirmed" | "terminal" | "clipboard" | "clipboard-other" | "foreground" | "vault" | "clipboard-busy" | "imprecise" | "nothing" | "failed";
+export type EmptyNoteKind = "password" | "private" | "clipboard-private" | "unconfirmed" | "terminal" | "clipboard" | "clipboard-other" | "foreground" | "vault" | "clipboard-busy" | "imprecise" | "nothing" | "failed";
 export function emptyNoteKind(password: boolean, error: string | undefined): EmptyNoteKind {
   if (password) return "password";
   switch (error) {
@@ -120,6 +120,7 @@ export function emptyNoteKind(password: boolean, error: string | undefined): Emp
     case "":
       return "nothing";
     case "private":
+    case "clipboard-private":
     case "unconfirmed":
     case "terminal":
     case "clipboard":

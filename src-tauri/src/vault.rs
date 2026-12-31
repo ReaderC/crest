@@ -1160,14 +1160,22 @@ pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
     let mut written_seq = 0;
     let result = write_clipboard(|| unsafe {
         write_private_open(text)?;
+        // Read and registered while the clipboard is still open, so no
+        // other process can write between the text landing and its
+        // sequence being known: registering after the close could record
+        // a stranger's copy instead, refusing captures over it and
+        // clearing it 30 s later as if it were the secret.
+        written_seq = GetClipboardSequenceNumber();
         if clear {
-            // Read and registered while the clipboard is still open, so no
-            // other process can write between the secret landing and its
-            // sequence being known: registering after the close could record
-            // a stranger's copy instead, refusing captures over it and
-            // clearing it 30 s later as if it were the secret.
-            written_seq = GetClipboardSequenceNumber();
             SECRET_SEQ.store(written_seq, Ordering::Relaxed);
+        } else {
+            // A username copy carries the same marks but no timed clear runs
+            // on it, so a capture copying over it and putting it back
+            // defeats nothing: remembered like a restore, so its marks do
+            // not refuse every later press until something else is copied
+            // (own_private_on_clipboard).
+            OWN_SEQ.store(written_seq, Ordering::Relaxed);
+            OWN_HASH.store(restore_hash(text), Ordering::Relaxed);
         }
         Ok(())
     });
@@ -1227,14 +1235,51 @@ pub(crate) fn restore_on_clipboard(seq: u32, text: &str) -> bool {
     // same text arriving marked is the restore, however often it was rewritten.
     // Only a hash is kept, never the text.
     let hash = RESTORE_HASH.load(Ordering::Relaxed);
-    hash != 0 && hash == restore_hash(text)
+    if hash != 0 && hash == restore_hash(text) {
+        return true;
+    }
+    // Something else is on the clipboard now: the remembered restore is gone,
+    // and its hash must not exempt a later marked copy that happens to carry
+    // the same text (an external manager's entry, say). Cleared here, where
+    // the gate observes the clipboard; captures are serialised by their lock,
+    // so no restore is being written while this runs. Empty text observes
+    // nothing and clears nothing.
+    if hash != 0 && !text.trim_end().is_empty() {
+        RESTORE_HASH.store(0, Ordering::Relaxed);
+        RESTORE_SEQ.store(0, Ordering::Relaxed);
+    }
+    false
+}
+
+/// Whether the clipboard content at `seq` is Crest's own marked copy that no
+/// timed clear runs on (a Vault username): copying over it and putting it
+/// back defeats no clear, so its marks must not refuse the capture the way an
+/// external manager's do. Judged by sequence, then by text hash where a
+/// clipboard manager's rewrite moved the sequence, as restore_on_clipboard.
+/// The same clearing applies once something else is observed there.
+pub(crate) fn own_private_on_clipboard(seq: u32, text: &str) -> bool {
+    if seq != 0 && OWN_SEQ.load(Ordering::Relaxed) == seq {
+        return true;
+    }
+    let hash = OWN_HASH.load(Ordering::Relaxed);
+    if hash != 0 && hash == restore_hash(text) {
+        return true;
+    }
+    if hash != 0 && !text.trim_end().is_empty() {
+        OWN_HASH.store(0, Ordering::Relaxed);
+        OWN_SEQ.store(0, Ordering::Relaxed);
+    }
+    false
 }
 
 fn restore_hash(text: &str) -> u64 {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
+    // Trailing whitespace is not part of the witness: a manager rewriting the
+    // copy may add or drop a final newline, and same_copy_text already treats
+    // that difference as the same copy on the capture side.
+    text.trim_end().hash(&mut hasher);
     // 0 means none stored.
     hasher.finish() | 1
 }
@@ -1273,6 +1318,11 @@ static RESTORE_SEQ: AtomicU32 = AtomicU32::new(0);
 /// Hash of the last restore's text (0: none), for restore_on_clipboard when a
 /// clipboard manager's rewrite has moved the sequence past RESTORE_SEQ.
 static RESTORE_HASH: AtomicU64 = AtomicU64::new(0);
+
+/// Sequence and text hash of the last marked copy Crest wrote with no timed
+/// clear on it (a Vault username), for own_private_on_clipboard.
+static OWN_SEQ: AtomicU32 = AtomicU32::new(0);
+static OWN_HASH: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the clipboard still holds the Vault's secret: the sequence is the one the
 /// secret was copied at, so the timed clear will still take it, or a secret write

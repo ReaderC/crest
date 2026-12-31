@@ -104,21 +104,42 @@ pub(super) fn clipboard_holds_unrestorable() -> Option<bool> {
     }
 }
 
-/// The CF_UNICODETEXT size on the clipboard, without reading the text: the
-/// outer `None` is the clipboard being held, the inner `None` no text format.
+/// The CF_UNICODETEXT size on the clipboard, without reading the text, as
+/// three answers that must not be folded together: no text format at all,
+/// a text format whose data cannot be had, and a size. The clipboard being
+/// held is a fourth. Folding "cannot be had" into "no text" would let a
+/// restore write over text it merely failed to read.
 #[cfg(windows)]
-pub(super) fn clipboard_text_bytes() -> Option<Option<usize>> {
+#[derive(PartialEq)]
+pub(super) enum TextSize {
+    Bytes(usize),
+    NoText,
+    Unreadable,
+    Held,
+}
+
+#[cfg(windows)]
+pub(super) fn clipboard_text_bytes() -> TextSize {
     unsafe {
-        OpenClipboard(None).ok()?;
-        let bytes = if IsClipboardFormatAvailable(13).is_err() {
-            Some(None)
+        if OpenClipboard(None).is_err() {
+            return TextSize::Held;
+        }
+        let size = if IsClipboardFormatAvailable(13).is_err() {
+            TextSize::NoText
         } else {
             // The format is there but its data cannot be had (a delayed
-            // rendering that failed): that is "cannot tell", not "no text".
-            GetClipboardData(13).ok().map(|handle| Some(GlobalSize(HGLOBAL(handle.0))))
+            // rendering that failed), or reports no size: that is "cannot
+            // tell", not "no text".
+            match GetClipboardData(13) {
+                Ok(handle) => match GlobalSize(HGLOBAL(handle.0)) {
+                    0 => TextSize::Unreadable,
+                    bytes => TextSize::Bytes(bytes),
+                },
+                Err(_) => TextSize::Unreadable,
+            }
         };
         let _ = CloseClipboard();
-        bytes
+        size
     }
 }
 
@@ -311,7 +332,7 @@ pub(super) fn first_seen_copy(window: Duration) -> Option<RestoreExpected> {
     let end = Instant::now() + window;
     loop {
         let seq = unsafe { GetClipboardSequenceNumber() };
-        if let Some(Some(bytes)) = clipboard_text_bytes() {
+        if let TextSize::Bytes(bytes) = clipboard_text_bytes() {
             if bytes > MAX_CLIPBOARD_TEXT_BYTES {
                 return Some(RestoreExpected::Oversize { bytes, prefix: clipboard_text_prefix(), seq });
             }
@@ -359,7 +380,7 @@ pub(super) fn restore_before(before: Option<&str>, expected: RestoreExpected) {
         if let RestoreExpected::Oversize { bytes, .. } = &expected {
             let seq = unsafe { GetClipboardSequenceNumber() };
             match clipboard_text_bytes() {
-                Some(Some(current)) if current == *bytes => {
+                TextSize::Bytes(current) if current == *bytes => {
                     if crate::vault::secret_on_clipboard() {
                         return;
                     }
@@ -367,8 +388,8 @@ pub(super) fn restore_before(before: Option<&str>, expected: RestoreExpected) {
                         return;
                     }
                 }
-                Some(Some(current)) if current > 2 => return,
-                Some(_) => {
+                TextSize::Bytes(current) if current > 2 => return,
+                TextSize::Bytes(_) | TextSize::NoText => {
                     if clipboard_holds_image_or_files() == Some(true) {
                         return;
                     }
@@ -379,9 +400,10 @@ pub(super) fn restore_before(before: Option<&str>, expected: RestoreExpected) {
                         return;
                     }
                 }
-                // Held right now: re-judged inside the window, not read as a
-                // new copy of the user's.
-                None => {}
+                // Held, or a text format whose data cannot be had: re-judged
+                // inside the window, not read as a new copy of the user's,
+                // and never written over on the strength of not reading it.
+                TextSize::Held | TextSize::Unreadable => {}
             }
             if Instant::now() >= end {
                 return;
@@ -522,7 +544,8 @@ pub(super) fn restore_over_nothing(before: Option<&str>) {
         }
         let seq = unsafe { GetClipboardSequenceNumber() };
         match (clipboard_text_bytes(), clipboard_holds_image_or_files(), clipboard_holds_unrestorable()) {
-            (Some(bytes), Some(false), Some(false)) if bytes.map_or(true, |bytes| bytes <= 2) => {
+            (TextSize::NoText, Some(false), Some(false))
+            | (TextSize::Bytes(0..=2), Some(false), Some(false)) => {
                 if unsafe { GetClipboardSequenceNumber() } == seq
                     && crate::vault::copy_private_at_seq(before, seq)
                 {
@@ -531,7 +554,7 @@ pub(super) fn restore_over_nothing(before: Option<&str>) {
                 // The sequence moved, or the clipboard is held: re-judge what
                 // is there now instead of writing over it blind.
             }
-            (Some(Some(bytes)), _, _) if bytes > 2 => return,
+            (TextSize::Bytes(bytes), _, _) if bytes > 2 => return,
             (_, Some(true), _) | (_, _, Some(true)) => return,
             // Held, or a mark that cannot be told yet: retry inside the window.
             _ => {}
