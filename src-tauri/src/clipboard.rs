@@ -920,7 +920,6 @@ mod tests {
         assert_eq!(polls, 3);
     }
 
-
     #[test]
     fn wait_for_gives_up_after_the_limit() {
         let started = std::time::Instant::now();

@@ -76,7 +76,7 @@ fn is_terminal_class(class: &str) -> bool {
 /// simulated copy, never a direct UI Automation read, and the card says to copy by hand, while a
 /// missed terminal can have its running command interrupted, so the list errs on including.
 /// Shells inside an IDE (VS Code, JetBrains) are not listed: the program is the editor, whose own
-/// selection must keep working, and there the empty-selection answer above usually refuses first.
+/// selection must keep working, and there the empty-selection answer in uia.rs usually refuses first.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn is_terminal_process(path: &str) -> bool {
     let name = path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase();

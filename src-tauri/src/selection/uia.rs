@@ -1,6 +1,7 @@
-//! Reading the selection through UI Automation: what the focused element and its
-//! ancestors can establish about the selection and the password state, before any
-//! copy is simulated. Windows only; the string judgements live in password.rs.
+//! Reading the selection through UI Automation: what the focused element, its
+//! ancestors and a bounded scan of its descendants can establish about the
+//! selection and the password state, before any copy is simulated. Windows only;
+//! the string judgements live in password.rs.
 
 #[cfg(windows)]
 use std::thread;
@@ -125,7 +126,7 @@ fn uia_read(read: bool) -> Uia {
         unsafe { element.CurrentControlType().map_or(0, |t| t.0) }
     }
     // The strings judged are gathered here; what they say is the pure field_says_password /
-    // container_says_password above.
+    // container_says_password in password.rs.
     unsafe fn names_itself(element: &IUIAutomationElement, container: bool) -> bool {
         unsafe {
             if container {
@@ -470,7 +471,7 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
         // copies its password, in a file manager it copies files, and neither may reach the
         // card or a translation service. With no readable selection on any ancestor these
         // answer "nothing selected", not a copy and not a password refusal; the copy gates
-        // below never see them. A real text selection inside such an item (renaming, an
+        // in capture.rs never see them. A real text selection inside such an item (renaming, an
         // editor in a cell) is still read directly by the walk below when direct reading is on; only
         // the simulated copy is refused, and with direct reading off the answer is empty
         // at once rather than a copy that cannot be told from the entry itself.
@@ -484,7 +485,7 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
         // The focused element often exposes no text pattern of its own (a browser's document
         // wrapper, a pane around the text): the selection lives on an ancestor. Walk up looking
         // for one that can answer, so a readable selection is read directly and never reaches
-        // the simulated-copy gates (terminal, image clipboard) below. The walk runs with direct
+        // the simulated-copy gates (terminal, image clipboard) in capture.rs. The walk runs with direct
         // reading off too, reading no text then: the focused element alone cannot clear the copy,
         // because it is often a wrapper around the field and the selection's enclosing element is
         // the field itself, whose own answer is the one that counts.

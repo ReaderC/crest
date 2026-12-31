@@ -1,6 +1,8 @@
-//! The password heuristics on strings alone: what a field, its label or its wrapper
-//! says about itself, judged without UI Automation so the tests run anywhere.
-//! Gathering the strings is uia.rs; what they mean is decided here.
+//! The password heuristics as pure judgements: what a field, its label or its
+//! wrapper says about itself, and the two pure predicates the walk needs beside
+//! them (whether an IsPassword variant is an answer, whether a focused document's
+//! empty answer can be trusted), all without UI Automation so the tests run
+//! anywhere. Gathering the strings is uia.rs; what they mean is decided here.
 
 // A revealed password field loses its mark: the eye toggle on a login form swaps type=password for
 // type=text, IsPassword goes false, and the plain text sits there selectable. What still names it a
@@ -21,7 +23,7 @@
 // exactly the case this heuristic exists for. The string judgements are pure and ungated, so
 // their tests run off Windows too; only gathering the strings needs UI Automation.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(super) fn says_password(text: &str, loose: bool) -> bool {
+fn says_password(text: &str, loose: bool) -> bool {
     says_password_mode(text, if loose { 1 } else { 0 })
 }
 

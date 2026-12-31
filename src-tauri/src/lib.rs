@@ -90,10 +90,10 @@ mod translate;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod screen_policy;
 pub mod secrets;
+mod selection;
 mod settings_window;
 #[cfg(windows)]
 mod shelf;
-mod selection;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod shell;
 mod startup;
