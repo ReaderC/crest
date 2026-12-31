@@ -37,15 +37,15 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use crate::picker::{self, Pick};
 use crate::vault_port::{self, ParseOutcome, MAX_IMPORT_BYTES};
 use windows::core::w;
-use windows::Win32::Foundation::{GlobalFree, LocalFree, HANDLE, HLOCAL};
+use windows::Win32::Foundation::{GlobalFree, LocalFree, HANDLE, HLOCAL, HGLOBAL};
 use windows::Win32::Security::Cryptography::{
     CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
 };
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW,
-    SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 
 /// App-specific DPAPI entropy: other programs of the same user can't decrypt the
 /// file by calling DPAPI blindly.
@@ -1168,6 +1168,14 @@ pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
         written_seq = GetClipboardSequenceNumber();
         if clear {
             SECRET_SEQ.store(written_seq, Ordering::Relaxed);
+            // The sequence alone does not survive a clipboard manager
+            // rewriting the copy (adding its own formats moves it, seen
+            // on-device with Ditto): the secret then went unrecognised by
+            // the capture gate and its timed clear gave up. A hash of the
+            // text is the steadier witness, as for a restore; only the
+            // hash is kept, never the secret itself, and it is dropped
+            // once the clear has run or other content is observed.
+            SECRET_HASH.store(restore_hash(text), Ordering::Relaxed);
         } else {
             // A username copy carries the same marks but no timed clear runs
             // on it, so a capture copying over it and putting it back
@@ -1184,9 +1192,10 @@ pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
     }
     result?;
     if clear {
+        let hash = restore_hash(text);
         thread::spawn(move || {
             thread::sleep(CLEAR_AFTER);
-            clear_if_unchanged(written_seq);
+            clear_secret_if_unchanged(written_seq, hash);
         });
     }
     Ok(())
@@ -1307,6 +1316,10 @@ pub(crate) fn write_clipboard(write: impl FnOnce() -> windows::core::Result<()>)
 /// Sequence number of the last secret copied, for the clear when Crest quits (0: none).
 static SECRET_SEQ: AtomicU32 = AtomicU32::new(0);
 
+/// Hash of the last secret copied (0: none), for recognising it after a
+/// clipboard manager's rewrite moved SECRET_SEQ (secret_text_on_clipboard).
+static SECRET_HASH: AtomicU64 = AtomicU64::new(0);
+
 /// Secret writes in flight (copy_private with `clear`): while one runs, the
 /// secret is treated as already on the clipboard (secret_on_clipboard).
 static SECRET_WRITING: AtomicU32 = AtomicU32::new(0);
@@ -1324,17 +1337,103 @@ static RESTORE_HASH: AtomicU64 = AtomicU64::new(0);
 static OWN_SEQ: AtomicU32 = AtomicU32::new(0);
 static OWN_HASH: AtomicU64 = AtomicU64::new(0);
 
-/// Whether the clipboard still holds the Vault's secret: the sequence is the one the
-/// secret was copied at, so the timed clear will still take it, or a secret write
-/// is in flight and about to land there. A simulated copy over it would restore
-/// the secret under a new sequence and defeat that clear, so the selection
-/// capture refuses while this holds (selection.rs).
+/// Whether the clipboard still holds the Vault's secret, judged by sequence
+/// alone: the sequence is the one the secret was copied at, so the timed
+/// clear will still take it, or a secret write is in flight and about to
+/// land there. A simulated copy over it would restore the secret under a
+/// new sequence and defeat that clear, so the selection capture refuses
+/// while this holds (selection.rs). Callers with the clipboard text already
+/// read use secret_text_on_clipboard instead, which also recognises the
+/// secret after a manager's rewrite moved the sequence; the sequence-only
+/// callers are late gates behind that judgement, where a rewritten secret
+/// has already refused as marked text before any chord is sent.
 pub(crate) fn secret_on_clipboard() -> bool {
     if SECRET_WRITING.load(Ordering::Relaxed) != 0 {
         return true;
     }
     let seq = SECRET_SEQ.load(Ordering::Relaxed);
     seq != 0 && unsafe { GetClipboardSequenceNumber() } == seq
+}
+
+/// Whether the clipboard content at `seq`, whose text the caller already
+/// read, is the Vault's secret: by sequence, or by the text's hash where a
+/// clipboard manager rewrote the copy and moved the sequence (the marks and
+/// the text stay; seen on-device with Ditto, where the secret fell through
+/// to the generic marked-text refusal and the card named the wrong reason).
+/// Only a hash of the secret is kept for this, never the secret itself.
+/// Observing other non-empty text drops the remembered hash, so a later
+/// marked copy of the same text from elsewhere is not claimed as the
+/// vault's; the timed clear keeps its own captured hash either way.
+pub(crate) fn secret_text_on_clipboard(seq: u32, text: &str) -> bool {
+    if SECRET_WRITING.load(Ordering::Relaxed) != 0 {
+        return true;
+    }
+    if seq != 0 && SECRET_SEQ.load(Ordering::Relaxed) == seq {
+        return true;
+    }
+    let hash = SECRET_HASH.load(Ordering::Relaxed);
+    if hash != 0 && hash == restore_hash(text) {
+        return true;
+    }
+    if hash != 0 && !text.trim_end().is_empty() {
+        if SECRET_HASH.compare_exchange(hash, 0, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+            SECRET_SEQ.store(0, Ordering::Relaxed);
+        }
+    }
+    false
+}
+
+/// Empties the clipboard if it still holds the secret copied at `seq` with
+/// text hash `hash`: the sequence unchanged, or a manager's rewrite moved
+/// it while the marked text stayed (judged in one session, so a copy
+/// landing between the judgement and the emptying is not destroyed). A
+/// different text is the user's newer copy and is left alone, marked or
+/// not. Retries while a manager holds the clipboard.
+fn clear_secret_if_unchanged(seq: u32, hash: u64) {
+    for _ in 0..10 {
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            let cleared = unsafe {
+                let still_secret = GetClipboardSequenceNumber() == seq
+                    || (hash != 0
+                        && crate::clipboard::PrivateFormats::register().is_private_open() == Some(true)
+                        && clipboard_text_hash_open() == Some(hash));
+                if still_secret {
+                    let _ = EmptyClipboard();
+                }
+                still_secret
+            };
+            let _ = unsafe { CloseClipboard() };
+            if cleared {
+                // Drop the remembered secret only if it is still this one;
+                // a newer secret copy keeps its own recognition.
+                let _ = SECRET_HASH.compare_exchange(hash, 0, Ordering::Relaxed, Ordering::Relaxed);
+                let _ = SECRET_SEQ.compare_exchange(seq, 0, Ordering::Relaxed, Ordering::Relaxed);
+            }
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Hash of the clipboard text in a session the caller opened, as
+/// restore_hash judges it; `None` when there is no readable text, or more
+/// of it than a secret could be.
+unsafe fn clipboard_text_hash_open() -> Option<u64> {
+    unsafe {
+        let handle = GetClipboardData(13 /* CF_UNICODETEXT */).ok()?;
+        let global = HGLOBAL(handle.0);
+        let bytes = GlobalSize(global);
+        if bytes == 0 || bytes > 64 * 1024 {
+            return None;
+        }
+        let ptr = GlobalLock(global) as *const u16;
+        if ptr.is_null() {
+            return None;
+        }
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, bytes / 2));
+        let _ = GlobalUnlock(global);
+        Some(restore_hash(text.trim_end_matches('\0')))
+    }
 }
 
 /// Empties the clipboard if nothing new was copied since `seq`. A clipboard manager can hold it open for a moment: retries.
@@ -1359,11 +1458,13 @@ fn clear_if_unchanged(seq: u32) {
     }
 }
 
-/// On quit the 30 s timer dies with the process: clear a copied secret now.
+/// On quit the 30 s timer dies with the process: clear a copied secret now,
+/// recognised by hash as well where a manager rewrote it meanwhile.
 pub fn clear_on_exit() {
     let seq = SECRET_SEQ.swap(0, Ordering::Relaxed);
-    if seq != 0 {
-        clear_if_unchanged(seq);
+    let hash = SECRET_HASH.swap(0, Ordering::Relaxed);
+    if seq != 0 || hash != 0 {
+        clear_secret_if_unchanged(seq, hash);
     }
 }
 

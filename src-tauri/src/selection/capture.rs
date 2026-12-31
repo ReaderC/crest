@@ -298,6 +298,13 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
     // username copy's (vault::restore_on_clipboard, own_private_on_clipboard).
     // Anything else marked refuses as "clipboard-private": the mark is on the
     // text already there, not on the selection, and the card says so.
+    // The vault's own secret first, by sequence or by the hash of the text
+    // already read: a clipboard manager rewriting the secret copy moves the
+    // sequence, and without the hash the secret fell through to the generic
+    // marked-text refusal below, naming the wrong reason.
+    if crate::vault::secret_text_on_clipboard(seq, before.as_deref().unwrap_or("")) {
+        return (String::new(), false, Some("vault"));
+    }
     let marked = clipboard_marked_private();
     if unsafe { GetClipboardSequenceNumber() } != seq {
         return (String::new(), false, Some("clipboard-busy"));

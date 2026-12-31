@@ -626,12 +626,23 @@ impl PrivateFormats {
     /// all. Answering "not private" in either case would record, or send, what
     /// may be marked secret.
     pub(crate) fn is_private(&self) -> Option<bool> {
+        unsafe {
+            OpenClipboard(None).ok()?;
+            let result = self.is_private_open();
+            let _ = CloseClipboard();
+            result
+        }
+    }
+
+    /// The same judgement for a clipboard the caller already opened, so the
+    /// marks can be read in the same session as the content they belong to
+    /// (the vault's timed clear re-judging a rewritten secret).
+    pub(crate) fn is_private_open(&self) -> Option<bool> {
         if self.can_include == 0 || self.exclude.contains(&0) {
             return None;
         }
         unsafe {
-            OpenClipboard(None).ok()?;
-            let result = if self.exclude.iter().any(|&f| IsClipboardFormatAvailable(f).is_ok()) {
+            Some(if self.exclude.iter().any(|&f| IsClipboardFormatAvailable(f).is_ok()) {
                 true
             } else if IsClipboardFormatAvailable(self.can_include).is_err() {
                 false
@@ -640,9 +651,7 @@ impl PrivateFormats {
                 // or delayed-rendered value): only a readable non-zero says
                 // "may be recorded", everything else counts as private.
                 !matches!(read_dword_open(self.can_include), Some(value) if value != 0)
-            };
-            let _ = CloseClipboard();
-            Some(result)
+            })
         }
     }
 }
