@@ -86,7 +86,7 @@ static CAPTURING: AtomicU64 = AtomicU64::new(0);
 
 /// Whether a capture's simulated copy is on the clipboard now: the history poll
 /// (clipboard.rs) steps over it, as the selection is not a copy the user made.
-pub(super) fn is_capturing() -> bool {
+pub(crate) fn is_capturing() -> bool {
     CAPTURING.load(Ordering::Relaxed) != 0
 }
 /// Which capture owns CAPTURING: only that generation's guard may clear the flag.
