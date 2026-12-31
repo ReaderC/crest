@@ -294,7 +294,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
         return (String::new(), false, Some("clipboard-busy"));
     }
     match marked {
-        Some(true) if !crate::vault::restore_on_clipboard(seq) => {
+        Some(true) if !crate::vault::restore_on_clipboard(seq, before.as_deref().unwrap_or("")) => {
             return (String::new(), false, Some("private"));
         }
         None => return (String::new(), false, Some("clipboard-busy")),

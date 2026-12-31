@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -1203,6 +1203,7 @@ pub(crate) fn copy_private_at_seq(text: &str, seq: u32) -> bool {
             // next capture must not read them as an external password
             // manager's mark on the text it just put back (restore_on_clipboard).
             RESTORE_SEQ.store(GetClipboardSequenceNumber(), Ordering::Relaxed);
+            RESTORE_HASH.store(restore_hash(text), Ordering::Relaxed);
         }
         let _ = CloseClipboard();
         written
@@ -1214,8 +1215,28 @@ pub(crate) fn copy_private_at_seq(text: &str, seq: u32) -> bool {
 /// gate unmarked before it was copied over, and no timed clear is running on
 /// it, so the marks alone must not refuse the next capture. Any later copy
 /// moves the sequence and is judged on its own marks again.
-pub(crate) fn restore_on_clipboard(seq: u32) -> bool {
-    seq != 0 && RESTORE_SEQ.load(Ordering::Relaxed) == seq
+pub(crate) fn restore_on_clipboard(seq: u32, text: &str) -> bool {
+    if seq != 0 && RESTORE_SEQ.load(Ordering::Relaxed) == seq {
+        return true;
+    }
+    // The sequence alone is not enough: a clipboard manager that rewrites the
+    // restore (adding its own formats) moves the sequence while the marks and
+    // the text stay, and the next capture then refused over Crest's own marks
+    // (seen on-device with Ditto running). The text itself is the steadier
+    // witness: it passed the gate unmarked before it was copied over, so the
+    // same text arriving marked is the restore, however often it was rewritten.
+    // Only a hash is kept, never the text.
+    let hash = RESTORE_HASH.load(Ordering::Relaxed);
+    hash != 0 && hash == restore_hash(text)
+}
+
+fn restore_hash(text: &str) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    // 0 means none stored.
+    hasher.finish() | 1
 }
 
 /// Opens the clipboard, retrying while another app holds it for a moment, runs `write` and closes it again.
@@ -1248,6 +1269,10 @@ static SECRET_WRITING: AtomicU32 = AtomicU32::new(0);
 /// Sequence number of the last restore written by copy_private_at_seq
 /// (0: none), for restore_on_clipboard.
 static RESTORE_SEQ: AtomicU32 = AtomicU32::new(0);
+
+/// Hash of the last restore's text (0: none), for restore_on_clipboard when a
+/// clipboard manager's rewrite has moved the sequence past RESTORE_SEQ.
+static RESTORE_HASH: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the clipboard still holds the Vault's secret: the sequence is the one the
 /// secret was copied at, so the timed clear will still take it, or a secret write
