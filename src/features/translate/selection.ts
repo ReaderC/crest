@@ -216,7 +216,7 @@ function emptyNote(password: boolean, error: string | undefined): string {
         ? t("Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
         : t("Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
     case "clipboard-private":
-      return t("Nicht kopiert: die Zwischenablage enthält bereits einen als nicht aufzuzeichnen markierten Text, und ihn wiederherzustellen würde sein zeitgesteuertes Löschen aufheben. Zum Übersetzen etwas anderes kopieren und das Kürzel erneut drücken");
+      return t("Nicht kopiert: die Zwischenablage enthält bereits einen als nicht aufzuzeichnen markierten Text, und ihn wiederherzustellen könnte ein zeitgesteuertes Löschen der ursprünglichen App aufheben. Zum Übersetzen etwas anderes kopieren und das Kürzel erneut drücken");
     case "unconfirmed":
       return tool
         ? t("Nicht gelesen: ob das ein Passwortfeld ist, ließ sich nicht sicher feststellen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
