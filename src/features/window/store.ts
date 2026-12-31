@@ -2,13 +2,12 @@ import { askNotch } from "../../lib/tauriTransport";
 import { isNotchWindow } from "../../lib/windowKind";
 import { createStore } from "../../lib/store";
 import { noWinApis } from "../../platform/native";
-import { windowShell, type HotkeyState, type ScreenBehavior } from "../../platform/services";
+import { capture, windowShell, type HotkeyState, type ScreenBehavior } from "../../platform/services";
 import { settings, updateSettings, type Settings } from "../../settings/store";
 import { hotkeysPaused } from "../launcher/shortcuts";
 import { alertsReveal } from "../../notch/reveal";
 import { fullscreen } from "../system/gaming";
 import { presentingNow, privacy, snoozed } from "../privacy/store";
-import { recording } from "../capture/store";
 import { todoOnBar } from "../taskbar/widgets";
 import { todoActions } from "../todos/store";
 import { conflicts, label, launcherKeys, normalize, toolConflicts, type HotkeyKind } from "./hotkeys";
@@ -34,6 +33,10 @@ export function updateBehavior(patch: Partial<WindowSettings> | ((b: WindowSetti
 }
 
 let lastHotkeys = "";
+/** Crest's own recording is running (capture://state, followed in startWindowBehavior).
+ * Read here rather than from capture/store: that store reaches the Shelf view, which
+ * the startup bundle must not pull in (importBoundary.test.ts). */
+let ownRecording = false;
 let screenKnown = false;
 let applying: Promise<unknown> = Promise.resolve();
 /** While a shortcut is being recorded, none is registered: Windows would take the keys before the page sees them. */
@@ -83,7 +86,7 @@ function applyHotkeys() {
   // stops in the page; the page tells Rust here, where the presenting state is. Crest's
   // own recording counts the same: it does not trip the auto-detection, and a card made
   // during it would only queue behind the recording notice and pop up stale at the end.
-  const translatePresenting = presentingNow() || recording.get().phase !== "idle";
+  const translatePresenting = presentingNow() || ownRecording;
   const key = `${translatePresenting}|${translateAlerts}|${s.translate.uia}|${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${translateSel ? h.translateSelection : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
   if (key === lastHotkeys) return;
   lastHotkeys = key;
@@ -167,7 +170,14 @@ export function startWindowBehavior() {
   settings.subscribe(applyHotkeys);
   privacy.subscribe(applyHotkeys);
   snoozed.subscribe(applyHotkeys);
-  recording.subscribe(applyHotkeys);
+  capture.onState((s) => {
+    ownRecording = s.phase !== "idle";
+    applyHotkeys();
+  });
+  void capture.state().then((s) => {
+    ownRecording = s.phase !== "idle";
+    applyHotkeys();
+  });
   fullscreen.subscribe(applyHotkeys);
   screen.subscribe(applyHotkeys);
   // The desktop let go of the keys it held: register them with the plugin, which the same set of keys would not otherwise cause.

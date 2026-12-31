@@ -38,6 +38,8 @@ export const powerState = createStore<PowerState | null>(null);
 let started = false;
 
 let ownCopyHide = 0;
+/** When Crest's own copy button last wrote the clipboard: the watcher below suppresses that copy by this, as the card copy happens with the notch closed, outside the open/just-closed window the other own copies fall in. */
+let ownCopyAt = 0;
 /** Which status alert the hide timer in startStatusWatch belongs to: a newer alert (showOwnCopyNotice) takes the screen and the old timer must not take it down. */
 let statusHideGen = 0;
 /** Which generation holds the "status" bring-out reason: a replaced alert's timer releases it only while it still owns it, never from under the alert that took its place. */
@@ -51,6 +53,7 @@ let statusRevealGen = 0;
  * The timer takes down only this alert: one that replaced it meanwhile keeps its own time.
  */
 export function showOwnCopyNotice(ok = true) {
+  if (ok) ownCopyAt = Date.now();
   const alert: StatusAlert = ok ? clipAlert({ kind: "text", text: "", folders: 0 }, t) : { kind: "clip", tone: "normal", accent: "teal", icon: "text", text: t("Kopieren fehlgeschlagen") };
   // The status watch's hide timer belongs to the alert this replaces: disown it, so its expiry
   // cannot clear this notice early. A generation, not the alert's identity, because the watch
@@ -182,7 +185,7 @@ export function startStatusWatch() {
     if (!top || top.copiedAt <= seenCopy) return;
     seenCopy = top.copiedAt;
     const now = Date.now();
-    if (now - top.copiedAt > COPY_FRESH_MS || notchOpen.get() || now - closedAt < OWN_COPY_MS) return;
+    if (now - top.copiedAt > COPY_FRESH_MS || notchOpen.get() || now - closedAt < OWN_COPY_MS || now - ownCopyAt < OWN_COPY_MS) return;
     // A screenshot Windows also saved shows as one, with its picture, rather than as "Image copied" (#189).
     if (top.kind === "image") void noticeWindowsShot().then((shot) => shot || show(clipAlert(top, t), settings.get().closed.statusAlerts.clip));
     else show(clipAlert(top, t), settings.get().closed.statusAlerts.clip);
