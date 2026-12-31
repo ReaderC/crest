@@ -516,9 +516,10 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
                 let Ok(children) = range.GetChildren() else { return Sel::Imprecise };
                 let Ok(child_count) = children.Length() else { return Sel::Imprecise };
                 if child_count > 32 {
-                    // Too many children to confirm: the direct read gives up and the copy
-                    // fallback, which needs no child check, decides under its gates.
-                    return Sel::Unseen;
+                    // Too many children to confirm: imprecise, like the other
+                    // child-check failures, so a refused copy answers with
+                    // the imprecise card rather than the gate's own reason.
+                    return Sel::Imprecise;
                 }
                 // Count first, password-check second. Two or more interactive children
                 // already settle it: the copy fallback copies only the selection, so a

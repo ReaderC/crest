@@ -2624,7 +2624,6 @@
  "Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "未读取：应用要求不记录此文本。如需翻译，请自行复制并粘贴到翻译工具",
  "Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen": "未读取：应用要求不记录此文本。如需翻译，请自行复制，在设置中开启「翻译」工具并粘贴到其中",
  "Nicht gelesen: das Fenster im Vordergrund hat gewechselt, oder Windows hat das Kopieren blockiert. Zum Übersetzen Text markieren und das Kürzel erneut drücken": "未读取：前台窗口已切换，或 Windows 拦截了复制。如需翻译，请选中文本后再次按下快捷键",
- "Nicht kopiert: die Zwischenablage enthält ein Geheimnis aus dem Tresor, und es wiederherzustellen würde sein zeitgesteuertes Löschen aufheben. Zum Übersetzen warten, bis es gelöscht ist, und das Kürzel erneut drücken": "未复制：剪贴板中是保险库的密钥，恢复它会使定时清除失效。如需翻译，请等它清除后再按下快捷键",
  "Nicht kopiert: die Zwischenablage ist gerade belegt oder nicht lesbar. Zum Übersetzen einen Moment warten und das Kürzel erneut drücken": "未复制：剪贴板暂时被占用或无法读取。如需翻译，请稍等片刻后再次按下快捷键",
  "Nicht gelesen: die Auswahl ließ sich nicht genau lesen, und Kopieren war hier nicht möglich. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "未读取：选区无法精确读取，此处也无法通过复制回退。如需翻译，请自行复制并粘贴到翻译工具",
  "Nicht gelesen: die Auswahl ließ sich nicht genau lesen, und Kopieren war hier nicht möglich. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen": "未读取：选区无法精确读取，此处也无法通过复制回退。如需翻译，请自行复制，在设置中开启翻译工具后粘贴到其中",

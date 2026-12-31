@@ -1403,12 +1403,13 @@ fn clear_secret_if_unchanged(seq: u32, hash: u64) {
                 still_secret
             };
             let _ = unsafe { CloseClipboard() };
-            if cleared {
-                // Drop the remembered secret only if it is still this one;
-                // a newer secret copy keeps its own recognition.
-                let _ = SECRET_HASH.compare_exchange(hash, 0, Ordering::Relaxed, Ordering::Relaxed);
-                let _ = SECRET_SEQ.compare_exchange(seq, 0, Ordering::Relaxed, Ordering::Relaxed);
-            }
+            // Drop the remembered secret either way, cleared or already
+            // replaced by the user's newer copy: a stale hash would later
+            // misreport an identical text copied from elsewhere as this
+            // secret. The compare-exchange keeps a newer secret's own
+            // recognition intact.
+            let _ = SECRET_HASH.compare_exchange(hash, 0, Ordering::Relaxed, Ordering::Relaxed);
+            let _ = SECRET_SEQ.compare_exchange(seq, 0, Ordering::Relaxed, Ordering::Relaxed);
             return;
         }
         thread::sleep(Duration::from_millis(100));
@@ -1430,7 +1431,13 @@ unsafe fn clipboard_text_hash_open() -> Option<u64> {
         if ptr.is_null() {
             return None;
         }
-        let text = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, bytes / 2));
+        // The block can be larger than the string (heap rounding, a manager's
+        // fixed capacity): decode only up to the terminator, or padding
+        // bytes past it would change the hash and the timed clear would
+        // silently miss a rewritten secret.
+        let units = std::slice::from_raw_parts(ptr, bytes / 2);
+        let end = units.iter().position(|&unit| unit == 0).unwrap_or(units.len());
+        let text = String::from_utf16_lossy(&units[..end]);
         let _ = GlobalUnlock(global);
         Some(restore_hash(text.trim_end_matches('\0')))
     }

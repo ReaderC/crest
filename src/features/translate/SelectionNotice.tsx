@@ -79,8 +79,8 @@ export function selectionNotice(card: SelectionCard, max: number) {
 /**
  * Copy the whole translation (or the whole failure). Copied, the card goes, so the closed notch can
  * show the "Text copied" alert: it ranks below the card, which would otherwise cover it until it
- * expires. A card since replaced by a newer translation stays, and no alert is queued behind it to
- * surface stale once it goes. A copy that fails keeps the card (the text is still only there)
+ * expires. A card since replaced by a newer translation stays, and the copied notice still says
+ * what landed on the clipboard. A copy that fails keeps the card (the text is still only there)
  * and says so on the button itself, where the alert would be covered by the card it belongs to.
  */
 function CopyButton({ card }: { card: SelectionCard }) {

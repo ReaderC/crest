@@ -161,7 +161,11 @@ fn clipboard_text_prefix() -> String {
                 let text = if ptr.is_null() {
                     String::new()
                 } else {
-                    String::from_utf16_lossy(std::slice::from_raw_parts(ptr, bytes / 2))
+                    // Up to the terminator only: the block can be larger
+                    // than the string, and padding past it is not text.
+                    let units = std::slice::from_raw_parts(ptr, bytes / 2);
+                    let end = units.iter().position(|&unit| unit == 0).unwrap_or(units.len());
+                    String::from_utf16_lossy(&units[..end])
                 };
                 let _ = GlobalUnlock(global);
                 text
@@ -377,7 +381,7 @@ pub(super) fn restore_before(before: Option<&str>, expected: RestoreExpected) {
         // An oversize candidate is judged by size, never read whole: the same
         // size is this capture's copy, a different readable text is the
         // user's, and no text is a manager mid-rewrite, retried as below.
-        if let RestoreExpected::Oversize { bytes, .. } = &expected {
+        if let RestoreExpected::Oversize { bytes, prefix, .. } = &expected {
             let seq = unsafe { GetClipboardSequenceNumber() };
             match clipboard_text_bytes() {
                 TextSize::Bytes(current) if current == *bytes => {
@@ -388,7 +392,19 @@ pub(super) fn restore_before(before: Option<&str>, expected: RestoreExpected) {
                         return;
                     }
                 }
-                TextSize::Bytes(current) if current > 2 => return,
+                // A different size can still be this capture's copy after a
+                // manager's rewrite (a trailing newline is two bytes): the
+                // prefix is the second witness, as the hash is for ordinary
+                // text. Only a prefix that no longer matches is the user's.
+                TextSize::Bytes(current) if current > 2 && clipboard_text_prefix() != *prefix => return,
+                TextSize::Bytes(current) if current > 2 => {
+                    if crate::vault::secret_on_clipboard() {
+                        return;
+                    }
+                    if crate::vault::copy_private_at_seq(before.unwrap_or(""), seq) {
+                        return;
+                    }
+                }
                 TextSize::Bytes(_) | TextSize::NoText => {
                     if clipboard_holds_image_or_files() == Some(true) {
                         return;
