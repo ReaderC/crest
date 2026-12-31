@@ -8,6 +8,7 @@ import { hotkeysPaused } from "../launcher/shortcuts";
 import { alertsReveal } from "../../notch/reveal";
 import { fullscreen } from "../system/gaming";
 import { presentingNow, privacy, snoozed } from "../privacy/store";
+import { recording } from "../capture/store";
 import { todoOnBar } from "../taskbar/widgets";
 import { todoActions } from "../todos/store";
 import { conflicts, label, launcherKeys, normalize, toolConflicts, type HotkeyKind } from "./hotkeys";
@@ -79,8 +80,10 @@ function applyHotkeys() {
   // initial screen rule so a startup hide rule cannot be bypassed by the default "normal".
   const translateAlerts = screenKnown && screen.get() !== "hide" && alertsReveal(s.behavior, s.taskbar.enabled);
   // Presentation mode stops the shortcut in Rust before anything is read, as Find
-  // stops in the page; the page tells Rust here, where the presenting state is.
-  const translatePresenting = presentingNow();
+  // stops in the page; the page tells Rust here, where the presenting state is. Crest's
+  // own recording counts the same: it does not trip the auto-detection, and a card made
+  // during it would only queue behind the recording notice and pop up stale at the end.
+  const translatePresenting = presentingNow() || recording.get().phase !== "idle";
   const key = `${translatePresenting}|${translateAlerts}|${s.translate.uia}|${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${translateSel ? h.translateSelection : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
   if (key === lastHotkeys) return;
   lastHotkeys = key;
@@ -164,6 +167,7 @@ export function startWindowBehavior() {
   settings.subscribe(applyHotkeys);
   privacy.subscribe(applyHotkeys);
   snoozed.subscribe(applyHotkeys);
+  recording.subscribe(applyHotkeys);
   fullscreen.subscribe(applyHotkeys);
   screen.subscribe(applyHotkeys);
   // The desktop let go of the keys it held: register them with the plugin, which the same set of keys would not otherwise cause.
