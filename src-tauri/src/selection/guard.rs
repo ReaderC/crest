@@ -140,7 +140,7 @@ fn clipboard_text_prefix() -> String {
                 let text = if ptr.is_null() {
                     String::new()
                 } else {
-                    String::from_utf16_lossy(std::slice::from_raw_parts(ptr, bytes / 2)).into_owned()
+                    String::from_utf16_lossy(std::slice::from_raw_parts(ptr, bytes / 2))
                 };
                 let _ = GlobalUnlock(global);
                 text
