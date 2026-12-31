@@ -6,13 +6,14 @@
 
 // A revealed password field loses its mark: the eye toggle on a login form swaps type=password for
 // type=text, IsPassword goes false, and the plain text sits there selectable. What still names it a
-// password is the field itself (name, help text, automation id, class: "password", "pwd", 密码 …)
-// or the label beside it. A one-time-code field is the same case: a password manager shows
-// its TOTP in a plain text field labelled 验证码 (TOTP), IsPassword false, and the code is as
+// password is the field itself (name, automation id, class: "password", "pwd", 密码 …, and a short
+// help text or aria label naming it the same way; a long help text is prose about the field, not
+// its name, and does not count) or the label beside it. A one-time-code field is the same case: a password manager shows
+// its TOTP in a plain text field labelled 验证码 (TOTP) or "Verification code", IsPassword false, and the code is as
 // sendable as a password once read, so its names count here too. autocomplete is not exposed through UI Automation, so it cannot help.
 // Only an edit field is judged this way, and a label or a named wrapper only counts when the field
-// is the sole edit in that wrapper, so the account field of the same form, or a search box on a
-// page that merely mentions passwords, stays usable. A fully custom field with no mark at all
+// is the sole edit in that wrapper, so the account field of the same form, or a search box whose
+// long help text merely mentions passwords, stays usable. A fully custom field with no mark at all
 // cannot be told from a normal one; that residue is documented rather than papered over.
 // The wrapper side is kept narrow on purpose: a chat composer's ancestors are the conversation
 // itself within a level or two, so an unbounded label scan finds the word password in a message,
@@ -27,42 +28,88 @@ fn says_password(text: &str, loose: bool) -> bool {
     says_password_mode(text, if loose { 1 } else { 0 })
 }
 
+/// The tokens a name or identifier splits into, lowercased, each with whether it starts its
+/// alphanumeric run. Splits on punctuation, camel humps ("loginPasswordInput"), an uppercase
+/// run giving way to lowercase ("PASSWORDInput", "OTPInput": the split falls before the last
+/// capital, the one that starts the next word) and letter/digit boundaries ("password1",
+/// "confirmPassword2", "pwd1": registration forms number their fields, and the digit is not
+/// part of the word). The run-start flag is what keeps a hashed CSS class from telling: in
+/// `___uyOtp` or `___uyOtc` the telling token is the tail of a hash run, not a word the
+/// identifier starts with, while "otcInput" and the "OTC" of "idTxtBx_SAOTCC_OTC" start
+/// their runs. Pure.
+fn password_tokens(text: &str) -> Vec<(String, bool)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut tokens = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if !chars[i].is_alphanumeric() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < chars.len() && chars[i].is_alphanumeric() {
+            i += 1;
+        }
+        let run = &chars[start..i];
+        let mut token_start = 0;
+        for j in 1..run.len() {
+            let (prev, cur) = (run[j - 1], run[j]);
+            let boundary = (prev.is_lowercase() && cur.is_uppercase())
+                || (prev.is_uppercase() && cur.is_uppercase() && run.get(j + 1).is_some_and(|next| next.is_lowercase()))
+                || (prev.is_alphabetic() && cur.is_numeric())
+                || (prev.is_numeric() && cur.is_alphabetic());
+            if boundary {
+                tokens.push((run[token_start..j].iter().collect::<String>().to_lowercase(), token_start == 0));
+                token_start = j;
+            }
+        }
+        tokens.push((run[token_start..].iter().collect::<String>().to_lowercase(), token_start == 0));
+    }
+    tokens
+}
+
 /// Mode 0: a name or label, judged strictly. Mode 1: a field's own automation id / class,
 /// where a bare "pass" token also tells. Mode 2: a wrapper's automation id / class, where
 /// neither does. The "otp" token counts only in mode 0: a hashed CSS class such as
 /// GitHub's `___uyOtp` splits into an "otp" token, and an identifier carrying one says
 /// nothing about the field. "totp" is specific enough to count in the field's own
 /// automation id or class (mode 1), as Bitwarden's field carries it there and no label
-/// at all, but not in a wrapper's (mode 2), which names the panel, not the field.
+/// at all, but not in a wrapper's (mode 2), which names the panel, not the field. The
+/// English one-time-code phrases ("verification code", "auth code", "security code" …)
+/// count in modes 0 and 1, as a label or the field's own identifier; the short forms
+/// "otc" and "2fa" count only in mode 1 and only starting their run, so a label reading
+/// "OTC" (a pharmacy shelf as readily as a code) and a hash tail tell nothing, while
+/// Microsoft's `idTxtBx_SAOTCC_OTC` and a "2fa-input" id do. "mfa" counts in modes 0
+/// and 1. A wrapper (mode 2) gets none of the one-time-code forms: it names the panel.
 fn says_password_mode(text: &str, mode: u8) -> bool {
     let lower = text.to_lowercase();
     const WORDS: &[&str] = &["密码", "密碼", "验证码", "驗證碼", "認証コード", "인증번호", "パスワード", "비밀번호", "пароль", "mot de passe", "contraseña", "senha", "wachtwoord", "hasło", "heslo", "jelszó", "şifre", "รหัสผ่าน"];
     if WORDS.iter().any(|w| lower.contains(w)) {
         return true;
     }
-    // Tokens split on punctuation and camel humps, so "loginPasswordInput" and "pwd-box" both tell.
-    let mut token = String::new();
-    let mut prev_lower = false;
-    let check = |token: &str| matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode") || (mode <= 1 && token == "totp") || (mode == 0 && token == "otp") || (mode == 1 && token == "pass");
-    for c in text.chars() {
-        if c.is_alphanumeric() {
-            if c.is_uppercase() && prev_lower && check(&token.to_lowercase()) {
-                return true;
-            }
-            if c.is_uppercase() && prev_lower {
-                token.clear();
-            }
-            prev_lower = c.is_lowercase() || c.is_numeric();
-            token.push(c);
-        } else {
-            if check(&token.to_lowercase()) {
-                return true;
-            }
-            token.clear();
-            prev_lower = false;
-        }
+    let tokens = password_tokens(text);
+    let single = |token: &str, run_start: bool| {
+        matches!(token, "password" | "passwd" | "pwd" | "passwort" | "passcode" | "passphrase")
+            || (mode <= 1 && matches!(token, "totp" | "mfa" | "verificationcode" | "authcode" | "securitycode" | "onetimecode"))
+            || (mode == 0 && token == "otp")
+            || (mode == 1 && token == "pass")
+            || (mode == 1 && token == "otc" && run_start)
+    };
+    if tokens.iter().any(|(token, run_start)| single(token, *run_start)) {
+        return true;
     }
-    check(&token.to_lowercase())
+    if mode > 1 {
+        return false;
+    }
+    // Adjacent tokens, so "Verification code", "verificationCode" and "one-time code"
+    // (one, time, code) all tell the same way. "2fa" splits into "2" and "fa"; the pair
+    // counts only in mode 1 with the "2" starting its run, as "otc" above.
+    tokens.windows(2).any(|pair| {
+        let (a, a_start) = (&pair[0].0, pair[0].1);
+        let b = &pair[1].0;
+        matches!((a.as_str(), b.as_str()), ("verification", "code") | ("auth", "code") | ("authentication", "code") | ("security", "code"))
+            || (mode == 1 && a == "2" && a_start && b == "fa")
+    }) || tokens.windows(3).any(|triple| triple[0].0 == "one" && triple[1].0 == "time" && matches!(triple[2].0.as_str(), "code" | "password" | "passcode"))
 }
 
 /// A label naming the field a password: short, because a sentence mentioning passwords is prose,
@@ -72,21 +119,63 @@ pub(super) fn label_says_password(text: &str) -> bool {
     text.trim().chars().count() <= 48 && says_password(text, false)
 }
 
-/// The field's own strings naming it a password: name, help, description, legacy name, aria text
-/// and its label by reference strictly, automation id and class loosely ("pass-input" is a password
-/// field, not a search). Pure.
+/// The field's own strings naming it a password: name, legacy name and its label by reference
+/// strictly, automation id and class loosely ("pass-input" is a password field, not a search).
+/// Help text and aria properties are judged apart below, because neither is a name. Pure.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn field_says_password(strict: &[&str], loose: &[&str]) -> bool {
     strict.iter().any(|text| says_password(text, false)) || loose.iter().any(|text| says_password(text, true))
 }
 
+/// A help text or full description naming the field a password, judged as a label: only a
+/// short one counts. A long description is prose about the field ("Forgot your password?
+/// Enter your account name…", "Do not type your password here"), and refusing the account
+/// or chat field it describes helps no one; a short one ("Enter the verification code")
+/// is the field naming itself. The same 48-character line as a label, so the two are
+/// judged the same way. Pure.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn help_says_password(text: &str) -> bool {
+    label_says_password(text)
+}
+
+/// The aria label naming the field a password. AriaProperties is a list of key=value pairs
+/// ("label=Password;describedby=password-hint"), and only the label value is the field's
+/// name: judging the whole string refused a field whose description merely pointed at a
+/// password hint. The label is judged as a label, short like any other; a label carrying
+/// a semicolon of its own is cut there, which only ever shortens what is judged. Pure.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn aria_label_says_password(text: &str) -> bool {
+    for pair in text.split(';') {
+        if let Some((key, value)) = pair.split_once('=') {
+            if key.trim().eq_ignore_ascii_case("label") {
+                return label_says_password(value.trim());
+            }
+        }
+    }
+    false
+}
+
+/// Whether a wrapper's name or identifier names a panel rather than the field inside it:
+/// "password-login-form" and 密码登录面板 are the login area, whose sole edit may be the
+/// account field, and refusing that field for the panel's name is a false refusal. A
+/// field-level wrapper ("password-wrap", "loginPasswordWrap") carries no such word. Pure.
+fn panel_named(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    ["面板", "表单", "页面"].iter().any(|word| lower.contains(word))
+        || password_tokens(text).iter().any(|(token, _)| matches!(token.as_str(), "form" | "panel" | "page" | "section"))
+}
+
 /// A wrapper around the field naming it a password, judged more strictly than the field itself:
 /// only a short name saying password outright counts (a long container name is page prose as often
 /// as it is a mark on this field), or its automation id / class, which are identifiers at any
-/// length, still never the loose "pass" token, and never help, description or aria text. Pure.
+/// length, still never the loose "pass" token, and never help, description or aria text. A
+/// wrapper naming a panel or form does not count at all (panel_named): it names the area,
+/// not this field, and the field's own name and label are still judged. Pure.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn container_says_password(name: &str, automation_id: &str, class_name: &str) -> bool {
-    label_says_password(name) || says_password_mode(automation_id, 2) || says_password_mode(class_name, 2)
+    (!panel_named(name) && label_says_password(name))
+        || (!panel_named(automation_id) && says_password_mode(automation_id, 2))
+        || (!panel_named(class_name) && says_password_mode(class_name, 2))
 }
 
 /// Whether an IsPassword variant is an answer at all: only VT_BOOL (11) is. VT_EMPTY (the Ex query
@@ -112,7 +201,10 @@ pub(super) fn password_variant_answer(vt: u16, value: bool) -> Option<bool> {
 /// nothing on the clipboard, and the card still answers nothing selected, just slower (the
 /// copy waits out its landing window, about a second with the retry). That is a deliberate
 /// widening of the copy fallback past a positive empty report, confined to a focused
-/// document; every other control's positive empty answer still skips the copy. Pure.
+/// document. A focused custom control's positive empty answer is likewise not trusted in
+/// uia.rs (a canvas editor's text pattern can report a caret range over a selection it
+/// does not expose, the terminal shape), so the copy fallback decides there too; every
+/// other control's positive empty answer still skips the copy. Pure.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn document_focus(control_type: i32) -> bool {
     control_type == 50030 // Document
@@ -165,6 +257,61 @@ mod tests {
         assert!(!container_says_password("", "", "totp-wrap"));
     }
 
+    /// The numbered, shouted and one-time-code shapes registration and sign-in forms
+    /// actually use: a digit after the word, an uppercase run running into the next word,
+    /// a passphrase, and the English verification-code phrases. The short forms stay in
+    /// the field's own identifier, and a hash tail still tells nothing.
+    #[test]
+    fn numbered_shouted_and_one_time_code_names_tell() {
+        for yes in ["password1", "confirmPassword2", "pwd1", "PASSWORDInput", "OTPInput", "passphrase", "Passphrase", "newPassphrase1"] {
+            assert!(says_password(yes, false), "{yes}");
+        }
+        // English one-time-code labels, strict as a name is judged.
+        for yes in ["Verification code", "verificationCode", "One-time code", "one-time password", "Auth code", "Authentication code", "Security code", "MFA code", "Enter the verification code"] {
+            assert!(says_password(yes, false), "{yes}");
+        }
+        // The field's own identifier, loose: Microsoft's TOTP box, a 2fa id, an otc id.
+        for yes in ["idTxtBx_SAOTCC_OTC", "2fa-input", "otcInput", "verification-code-input", "authCode"] {
+            assert!(says_password(yes, true), "{yes}");
+        }
+        // "otc" and "2fa" are not labels, and none of the one-time-code forms names a
+        // wrapper: the panel is not the field.
+        assert!(!says_password("OTC", false));
+        assert!(!says_password("2FA", false));
+        assert!(!container_says_password("", "verification-code-wrap", ""));
+        assert!(!container_says_password("", "", "otc-wrap"));
+        assert!(!container_says_password("", "2fa-wrap", ""));
+        // A hashed class tail tells nothing, in either spelling.
+        for no in ["Primer_Brand__Heading--5___uyOtp", "___uyOtc", "___x2fa", "chat-input2", "search2fa"] {
+            assert!(!says_password(no, true), "{no}");
+        }
+        // A wrapper naming the panel, not the field, does not refuse its sole edit;
+        // a field-level wrapper still does.
+        assert!(!container_says_password("", "password-login-form", ""));
+        assert!(!container_says_password("密码登录面板", "", ""));
+        assert!(!container_says_password("", "", "password-panel"));
+        assert!(container_says_password("", "password-wrap", ""));
+        assert!(container_says_password("", "loginPasswordWrap", ""));
+    }
+
+    /// Help text and aria properties are not names: a long description mentioning
+    /// passwords is prose about the field, a short one is the field naming itself, and
+    /// only the aria label value is judged, never a describedby pointer.
+    #[test]
+    fn long_help_text_and_aria_pointers_do_not_refuse() {
+        assert!(help_says_password("Enter your password"));
+        assert!(help_says_password("请输入验证码"));
+        assert!(!help_says_password("Forgot your password? Enter your account name and we will send a reset link to your email address."));
+        assert!(!help_says_password("Do not type your password or verification code in this chat; support will never ask for it."));
+        assert!(!help_says_password("Search messages, files and people across every workspace you belong to"));
+        assert!(aria_label_says_password("label=Password"));
+        assert!(aria_label_says_password("describedby=hint;label=Verification code"));
+        assert!(!aria_label_says_password("describedby=password-hint"));
+        assert!(!aria_label_says_password("label=Account name;describedby=password-hint"));
+        assert!(!aria_label_says_password("label=If you forgot your password, use the link below to reset it and sign in again"));
+        assert!(!aria_label_says_password(""));
+    }
+
     /// Only a VT_BOOL IsPassword variant is an answer: VT_EMPTY (0, a provider that does not
     /// support the property), VT_NULL (1) and VT_ERROR (10) are no answer, never a false No.
     /// No focus shape may copy on no answer: a window/pane frame is refused like an edit
@@ -177,8 +324,9 @@ mod tests {
             assert_eq!(password_variant_answer(vt, false), None, "vt {vt}");
             assert_eq!(password_variant_answer(vt, true), None, "vt {vt}");
         }
-        // Only a focused document's degenerate empty range clears a copy fallback; an
-        // edit, a frame or a custom control keeps its positive empty answer.
+        // Only a focused document's degenerate empty range clears a copy fallback by
+        // this predicate; an edit or a frame keeps its positive empty answer. A focused
+        // custom control's empty answer is distrusted in uia.rs itself, not here.
         assert!(document_focus(50030)); // Document, as a browser page reports it
         for control in [50004, 50032, 50033, 50025, 0] {
             assert!(!document_focus(control), "control {control}");

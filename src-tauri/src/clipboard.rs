@@ -566,9 +566,14 @@ pub fn spawn(app: AppHandle) {
             if seq == *state.last_seq.lock().unwrap() {
                 continue;
             }
-            // A selection capture's simulated copy is not the user's copy (selection.rs): step over it.
+            // A selection capture's simulated copy is not the user's copy (selection.rs): step
+            // over it, but do not advance last_seq past it. When the capture ends, whatever it
+            // left on the clipboard is judged here like any other content: the restored old
+            // text is marked private and skipped, while a copy the user made inside the
+            // capture window, which the restore protects, is recorded instead of being
+            // swallowed with the selection. A selection an abandoned restore left behind is
+            // judged the same way, as it cannot be told from that manual copy.
             if crate::selection::is_capturing() {
-                *state.last_seq.lock().unwrap() = seq;
                 continue;
             }
 
@@ -616,16 +621,25 @@ impl PrivateFormats {
         }
     }
 
-    /// `None` = the clipboard is held by another app right now (retry).
+    /// `None` = cannot tell right now (retry): the clipboard is held by another
+    /// app, or a format registration failed and the marks cannot be checked at
+    /// all. Answering "not private" in either case would record, or send, what
+    /// may be marked secret.
     pub(crate) fn is_private(&self) -> Option<bool> {
+        if self.can_include == 0 || self.exclude.contains(&0) {
+            return None;
+        }
         unsafe {
             OpenClipboard(None).ok()?;
-            let result = if self.exclude.iter().any(|&f| f != 0 && IsClipboardFormatAvailable(f).is_ok()) {
+            let result = if self.exclude.iter().any(|&f| IsClipboardFormatAvailable(f).is_ok()) {
                 true
-            } else if self.can_include == 0 || IsClipboardFormatAvailable(self.can_include).is_err() {
+            } else if IsClipboardFormatAvailable(self.can_include).is_err() {
                 false
             } else {
-                read_dword_open(self.can_include) == Some(0)
+                // The mark is there but its DWORD cannot be read (a malformed
+                // or delayed-rendered value): only a readable non-zero says
+                // "may be recorded", everything else counts as private.
+                !matches!(read_dword_open(self.can_include), Some(value) if value != 0)
             };
             let _ = CloseClipboard();
             Some(result)

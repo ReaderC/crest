@@ -11,7 +11,7 @@ import { downloadPairs, offlineStatus, translateOffline } from "../now-playing/o
 import { providerInfo, streamChat } from "../ask/providers";
 import { askReady } from "../taskbar/search/understand";
 import { secrets } from "../../platform/services";
-import { LANGS, MAX_CHARS, applyPendingError, applyPendingResult, clearPending, editPending, joinLines, linesOf, pendingLanguages, plan, providerPrompt, sourceOf, swapPending, targetOf, type PendingSelection, type Via } from "./logic";
+import { LANGS, MAX_CHARS, charCount, applyPendingError, applyPendingResult, clearPending, editPending, joinLines, linesOf, pendingLanguages, plan, providerPrompt, sourceOf, swapPending, targetOf, type PendingSelection, type Via } from "./logic";
 import { pendingSelection } from "./card";
 
 /*
@@ -340,8 +340,8 @@ export function TranslateView() {
 
       <div className="flex min-h-7 items-center gap-2 text-caption text-label-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">{note}</div>
-        <span className={`tabular-nums ${text.length > MAX_CHARS ? "text-orange" : ""}`}>
-          {text.length.toLocaleString(locale())} / {MAX_CHARS.toLocaleString(locale())}
+        <span className={`tabular-nums ${charCount(text) > MAX_CHARS ? "text-orange" : ""}`}>
+          {charCount(text).toLocaleString(locale())} / {MAX_CHARS.toLocaleString(locale())}
         </span>
         <Button primary disabled={busy || (p.kind !== "local" && p.kind !== "provider" && p.kind !== "deepl")} onClick={() => void translate()}>
           <span title={`${isMac ? "Cmd" : t("Strg")} + Enter`}>{t("Übersetzen")}</span>

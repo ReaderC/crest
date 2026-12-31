@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 #[cfg(windows)]
 use super::guard::{
-    clipboard_holds_image_or_files, clipboard_holds_unrestorable, copied_is_private, first_seen_copy, restore_before, settle_sequence, terminal_in_front, RestoreExpected,
+    candidate_private, clipboard_holds_image_or_files, clipboard_holds_unrestorable, clipboard_marked_private, clipboard_text_bytes, first_seen_copy, restore_before, restore_over_nothing, same_copy_text, settle_sequence, terminal_in_front, PrivateCheck, RestoreExpected, MAX_CLIPBOARD_TEXT_BYTES,
 };
 #[cfg(windows)]
 use super::uia::{uia_selection, Uia};
@@ -80,8 +80,9 @@ impl Drop for CaptureLockGuard {
 /// generation, never a newer capture's flag, and a newer capture takes the flag over at its start so a
 /// panicked owner cannot leave it set (which would silence the history poll for good). A late-copy
 /// watcher keeps CAPTURE_LOCK until it is done (copy_selection), so no newer capture can start inside
-/// its window and supersede it: the next press waits out the watcher's 200 ms at most, and then reads
-/// a clipboard the watcher has already put back.
+/// its window: the next press waits out the watcher, about a second at most (its 200 ms watch, the
+/// first-seen read, the settle and the restore), and then reads a clipboard the watcher has already
+/// put back.
 static CAPTURING: AtomicU64 = AtomicU64::new(0);
 
 /// Whether a capture owns the clipboard window now, from before its Ctrl+C until
@@ -95,8 +96,8 @@ pub(crate) fn is_capturing() -> bool {
 static CAPTURE_GEN: AtomicU64 = AtomicU64::new(0);
 
 /// Owns CAPTURING for one generation: dropping it clears the flag only while that generation still owns
-/// it, so every exit (landed, blocked, aborted, a panic unwinding through the copy, the watcher being
-/// superseded) leaves the flag as it should be without a clear at each return.
+/// it, so every exit (landed, blocked, aborted, a panic unwinding through the copy, the watcher
+/// finishing) leaves the flag as it should be without a clear at each return.
 #[cfg(windows)]
 struct CapturingGuard(u64);
 
@@ -113,17 +114,33 @@ impl Drop for CapturingGuard {
 /// A terminal is the exception: it has no menu bar for Alt to open, and it clears its selection
 /// on key input: the mask key itself would erase the very selection the direct read is about
 /// to take (Windows Terminal's TermControl exposes it perfectly well until a key arrives).
+/// Not gated on a capture running: a press during one still releases Alt into the
+/// window in front, and the mask is what keeps that release from opening its menu;
+/// the key is unassigned, so repeating it costs nothing.
 #[cfg(windows)]
 pub fn mask_alt() {
-    if terminal_in_front(unsafe { GetForegroundWindow() }) {
+    let front = unsafe { GetForegroundWindow() };
+    if terminal_in_front(front) {
         return;
     }
     if unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } < 0 {
+        // Judged again as late as the send allows: the foreground may have
+        // moved to a terminal since the check above, where the mask key would
+        // clear the selection instead of protecting it.
+        let now = unsafe { GetForegroundWindow() };
+        if now != front || terminal_in_front(now) {
+            return;
+        }
         let key = |flags| INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: flags, ..Default::default() } },
         };
-        unsafe { SendInput(&[key(Default::default()), key(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32) };
+        let sent = unsafe { SendInput(&[key(Default::default()), key(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32) };
+        if sent == 1 {
+            // The mask went down but its release was blocked: let it go, so
+            // no key is left held by a half-sent mask.
+            unsafe { SendInput(&[key(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32) };
+        }
     }
 }
 
@@ -137,11 +154,17 @@ pub fn mask_alt() {
 /// password state UI Automation cannot confirm (a timeout, a failed query): refusing a translation is
 /// recoverable, sending a password to a provider is not. The simulated copy itself is refused (#280)
 /// in a terminal or console, where Ctrl+C interrupts instead of copying, and while the clipboard
-/// holds an image, files, the Vault's secret or other content only text could not be put back
-/// over; the card then says to copy by
-/// hand. Only text is saved and restored on the fallback: rich-text formatting on the clipboard is
-/// lost to the copy, as with any Ctrl+C. The restore is marked private (vault.rs), so histories do
-/// not record it; the selection itself may still land in one (not Crest's own, see CAPTURING).
+/// holds an image, files, the Vault's secret, a private-marked text or other content only text
+/// could not be put back over; the card then says to copy by hand. A selection UI Automation
+/// could only read imprecisely is never sent as read: it goes through the same copy fallback,
+/// and a refusal there answers "imprecise" rather than the gate that refused. The other refusal
+/// codes name their cause for the card: "foreground" (the window changed, or the chord was
+/// blocked), "vault" (the Vault's secret), "clipboard-busy" (the clipboard held, changing, or
+/// unreadable at first sight), "private" (a private mark), beside "terminal", "clipboard",
+/// "clipboard-other" and "unconfirmed". Only text is saved and restored on the fallback:
+/// rich-text formatting on the clipboard is lost to the copy, as with any Ctrl+C. The restore
+/// is marked private (vault.rs), so histories do not record it; the selection itself may still
+/// land in one (not Crest's own, see CAPTURING).
 #[cfg(windows)]
 pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
     let lock = CAPTURE_LOCK.lock();
@@ -151,7 +174,12 @@ pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
     let generation = CAPTURE_GEN.fetch_add(1, Ordering::Relaxed) + 1;
     CAPTURING.store(0, Ordering::Relaxed);
     let front = unsafe { GetForegroundWindow() };
-    match uia_selection(uia) {
+    let answer = uia_selection(uia);
+    // Placeholder name, to align with the UI Automation side when it lands:
+    // a selection that could only be read imprecisely, which must go through
+    // the copy fallback below and is refused as "imprecise" where that fails.
+    let imprecise = matches!(answer, Uia::Imprecise);
+    match answer {
         Uia::Text(text) => (text, false, None),
         // UI Automation positively said nothing is selected: answer at once instead of simulating a
         // copy and waiting out its timeout (twice, with the retry) to learn the same thing. In a
@@ -166,28 +194,46 @@ pub fn capture_selection(uia: bool) -> (String, bool, Option<&'static str>) {
         Uia::Password => (String::new(), true, None),
         Uia::Unconfirmed => (String::new(), false, Some("unconfirmed")),
         // The copy goes to the window the check just cleared: if the foreground changed meanwhile, the
-        // check says nothing about the new window, so nothing is copied there.
-        Uia::Copy => {
-            if unsafe { GetForegroundWindow() } != front {
-                (String::new(), false, Some("unconfirmed"))
+        // check says nothing about the new window, so nothing is copied there. An imprecise
+        // selection takes the same path: the copy is the selection itself, where the direct
+        // read could not be trusted to be.
+        Uia::Copy | Uia::Imprecise => {
+            let result = if unsafe { GetForegroundWindow() } != front {
+                (String::new(), false, Some("foreground"))
             } else if terminal_in_front(front) {
                 // Ctrl+C there interrupts the running command when nothing is selected (and in a
                 // plain console even then); a selection UI Automation could read directly above
                 // is still translated, only the simulated copy is refused.
                 (String::new(), false, Some("terminal"))
-            } else if clipboard_holds_image_or_files() {
+            } else if clipboard_holds_image_or_files() == Some(true) {
                 // The fallback saves and restores text only, so copying now would destroy the
                 // image or files on the clipboard for good.
                 (String::new(), false, Some("clipboard"))
-            } else if crate::vault::secret_on_clipboard() || clipboard_holds_unrestorable() {
+            } else if crate::vault::secret_on_clipboard() {
                 // The Vault's secret is cleared after 30 s only while the clipboard sequence
                 // is unchanged (vault.rs clear_if_unchanged); restoring it under a new
-                // sequence would leave it there for good. Content in formats that are
-                // neither text, a picture nor files is the same shape: `before` would be
-                // None and the restore would empty the clipboard over it.
+                // sequence would leave it there for good.
+                (String::new(), false, Some("vault"))
+            } else if clipboard_holds_unrestorable() == Some(true) {
+                // Content in formats that are neither text, a picture nor files is the same
+                // shape: `before` would be None and the restore would empty the clipboard
+                // over it.
                 (String::new(), false, Some("clipboard-other"))
             } else {
+                // A clipboard too held to judge here is not refused yet: the
+                // gates run again as late as the chord allows (copy_selection),
+                // and only a clipboard still held then answers clipboard-busy.
+                // The private-mark gate on the old text runs there too, bound
+                // to the sequence `before` is read at.
                 copy_selection(front.0 as isize, generation, lock)
+            };
+            if imprecise && result.0.is_empty() {
+                // The fallback was refused, or copied nothing: the selection
+                // could not be read exactly and could not be copied either,
+                // which is the reason the card states, over the gate's own.
+                (String::new(), false, Some("imprecise"))
+            } else {
+                result
             }
         }
     }
@@ -198,20 +244,28 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
     // What was on the clipboard before, to put back after. Only a clipboard with no text on it may
     // be restored as empty: a clipboard another process is holding (a manager, Excel) answers
     // ClipboardOccupied, and treating that as "no text" would clear the user's text on the restore.
-    // Occupied, or a text that cannot be converted, gives the capture up before anything is sent;
-    // the card says nothing was selected, which is wrong in detail but leaves the clipboard alone,
-    // and pressing again once the holder lets go works. The sequence is read around the text and
-    // must not move between the two: a copy landing in between would make `before` stale, and the
-    // restore would overwrite that newer copy with it.
+    // Occupied, or a text that cannot be converted, gives the capture up before anything is sent,
+    // answering clipboard-busy; pressing again once the holder lets go works. A text too large
+    // to save and put back whole refuses the fallback before it is read, answering
+    // clipboard-other: the selection is not copied over what cannot be restored. The sequence
+    // is read around the text and must not move between the two: a copy landing in between
+    // would make `before` stale, and the restore would overwrite that newer copy with it.
     let mut before = None;
     let mut seq = 0;
     let mut settled = false;
     for _ in 0..3 {
         seq = unsafe { GetClipboardSequenceNumber() };
+        match clipboard_text_bytes() {
+            Some(Some(bytes)) if bytes > MAX_CLIPBOARD_TEXT_BYTES => {
+                return (String::new(), false, Some("clipboard-other"));
+            }
+            None => return (String::new(), false, Some("clipboard-busy")),
+            _ => {}
+        }
         match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
             Ok(text) => before = Some(text),
             Err(arboard::Error::ContentNotAvailable) => before = None,
-            Err(_) => return (String::new(), false, None),
+            Err(_) => return (String::new(), false, Some("clipboard-busy")),
         }
         if unsafe { GetClipboardSequenceNumber() } == seq {
             settled = true;
@@ -219,7 +273,33 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
         }
     }
     if !settled {
-        return (String::new(), false, None);
+        return (String::new(), false, Some("clipboard-busy"));
+    }
+    // The old text's private marks gate the copy the same way the Vault's secret
+    // does: a password manager that copied an entry marked "don't record" clears
+    // it on a timer judged by the clipboard sequence, and copying over it, then
+    // restoring it under a new sequence, defeats that clear and leaves the entry
+    // pasteable. The marks are read at the sequence `before` was read at and the
+    // sequence must not move across the read, so the judgement belongs to that
+    // content; a marked text arriving later moves the sequence and the late gate
+    // below gives the capture up untouched. Ordinary text copied in an InPrivate
+    // window carries the mark and is refused the same way, as the mark alone
+    // counts as private. A copy made through a browser extension may carry no
+    // mark at all; that residue cannot be told from an ordinary copy and stays.
+    // The one mark that does not refuse is a restore's own: the text put back
+    // by the last capture carries Crest's marks, and refusing over them would
+    // break every second press (vault::restore_on_clipboard).
+    let marked = clipboard_marked_private();
+    if unsafe { GetClipboardSequenceNumber() } != seq {
+        return (String::new(), false, Some("clipboard-busy"));
+    }
+    match marked {
+        Some(true) if !crate::vault::restore_on_clipboard(seq) => {
+            return (String::new(), false, Some("private"));
+        }
+        None => return (String::new(), false, Some("clipboard-busy")),
+        // Unmarked, or marked only by a restore of Crest's own.
+        Some(_) => {}
     }
     // `front` is the window the password check cleared, as an integer: the late-copy watcher below
     // takes it to another thread, and HWND is not Send.
@@ -235,6 +315,10 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
     // gives up and leaves that copy where its maker put it. After a chord, the sequence may move
     // more than one step for this capture's own copy (below), so no step count is foreign there.
     let mut foreign = false;
+    // Why the capture gave up before a copy landed, for the card; a chord already
+    // sent still goes to the watcher below, which only restores and never answers.
+    let mut refusal: Option<&'static str> = None;
+    let mut refused_password = false;
     for attempt in 0..2 {
         if attempt > 0 {
             thread::sleep(Duration::from_millis(100));
@@ -244,6 +328,7 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
         // there could take a password the check never saw. Aborting touches nothing on the
         // clipboard; a chord already sent may still land late, which the watcher below puts back.
         if unsafe { GetForegroundWindow() }.0 as isize != front {
+            refusal = Some("foreground");
             break;
         }
         if attempt > 0 {
@@ -251,12 +336,23 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
             // same window, onto a password field the first chord never threatened. The password
             // judgement is cheap next to the wait already spent, so it runs again and only a
             // fresh Copy clears the retry; before the first chord it just ran in capture_selection,
-            // and the foreground recheck above covers the gap since. A refusal still leaves the
-            // first chord to the watcher, which restores over it if it lands.
-            if !matches!(uia_selection(false), Uia::Copy) {
-                break;
+            // and the gap since is the gates below, closed by the foreground and sequence
+            // recheck after them. A refusal still leaves the first chord to the watcher, which
+            // restores over it if it lands.
+            match uia_selection(false) {
+                Uia::Copy | Uia::Imprecise => {}
+                Uia::Password => {
+                    refused_password = true;
+                    break;
+                }
+                Uia::Unconfirmed => {
+                    refusal = Some("unconfirmed");
+                    break;
+                }
+                _ => break,
             }
             if unsafe { GetForegroundWindow() }.0 as isize != front {
+                refusal = Some("foreground");
                 break;
             }
         }
@@ -272,55 +368,102 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
                 landed = true;
             } else {
                 foreign = true;
+                refusal = Some("clipboard-busy");
             }
             break;
         }
-        if clipboard_holds_image_or_files() || crate::vault::secret_on_clipboard() || clipboard_holds_unrestorable() {
-            // As in capture_selection, rechecked as late as the send allows: the Vault's
-            // secret and content that cannot be put back must not be copied over, whenever
-            // they arrived.
+        // As in capture_selection, rechecked as late as the send allows: the Vault's
+        // secret and content that cannot be put back must not be copied over, whenever
+        // they arrived, and a clipboard too held to judge is refused as busy rather
+        // than read as holding an image.
+        let gate = if crate::vault::secret_on_clipboard() {
+            Some("vault")
+        } else {
+            match (clipboard_holds_image_or_files(), clipboard_holds_unrestorable()) {
+                (Some(true), _) => Some("clipboard"),
+                (_, Some(true)) => Some("clipboard-other"),
+                (None, _) | (_, None) => Some("clipboard-busy"),
+                _ => None,
+            }
+        };
+        if let Some(code) = gate {
+            refusal = Some(code);
             foreign = !sent_once;
             break;
         }
-        let chord = ctrl_c();
-        let sent = unsafe { SendInput(&chord, std::mem::size_of::<INPUT>() as i32) };
-        if (sent as usize) < chord.len() {
-            // Blocked (UIPI, a higher-integrity window in front): nothing was pressed this time.
-            // With no chord sent at all there is nothing to wait for; after one, it may still land.
+        // The gates opened the clipboard twice; the foreground and the sequence
+        // are judged once more after them, immediately before the chord, so it
+        // cannot go to a window the check never cleared or over a copy that
+        // arrived while the gates ran.
+        if unsafe { GetForegroundWindow() }.0 as isize != front {
+            refusal = Some("foreground");
             break;
         }
+        if unsafe { GetClipboardSequenceNumber() } != seq {
+            if sent_once {
+                landed = true;
+            } else {
+                foreign = true;
+                refusal = Some("clipboard-busy");
+            }
+            break;
+        }
+        let chord = ctrl_c();
+        let sent = unsafe { SendInput(&chord, std::mem::size_of::<INPUT>() as i32) } as usize;
+        if sent < 12 {
+            // Blocked before the C went down (UIPI, a higher-integrity window
+            // in front; the C down is the chord's twelfth key): no copy was
+            // triggered this time. Whatever part of the chord was inserted is
+            // let go, so no Ctrl is left held. With no chord sent at all there
+            // is nothing to wait for; after one, it may still land.
+            if sent > 0 {
+                release_chord_keys();
+            }
+            refusal = Some("foreground");
+            break;
+        }
+        // The C went down, so the copy is triggered however much of the chord
+        // after it was blocked; a part-sent chord is let go and then waited
+        // for like a whole one, never read as "nothing was pressed".
         sent_once = true;
+        if sent < chord.len() {
+            release_chord_keys();
+        }
         if crate::clipboard::wait_for(Duration::from_millis(400), || unsafe { GetClipboardSequenceNumber() } != seq) {
             // Any increase is taken for this capture's copy, however many steps: some apps write
             // the clipboard in two rounds (text, then rich formats, as WeChat does), and the
             // sequence moves once per round. A manual copy inside this same window cannot be
             // told from that second round; that residue is accepted, as with the late-copy
-            // watcher below. The read waits for the sequence to settle first (below), so the
-            // text and the restore both see the final round, not an intermediate one.
+            // watcher below. The candidate is fixed at first sight and the settle after it
+            // lets the second round finish before the marks are judged and the restore runs.
             landed = true;
             break;
         }
     }
     if !landed {
         if !sent_once || foreign {
-            return (String::new(), false, None);
+            return (String::new(), refused_password, refusal);
         }
         // A slow app may still deliver the copy after this. Watch briefly off-thread: a sequence
-        // move within that window, with the same window in front, is taken for ours and put
-        // back once the sequence settles, however many steps it moved, as an app writing in
-        // two rounds moves it twice for one copy. Anything later cannot be told from the user's
-        // own copy, and overwriting that would be worse than leaving a late selection behind.
-        // The window is 200 ms, kept that short because every millisecond of it is a span in
-        // which the user's own manual copy is indistinguishable from the late one and would be
-        // put back over; inside 200 ms that residue remains and is accepted. The watcher keeps
-        // the capture lock (and the CAPTURING guard) until it finishes, so the next press cannot
-        // start a round whose `before` is this round's selection, nor clear this round's flag:
-        // it waits out the window (and the short settle after a move) instead, on its own thread.
+        // move within that window is taken for ours and put back once the sequence settles,
+        // however many steps it moved, as an app writing in two rounds moves it twice for one
+        // copy. Anything later cannot be told from the user's own copy, and overwriting that
+        // would be worse than leaving a late selection behind. The window is 200 ms, kept that
+        // short because every millisecond of it is a span in which the user's own manual copy
+        // is indistinguishable from the late one and would be put back over; inside 200 ms that
+        // residue remains and is accepted. The watcher keeps the capture lock (and the
+        // CAPTURING guard) until it finishes, so the next press cannot start a round whose
+        // `before` is this round's selection, nor clear this round's flag: it waits out the
+        // window and the settle and restore after a move, about a second at most, on its own
+        // thread. No foreground recheck here, as on the main path: the restore judges content,
+        // and abandoning it because the user switched windows during the settle would leave
+        // the selection on the clipboard for no gain; the Vault's secret is still judged,
+        // inside the restore itself.
         thread::spawn(move || {
             let _lock = lock;
             let _guard = guard;
             let landed = crate::clipboard::wait_for(Duration::from_millis(200), || unsafe { GetClipboardSequenceNumber() } != seq);
-            if landed && unsafe { GetForegroundWindow() }.0 as isize == front {
+            if landed {
                 // The expected copy is fixed from what is there as the change is first seen, not
                 // from whatever a long settle ends on: a copy the user makes during the settle is
                 // then a different content and the restore leaves it alone. The settle itself is
@@ -329,79 +472,123 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
                 // Retried briefly: the sequence moves before the text is always readable, and a
                 // clipboard held at first sight must not abandon the restore with the selection
                 // left to be recorded as the user's own copy.
-                let expected = first_seen_copy(Duration::from_millis(200));
-                if expected.is_none() && unsafe { GetForegroundWindow() }.0 as isize == front
-                    && !crate::vault::secret_on_clipboard() && !clipboard_holds_unrestorable() {
-                    if let Some(before) = before.as_deref().filter(|b| !b.is_empty()) {
-                        let _ = crate::vault::copy_private(before, false);
-                    }
-                }
-                if let Some(expected) = expected {
-                    let _ = settle_sequence(Duration::from_millis(300));
-                    if unsafe { GetForegroundWindow() }.0 as isize == front && !crate::vault::secret_on_clipboard() {
+                match first_seen_copy(Duration::from_millis(200)) {
+                    // Nothing readable: the chord cleared the clipboard, and
+                    // putting `before` back over nothing covers no copy of
+                    // the user's (restore_over_nothing re-judges that).
+                    None => restore_over_nothing(before.as_deref()),
+                    Some(expected) => {
+                        // The quiet answer is not needed here: the restore
+                        // re-judges the content over its own window either way.
+                        let _ = settle_sequence(Duration::from_millis(300));
                         restore_before(before.as_deref(), expected);
                     }
                 }
             }
         });
-        return (String::new(), false, None);
+        return (String::new(), refused_password, refusal);
     }
     // Fix the candidate as the copy is first seen, before any settle: the settle only lets a
-    // second round (rich formats after the text) finish so the restore is not overwritten by a
-    // round still in flight; it never re-decides what the copy was. A copy the user makes during
-    // the settle is then a different content, neither translated (the candidate stands) nor put
-    // back over (restore_before leaves a different content alone). A clipboard that never goes
-    // quiet inside the cap still gets its candidate restored over if it is still there, rather
-    // than being left with the selection on it. When nothing could be fixed at first sight,
-    // both the translation and the restore are given up (below).
-    let candidate = first_seen_copy(Duration::from_millis(200));
-    // The private marks are read while the copy is the clipboard's content, before the
-    // restore puts `before` back over them: a marked copy (a password manager's entry)
-    // is refused whatever the focus check said. Read again after the settle when the
-    // candidate text is still what is there, as an app writing in two rounds may put
-    // the marks in the second one.
-    let mut private = matches!(candidate, Some(RestoreExpected::Text(_))) && copied_is_private();
-    let _ = settle_sequence(Duration::from_millis(250));
-    if !private && matches!(candidate, Some(RestoreExpected::Text(_))) {
-        // Read again after the settle whether or not the text still matches the candidate:
-        // a second round may change the text (a trailing newline) and add the marks with
-        // it, and the first round's text is then no safer to send. A private copy the user
-        // made during the settle refuses the translation too (recoverable, unlike sending
-        // a marked secret), and the restore below leaves that copy alone either way.
-        private = copied_is_private();
+    // second round (rich formats after the text, a trailing newline, the private marks) finish
+    // so the judgements after it see the whole copy; it never re-decides what the copy was
+    // beyond that round's trailing whitespace. A copy the user makes during the settle is then
+    // a different content, neither translated (the candidate stands) nor put back over
+    // (restore_before leaves a different content alone). A clipboard that never goes quiet
+    // inside the cap still gets its candidate restored over if it is still there, rather than
+    // being left with the selection on it, but the candidate is not translated: its marks may
+    // still be in flight. When nothing could be fixed at first sight, the translation is given
+    // up and only an empty clipboard is restored over (below).
+    let mut candidate = first_seen_copy(Duration::from_millis(200));
+    // The private marks are judged on the candidate content itself
+    // (candidate_private), while the copy is the clipboard's content and before
+    // the restore puts `before` back over them: a marked copy (a password
+    // manager's entry) is refused whatever the focus check said. Judged before
+    // the settle and again after it, as an app writing in two rounds may put
+    // the marks in the second one; a candidate already marked at first sight
+    // stays refused even if the clipboard is copied over meanwhile, and a
+    // candidate no longer there after the settle is refused too, as its marks
+    // can no longer be told.
+    let mut private = matches!(&candidate, Some(RestoreExpected::Text(text)) if matches!(candidate_private(text), PrivateCheck::Private));
+    let (_, quiet) = settle_sequence(Duration::from_millis(250));
+    let mut refusal: Option<&'static str> = None;
+    match &mut candidate {
+        Some(RestoreExpected::Text(text)) => {
+            // The second round may have changed the text by trailing
+            // whitespace alone: that settled text is the candidate, for the
+            // translation and the restore alike, rather than the first
+            // round's. Anything more is a different content and is not adopted.
+            if let Ok(current) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                if current != *text && same_copy_text(text, &current) {
+                    *text = current;
+                }
+            }
+            if !private {
+                match candidate_private(text) {
+                    PrivateCheck::Private | PrivateCheck::Replaced(true) => private = true,
+                    PrivateCheck::Clear => {
+                        if !quiet {
+                            refusal = Some("clipboard-busy");
+                        }
+                    }
+                    PrivateCheck::Replaced(false) | PrivateCheck::Busy => {
+                        refusal = Some("clipboard-busy");
+                    }
+                }
+            }
+        }
+        Some(RestoreExpected::Oversize { bytes, seq: fixed_seq, .. }) => {
+            // Only the bounded head could be returned, for the over-long card,
+            // and only while it is still the marked-or-not content it was
+            // fixed from: the marks, the size and the sequence are judged
+            // together, as the whole text is never read to bind them by.
+            let judged_seq = unsafe { GetClipboardSequenceNumber() };
+            let marked = clipboard_marked_private();
+            let same_size = matches!(clipboard_text_bytes(), Some(Some(current)) if current == *bytes);
+            if judged_seq != *fixed_seq
+                || unsafe { GetClipboardSequenceNumber() } != judged_seq
+                || !same_size
+            {
+                refusal = Some("clipboard-busy");
+            } else {
+                match marked {
+                    Some(true) => private = true,
+                    None => refusal = Some("clipboard-busy"),
+                    Some(false) if !quiet => refusal = Some("clipboard-busy"),
+                    Some(false) => {}
+                }
+            }
+        }
+        _ => {}
     }
     if crate::vault::secret_on_clipboard() {
         // The Vault's secret landed during the copy window: restoring over it would leave
         // it on the clipboard past its 30 s clear, so nothing is put back and nothing is
-        // translated. The card is the private one: the secret is marked not to be recorded,
-        // and no password field was involved.
-        return (String::new(), false, Some("private"));
+        // translated, and the card names the Vault rather than a private mark in general.
+        return (String::new(), false, Some("vault"));
     }
     let (text, expected) = match candidate {
-        Some(RestoreExpected::Text(text)) => (text.clone(), RestoreExpected::Text(text)),
+        // One past the tool's limit, as the direct read caps it: the frontend only needs to
+        // know the selection is over-long, not to carry the whole of it. The candidate itself
+        // is moved into the restore judgement, never cloned whole.
+        Some(RestoreExpected::Text(text)) => (text.chars().take(5001).collect(), RestoreExpected::Text(text)),
+        Some(RestoreExpected::Oversize { bytes, prefix, seq }) => {
+            (prefix.chars().take(5001).collect(), RestoreExpected::Oversize { bytes, prefix, seq })
+        }
         Some(RestoreExpected::Files) => (String::new(), RestoreExpected::Files),
         Some(RestoreExpected::Picture) => (String::new(), RestoreExpected::Picture),
         // Nothing readable at first sight: no candidate was fixed, so nothing here can be
         // told from a copy the user made during the settle. Reading the clipboard now and
         // adopting what is there would translate that copy and then put `before` back over
         // it, the exact absorption the first-seen snapshot exists to prevent. The capture
-        // gives up instead: no translation, and no restore either, as there is no fixed
-        // content to judge a restore against and putting `before` back blind could cover
-        // the user's own copy. The clipboard is left as it stands; an empty copy may have
-        // cleared it, which pressing again after copying afresh repairs, where overwriting
-        // a fresh copy would not be repairable. The settle above has already run, so a
-        // second round still in flight is not left to land after CAPTURING clears.
+        // gives up the translation, answering clipboard-busy. The settle above has already
+        // run, so a second round still in flight is not left to land after CAPTURING clears.
         None => {
             // But an empty clipboard is not a copy to protect: the chord landed and
             // cleared it (WeChat's first round can leave only empty text), and leaving
-            // it empty loses what was there before. With nothing readable on it now,
-            // putting `before` back covers nothing of the user's.
-            if first_seen_copy(Duration::from_millis(50)).is_none() && !crate::vault::secret_on_clipboard() && !clipboard_holds_unrestorable() {
-                if let Some(before) = before.as_deref().filter(|b| !b.is_empty()) {
-                    let _ = crate::vault::copy_private(before, false);
-                }
-            }
-            return (String::new(), false, None);
+            // it empty loses what was there before. restore_over_nothing puts `before`
+            // back only where nothing readable is there at the judged sequence.
+            restore_over_nothing(before.as_deref());
+            return (String::new(), false, Some("clipboard-busy"));
         }
     };
     let nothing_to_translate = matches!(expected, RestoreExpected::Files | RestoreExpected::Picture);
@@ -416,12 +603,26 @@ fn copy_selection(front: isize, generation: u64, lock: CaptureLockGuard) -> (Str
         // in an InPrivate window carries the mark too, and counts as private all the same.
         return (String::new(), false, Some("private"));
     }
+    if let Some(code) = refusal {
+        return (String::new(), false, Some(code));
+    }
     if nothing_to_translate {
         return (String::new(), false, None);
     }
-    // One past the tool's limit, as the direct read caps it: the frontend only needs to know
-    // the selection is over-long, not to carry the whole of it. The guard clears CAPTURING on drop.
-    (text.chars().take(5001).collect(), false, None)
+    // The guard clears CAPTURING on drop.
+    (text, false, None)
+}
+
+/// Lets go of every key a part-sent chord may have left held: the mask, C and
+/// Ctrl. Releasing a key that was never inserted is harmless.
+#[cfg(windows)]
+fn release_chord_keys() {
+    let key = |vk: VIRTUAL_KEY| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: KEYEVENTF_KEYUP, ..Default::default() } },
+    };
+    let keys = [key(VIRTUAL_KEY(0xE8)), key(VK_C), key(VK_CONTROL)];
+    unsafe { SendInput(&keys, std::mem::size_of::<INPUT>() as i32) };
 }
 
 /// Ctrl+C, with every modifier let go first (Ctrl included), so the chord is clean even while the

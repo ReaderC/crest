@@ -65,7 +65,7 @@ export function TranslateSettings() {
         <Row
           icon="visibility"
           label={t("Auswahl lesen")}
-          hint={t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt, außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren.")}
+          hint={t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt. Nicht kopiert wird im Terminal, in einem Passwortfeld oder einem Feld, bei dem sich das nicht sicher feststellen lässt, bei als nicht aufzuzeichnen markiertem Text und wenn die Zwischenablage ein Bild, Dateien, ein Geheimnis aus dem Tresor oder Inhalt enthält, der sich nicht wiederherstellen lässt. In einem Webdokument oder einem eigenen Steuerelement wird einmal kopiert, auch wenn nichts markiert scheint; ist wirklich nichts markiert, meldet die Karte das. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren. Reihenfolge der Übersetzer: DeepL, dann die lokalen Modelle, dann der Anbieter von Ask.")}
         >
           <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />
         </Row>

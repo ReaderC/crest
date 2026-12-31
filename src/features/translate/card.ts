@@ -1,4 +1,5 @@
 import { createStore } from "../../lib/store";
+import { t } from "../../i18n";
 import type { PendingSelection, Via } from "./cardLimits";
 
 export { CARD_MAXES, CARD_SPEEDS, pendingFromCard, selectionPanelClears, type PendingSelection, type Via } from "./cardLimits";
@@ -212,6 +213,21 @@ export function showSelectionCard(card: SelectionCard, ms?: number) {
   if (ms) armCardTimer(card.id);
 }
 
+/**
+ * The drawn card's measured life, correcting the estimate it was shown with (SelectionNotice.tsx
+ * reports the marquee's own text width and column): the remaining time moves by the difference,
+ * so time already shown counts once. A card in its tail keeps the tail; a card since replaced,
+ * or a busy card with no life of its own, is left alone.
+ */
+export function correctSelectionCardMs(id: number, state: SelectionCard["state"], ms: number) {
+  const card = selectionCard.get();
+  if (!card || card.id !== id || card.state !== state || !card.ms || card.ms === ms || tailArmed) return;
+  const shown = selectionCardShownMs();
+  cardLeft = Math.max(1000, ms - shown);
+  selectionCard.set({ ...card, ms });
+  armCardTimer(id);
+}
+
 /** Take the card down if it is still this run's. */
 export function clearSelectionCard(id: number) {
   if (selectionCard.get()?.id !== id) return;
@@ -234,8 +250,10 @@ export function setSelectionRunCancel(cancel: (() => void) | null) {
  * The card's close button. Only a busy card cancels its run: closing a done or error card must
  * not abort a newer run behind it.
  */
-export function dismissSelection() {
+export function dismissSelection(id?: number) {
   const card = selectionCard.get();
+  // A close press meant for a card since replaced must not take the newer card down.
+  if (id !== undefined && card?.id !== id) return;
   window.clearTimeout(timer);
   // The pauses stand, as in show(): they describe the notch (panel open, presenting), not this card, and
   // clearing them let the next card count down unseen behind the panel this one was dismissed under.
@@ -244,6 +262,13 @@ export function dismissSelection() {
   tailArmed = false;
   tailFraction = null;
   cardScrollOwners.clear();
-  if (card?.state === "busy") cancelRun?.();
+  if (card?.state === "busy") {
+    cancelRun?.();
+    // Expanded into the panel and then dismissed behind it (presenting starting): the pending
+    // state settles as cancelled instead of showing "translating" for a run that will not land.
+    const pending = pendingSelection.get();
+    if (pending?.id === card.id && !pending.text && !pending.error && !pending.stale)
+      pendingSelection.set({ ...pending, error: t("Abgebrochen"), stale: false });
+  }
   selectionCard.set(null);
 }

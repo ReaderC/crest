@@ -54,9 +54,12 @@ struct Bound {
     /// is off and its alerts are wanted, and no hide rule is in force (the page judges
     /// both, as only it holds the settings). Without it a hidden notch reads nothing.
     translate_alerts: bool,
-    /// Whether presentation mode is on: the selection shortcut then does nothing,
-    /// decided before anything is read, as Find does. The page judges it, as only
-    /// it holds the settings and the screen-sharing state.
+    /// Whether presentation mode is on: the selection shortcut then reads nothing,
+    /// decided before anything is read, as Find does (the menu mask key is still sent,
+    /// so the swallowed shortcut does not open the foreground app's menu on Alt release).
+    /// The page judges it, as only it holds the settings and the screen-sharing state.
+    /// The three translate flags are written before any shortcut is re-registered, so a
+    /// flag change takes effect at once and never waits out a registration round.
     translate_presenting: bool,
     /// The tools' own shortcuts and the tool id each opens.
     tools: Vec<(Shortcut, String)>,
@@ -145,6 +148,41 @@ fn label_text(text: &str, label: &str) -> String {
     if label.is_empty() { text.into() } else { format!("{text}\t{label}") }
 }
 
+/// Whether a slot already holds exactly the shortcut `text` names (both empty counts).
+fn same_binding(slot: &Option<Shortcut>, text: &str) -> bool {
+    match (slot, parse(text)) {
+        (None, None) => true,
+        (Some(held), Some(wanted)) => held.id() == wanted.id(),
+        _ => false,
+    }
+}
+
+/// Whether every binding in `config` is already registered as sent, so applying it again
+/// would only unregister and re-register the same keys. A key another program holds, or
+/// one the launcher took, is not in its slot and so never counts as unchanged: applying
+/// retries it, as before.
+fn bindings_unchanged(b: &Bound, config: &HotkeyConfig) -> bool {
+    let resize_same = match config.resize.strip_suffix("+Arrows") {
+        Some(mods) => {
+            b.resize.len() == ARROWS.len()
+                && ARROWS.iter().zip(&b.resize).all(|((code, dir), (held, held_dir))| *dir == *held_dir && parse(&format!("{mods}+{code}")).is_some_and(|wanted| wanted.id() == held.id()))
+        }
+        None => b.resize.is_empty(),
+    };
+    let tools_same = b.tools.len() == config.tools.len()
+        && b.tools.iter().zip(&config.tools).all(|((held, id), tool)| id == &tool.id && parse(&tool.keys).is_some_and(|wanted| wanted.id() == held.id()));
+    same_binding(&b.open, &config.open)
+        && same_binding(&b.hide, &config.hide)
+        && resize_same
+        && same_binding(&b.find, &config.find)
+        && same_binding(&b.mic, &config.mic)
+        && same_binding(&b.search, &config.search)
+        && same_binding(&b.todo_done, &config.todo_done)
+        // Windows-only: elsewhere the key is never taken, so its text cannot differ.
+        && (!cfg!(windows) || same_binding(&b.translate_selection, &config.translate_selection))
+        && tools_same
+}
+
 /// Registers one shortcut: "unset", "active", "in-use" (another program holds it) or "invalid".
 fn bind(app: &AppHandle, text: &str, slot: &mut Option<Shortcut>) -> &'static str {
     if text.is_empty() {
@@ -177,6 +215,43 @@ fn bind_arrows(app: &AppHandle, text: &str, slots: &mut Vec<(Shortcut, &'static 
 /// Replaces Crest's shortcuts with the saved ones. Async: registration waits for the main thread.
 #[tauri::command]
 pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_, Hotkeys>) -> Result<HotkeyStatus, String> {
+    // The translate flags land first, before any key is touched: presentation mode starting
+    // must stop the selection shortcut at once, not after a whole unregister/register round,
+    // and the handler reads the flags from here while the old bindings are still live. When
+    // no binding changed (a flag-only change, which presenting and recording toggles are),
+    // registration is skipped altogether, so no press falls into the gap where the keys are
+    // unregistered, swallowed by the foreground app without the menu mask. On Linux the
+    // desktop portal holds open, hide and mic outside these slots, so it always applies.
+    let skipped = {
+        let mut b = state.0.lock().unwrap();
+        b.translate_uia = config.translate_uia;
+        b.translate_alerts = config.translate_alerts;
+        b.translate_presenting = config.translate_presenting;
+        if !cfg!(target_os = "linux") && bindings_unchanged(&b, &config) {
+            b.open_label = if b.open.is_some() { config.open_label.clone() } else { String::new() };
+            if let Some(item) = &b.tray_open {
+                let _ = item.set_text(label_text(&b.open_text, &b.open_label));
+            }
+            let status = |slot: &Option<Shortcut>, text: &str| if slot.is_some() { "active" } else if text.is_empty() { "unset" } else { "invalid" };
+            Some(HotkeyStatus {
+                by_desktop: false,
+                open: status(&b.open, &config.open),
+                hide: status(&b.hide, &config.hide),
+                resize: if b.resize.is_empty() { status(&None, &config.resize) } else { "active" },
+                find: status(&b.find, &config.find),
+                mic: status(&b.mic, &config.mic),
+                search: status(&b.search, &config.search),
+                todo_done: status(&b.todo_done, &config.todo_done),
+                translate_selection: status(&b.translate_selection, &config.translate_selection),
+                tools: b.tools.iter().map(|(_, id)| (id.clone(), "active")).collect(),
+            })
+        } else {
+            None
+        }
+    };
+    if let Some(status) = skipped {
+        return Ok(status);
+    }
     // Not locked while registering: that waits for the main thread, where the shortcut handler locks too.
     // Only Crest's own keys are taken out; the launcher's stay as they are (`bind_launch`).
     let (open, hide, resize, find, mic, search, todo_done, translate_selection, tools) = {
@@ -293,13 +368,36 @@ pub enum Action {
     Find,
     Mic,
     Search,
-    /// Translate the selection: whether it may be read directly (selection.rs), and
-    /// whether a hidden notch still answers with a card.
+    /// Translate the selection: whether it may be read directly (selection.rs), whether
+    /// a hidden notch still answers with a card, and whether presentation mode stops it
+    /// reading anything at all.
     TranslateSelection { uia: bool, alerts: bool, presenting: bool },
     TodoDone,
     Tool(String),
     Launch(String),
     Bar(String),
+}
+
+/// Whether the selection may be read at all. The menu mask key is not gated by this: it
+/// reads nothing, and a swallowed shortcut must not open the foreground app's menu.
+/// One selection capture at a time: holding the key down must not pile up threads behind
+/// a hung app's UI Automation, each answering out of order when it finally returns. The
+/// guard clears the gate on drop, so a panic in the capture, in the emit after it, or in
+/// spawning the thread cannot leave the shortcut dead.
+static SELECTION_CAPTURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A press that arrived while a capture was running: remembered, not dropped, so the
+/// selection the user just made is the one answered. The running capture's thread picks
+/// it up after answering; further presses only refresh the direct-read setting, as one
+/// pending press is all a changed selection needs.
+static SELECTION_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SELECTION_PENDING_UIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+struct SelectionGate;
+
+impl Drop for SelectionGate {
+    fn drop(&mut self) {
+        SELECTION_CAPTURING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 fn selection_allowed(app: &AppHandle, alerts: bool, presenting: bool) -> bool {
@@ -335,13 +433,12 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
             .or_else(|| b.tools.iter().find(|(s, _)| s.id() == id).map(|(_, tool)| Action::Tool(tool.clone())))
     };
     match action {
-        Some(Action::TranslateSelection { alerts, presenting, .. }) if pressed => {
+        Some(Action::TranslateSelection { .. }) if pressed => {
+            // The mask goes out whether or not the selection may be read: the shortcut is
+            // swallowed either way, so without it the foreground app sees Alt alone and
+            // opens its menu on release, presentation mode included. It reads nothing.
             #[cfg(windows)]
-            if selection_allowed(app, alerts, presenting) {
-                crate::selection::mask_alt();
-            }
-            #[cfg(not(windows))]
-            let _ = (alerts, presenting);
+            crate::selection::mask_alt();
         }
         Some(action) if pressed || matches!(action, Action::TranslateSelection { .. }) => run(app, action),
         _ => {}
@@ -417,6 +514,12 @@ pub fn run(app: &AppHandle, action: Action) {
             crate::taskbar::keys::pressed(app, "search");
         }
         Action::TranslateSelection { uia, alerts, presenting } => {
+            // The letter may come up while Alt is still held: the mask key again, so that
+            // Alt release does not open the app in front's menu either (selection.rs). Sent
+            // on the press already; harmless twice, and sent whether or not the selection
+            // may be read, for the same reason as on the press.
+            #[cfg(windows)]
+            crate::selection::mask_alt();
             // A hidden notch does nothing, decided here before anything is read or
             // copied: the page dropping the result afterwards would still have read
             // the selection. The one exception is the notch switched off with its
@@ -431,22 +534,28 @@ pub fn run(app: &AppHandle, action: Action) {
             let _ = uia;
             #[cfg(windows)]
             {
-                // The letter may come up while Alt is still held: the mask key again,
-                // so that Alt release does not open the app in front's menu either
-                // (selection.rs). Sent on the press already; harmless twice.
-                crate::selection::mask_alt();
-                // One capture at a time: holding the key down must not pile up threads behind a
-                // hung app's UIA, each answering out of order when it finally returns.
-                static CAPTURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-                if !CAPTURING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                if SELECTION_CAPTURING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    SELECTION_PENDING_UIA.store(uia, std::sync::atomic::Ordering::SeqCst);
+                    SELECTION_PENDING.store(true, std::sync::atomic::Ordering::SeqCst);
+                } else {
+                    let gate = SelectionGate;
                     let app = app.clone();
                     std::thread::spawn(move || {
-                        // A panic must not leave the gate shut and the shortcut dead; the answer
-                        // goes out before the gate opens, so two presses cannot answer out of order.
-                        let (text, password, error) = std::panic::catch_unwind(|| crate::selection::capture_selection(uia))
-                            .unwrap_or_else(|_| (String::new(), false, Some("unconfirmed")));
-                        let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password, "error": error }));
-                        CAPTURING.store(false, std::sync::atomic::Ordering::SeqCst);
+                        // The answer goes out before the gate drops, so two presses cannot
+                        // answer out of order; a panic anywhere here still drops it. A press
+                        // remembered while this capture ran is answered next, in the same
+                        // thread, so its answer cannot overtake this one either.
+                        let _gate = gate;
+                        let mut uia = uia;
+                        loop {
+                            let (text, password, error) = std::panic::catch_unwind(|| crate::selection::capture_selection(uia))
+                                .unwrap_or_else(|_| (String::new(), false, Some("unconfirmed")));
+                            let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password, "error": error }));
+                            if !SELECTION_PENDING.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                                break;
+                            }
+                            uia = SELECTION_PENDING_UIA.load(std::sync::atomic::Ordering::SeqCst);
+                        }
                     });
                 }
             }

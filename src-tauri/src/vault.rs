@@ -1134,26 +1134,88 @@ fn scan_clipboard() -> Result<(String, u32), String> {
 // ---------- Private clipboard ----------
 
 /// Writes text and marks it so clipboard histories skip it (KeePass/1Password convention).
+/// The clipboard must already be open; the caller closes it.
+unsafe fn write_private_open(text: &str) -> windows::core::Result<()> {
+    EmptyClipboard()?;
+    let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+    set_data(13 /* CF_UNICODETEXT */, bytes_of(&wide))?;
+    let zero = 0u32.to_ne_bytes();
+    set_data(RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")), &zero)?;
+    set_data(RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")), &zero)?;
+    set_data(RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")), &zero)?;
+    Ok(())
+}
+
+/// Writes text marked private, clearing it after 30 s when `clear` (a secret).
 pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
-    write_clipboard(|| unsafe {
-        EmptyClipboard()?;
-        let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
-        set_data(13 /* CF_UNICODETEXT */, bytes_of(&wide))?;
-        let zero = 0u32.to_ne_bytes();
-        set_data(RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")), &zero)?;
-        set_data(RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory")), &zero)?;
-        set_data(RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")), &zero)?;
-        Ok(())
-    })?;
+    // A secret write in flight counts as the secret being on the clipboard
+    // (secret_on_clipboard): the selection capture must refuse from the moment
+    // the write starts, not only once the sequence is registered, or its
+    // restore could put the secret back under a new sequence and defeat the
+    // timed clear. A count, not a flag, so two secret copies at once (the
+    // vault and a notice code) cannot clear each other's mark.
     if clear {
-        let seq = unsafe { GetClipboardSequenceNumber() };
-        SECRET_SEQ.store(seq, Ordering::Relaxed);
+        SECRET_WRITING.fetch_add(1, Ordering::Relaxed);
+    }
+    let mut written_seq = 0;
+    let result = write_clipboard(|| unsafe {
+        write_private_open(text)?;
+        if clear {
+            // Read and registered while the clipboard is still open, so no
+            // other process can write between the secret landing and its
+            // sequence being known: registering after the close could record
+            // a stranger's copy instead, refusing captures over it and
+            // clearing it 30 s later as if it were the secret.
+            written_seq = GetClipboardSequenceNumber();
+            SECRET_SEQ.store(written_seq, Ordering::Relaxed);
+        }
+        Ok(())
+    });
+    if clear {
+        SECRET_WRITING.fetch_sub(1, Ordering::Relaxed);
+    }
+    result?;
+    if clear {
         thread::spawn(move || {
             thread::sleep(CLEAR_AFTER);
-            clear_if_unchanged(seq);
+            clear_if_unchanged(written_seq);
         });
     }
     Ok(())
+}
+
+/// Puts `text` back only if the clipboard sequence is still `seq`, judged and
+/// written under one clipboard session: a copy arriving after the caller's
+/// judgement but before the write moves the sequence and is left alone, and a
+/// copy arriving during the session cannot open the clipboard until this
+/// write is done and then lands after it. One attempt only, never the retry
+/// of write_clipboard: waiting out a holder is exactly how a restore ends up
+/// overwriting the copy that holder was writing. False means nothing was
+/// written (held, or the sequence moved); the caller re-judges.
+pub(crate) fn copy_private_at_seq(text: &str, seq: u32) -> bool {
+    unsafe {
+        if OpenClipboard(None).is_err() {
+            return false;
+        }
+        let written = GetClipboardSequenceNumber() == seq && write_private_open(text).is_ok();
+        if written {
+            // The restore's own private marks, remembered by sequence: the
+            // next capture must not read them as an external password
+            // manager's mark on the text it just put back (restore_on_clipboard).
+            RESTORE_SEQ.store(GetClipboardSequenceNumber(), Ordering::Relaxed);
+        }
+        let _ = CloseClipboard();
+        written
+    }
+}
+
+/// Whether the clipboard content at `seq` is a restore copy_private_at_seq
+/// wrote, private marks and all: that text passed the capture's private-mark
+/// gate unmarked before it was copied over, and no timed clear is running on
+/// it, so the marks alone must not refuse the next capture. Any later copy
+/// moves the sequence and is judged on its own marks again.
+pub(crate) fn restore_on_clipboard(seq: u32) -> bool {
+    seq != 0 && RESTORE_SEQ.load(Ordering::Relaxed) == seq
 }
 
 /// Opens the clipboard, retrying while another app holds it for a moment, runs `write` and closes it again.
@@ -1179,11 +1241,23 @@ pub(crate) fn write_clipboard(write: impl FnOnce() -> windows::core::Result<()>)
 /// Sequence number of the last secret copied, for the clear when Crest quits (0: none).
 static SECRET_SEQ: AtomicU32 = AtomicU32::new(0);
 
+/// Secret writes in flight (copy_private with `clear`): while one runs, the
+/// secret is treated as already on the clipboard (secret_on_clipboard).
+static SECRET_WRITING: AtomicU32 = AtomicU32::new(0);
+
+/// Sequence number of the last restore written by copy_private_at_seq
+/// (0: none), for restore_on_clipboard.
+static RESTORE_SEQ: AtomicU32 = AtomicU32::new(0);
+
 /// Whether the clipboard still holds the Vault's secret: the sequence is the one the
-/// secret was copied at, so the timed clear will still take it. A simulated copy over
-/// it would restore the secret under a new sequence and defeat that clear, so the
-/// selection capture refuses while this holds (selection.rs).
+/// secret was copied at, so the timed clear will still take it, or a secret write
+/// is in flight and about to land there. A simulated copy over it would restore
+/// the secret under a new sequence and defeat that clear, so the selection
+/// capture refuses while this holds (selection.rs).
 pub(crate) fn secret_on_clipboard() -> bool {
+    if SECRET_WRITING.load(Ordering::Relaxed) != 0 {
+        return true;
+    }
     let seq = SECRET_SEQ.load(Ordering::Relaxed);
     seq != 0 && unsafe { GetClipboardSequenceNumber() } == seq
 }
@@ -1196,7 +1270,12 @@ fn clear_if_unchanged(seq: u32) {
         }
         if unsafe { OpenClipboard(None) }.is_ok() {
             unsafe {
-                let _ = EmptyClipboard();
+                // Judged again under the session: a copy that landed between
+                // the check above and the open is the user's, not the secret,
+                // and emptying over it would destroy it.
+                if GetClipboardSequenceNumber() == seq {
+                    let _ = EmptyClipboard();
+                }
                 let _ = CloseClipboard();
             }
             return;

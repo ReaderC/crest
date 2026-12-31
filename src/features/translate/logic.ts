@@ -7,13 +7,18 @@ import type { PendingSelection, Via } from "./cardLimits.ts";
 // notch and the settings store load at startup; this file (the engines' planning)
 // loads on first use.
 export type { PendingSelection, Via };
-export { pendingFromCard, selectionPanelClears } from "./cardLimits.ts";
+export { cardMs, cardMsFor, pendingFromCard, selectionPanelClears } from "./cardLimits.ts";
 
 /** The languages offered: every one of them has a model to and from English. */
 export const LANGS: readonly string[] = OFFLINE_TARGETS;
 
 /** Longer texts are not translated: the local engine would take long, and a provider bills by the length. */
 export const MAX_CHARS = 5000;
+
+/** Characters as the limit counts them: code points, so an astral character (an emoji, a rare CJK character) is one, not the two UTF-16 units it is stored as. */
+export function charCount(text: string): number {
+  return [...text].length;
+}
 
 /** The language to translate into: the tool's own pick, the one in Settings, Crest's language, or English when none is offered. */
 export function targetOf(picked: string, setting: string, lang: string): string {
@@ -57,7 +62,7 @@ type Plan =
  */
 export function plan(text: string, from: string | null, to: string, status: Status, provider: boolean, deepl = false): Plan {
   if (!text.trim()) return { kind: "empty" };
-  if (text.length > MAX_CHARS) return { kind: "too-long" };
+  if (charCount(text) > MAX_CHARS) return { kind: "too-long" };
   if (from === to) return { kind: "same" };
   if (deepl) return { kind: "deepl", from };
   if (from === null) return provider ? { kind: "provider", from: null } : { kind: "pick" };
@@ -95,7 +100,7 @@ export function providerPrompt(from: string | null, to: string): string {
 /** The card's share of a translation: at most `max` characters, cut at a word where one is near, with an ellipsis. */
 export function cardText(text: string, max: number): { text: string; truncated: boolean } {
   const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length <= max) return { text: flat, truncated: false };
+  if (charCount(flat) <= max) return { text: flat, truncated: false };
   // Cut by code point, so a surrogate pair (an emoji, a rare character) is never halved.
   const cut = [...flat].slice(0, max).join("");
   const space = cut.lastIndexOf(" ");
@@ -103,17 +108,30 @@ export function cardText(text: string, max: number): { text: string; truncated: 
 }
 
 /**
- * How long the card stays: one marquee lap of the text (cycles.ts: 1.5 s rest, the set speed, 1.5 s rest) at an
- * estimated caption width, at least a glance. The 90 s cap is past a whole lap at the defaults (160 characters
- * at the normal speed: about 27 s of Latin text, 64 s of wide characters, which take about twice a Latin one's
- * room at caption size; counting them alike closed the card mid-scroll); only the slowest speed with the
- * longest text, or a wide-character error at its wider cap, is cut short, so the card never holds the row for
- * minutes. The card's room is at most 300 px (NoticeCard TEXT_MAX).
+ * Why a press read nothing, as the card words it: the capture's error codes (selection.rs)
+ * each keep their own reason, and a code this build does not know is a generic failure,
+ * never "nothing selected", which would send the user to select text that was selected.
  */
-export function cardMs(text: string, speed = 24): number {
-  const width = [...text].reduce((sum, ch) => sum + (/[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/.test(ch) ? 11 : 5.5), 0);
-  const overflow = Math.max(0, width - 300);
-  return Math.round(Math.min(90_000, Math.max(4000, 3000 + (overflow / speed) * 1000)));
+export type EmptyNoteKind = "password" | "private" | "unconfirmed" | "terminal" | "clipboard" | "clipboard-other" | "foreground" | "vault" | "clipboard-busy" | "imprecise" | "nothing" | "failed";
+export function emptyNoteKind(password: boolean, error: string | undefined): EmptyNoteKind {
+  if (password) return "password";
+  switch (error) {
+    case undefined:
+    case "":
+      return "nothing";
+    case "private":
+    case "unconfirmed":
+    case "terminal":
+    case "clipboard":
+    case "clipboard-other":
+    case "foreground":
+    case "vault":
+    case "clipboard-busy":
+    case "imprecise":
+      return error;
+    default:
+      return "failed";
+  }
 }
 
 /**
@@ -130,8 +148,8 @@ export function emptySelectionAction(state: "busy" | "done" | "error" | null, re
 
 
 /** How a selection translation ended: the card shows done and error, stays quiet on cancelled. */
-type SelectionRun =
-  | { kind: "done"; text: string }
+type SelectionRun<T = string> =
+  | { kind: "done"; text: T }
   | { kind: "timeout" }
   | { kind: "cancelled" }
   | { kind: "error"; error: unknown };
@@ -142,15 +160,15 @@ type SelectionRun =
  * cancellation and the busy card would hang. A call that settles after the user cancelled (dismissed the
  * card, or a newer selection took over) is cancelled whatever it settled with.
  */
-export async function runSelection(
-  work: (signal: AbortSignal) => Promise<string>,
+export async function runSelection<T = string>(
+  work: (signal: AbortSignal) => Promise<T>,
   stop: AbortController,
   ms: number,
   timers: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void } = {
     set: (fn, delay) => setTimeout(fn, delay),
     clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   },
-): Promise<SelectionRun> {
+): Promise<SelectionRun<T>> {
   let handle: unknown;
   const deadline = new Promise<"timeout">((resolve) => {
     handle = timers.set(() => resolve("timeout"), ms);

@@ -7,7 +7,9 @@ import { settings } from "../../settings/store";
 import { providerInfo, streamChat } from "../ask/providers";
 import { offlineStatus, translateOffline } from "../now-playing/offlineEngine";
 import { askReady } from "../taskbar/search/understand";
-import { cardMs, cardText, emptySelectionAction, joinLines, linesOf, MAX_CHARS, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
+import { cardMs, cardText, emptyNoteKind, emptySelectionAction, joinLines, linesOf, MAX_CHARS, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
+import { CAPTION_FONT, measureText } from "../../notch/row/measure";
+import { CARD_TEXT_MAX } from "./cardLimits";
 import { clearSelectionCard, dismissSelection, pendingFromCard, pendingSelection, selectionCard, setSelectionRunCancel, showSelectionCard, type SelectionCard, type Via } from "./card";
 import { presentingNow, privacy, snoozed } from "../privacy/store";
 import { recording } from "../capture/store";
@@ -59,17 +61,25 @@ function beginTranslateRun(source: string): { id: number; stop: AbortController 
 }
 
 
+/**
+ * The card's life from its measured text width in the widest column; once drawn, the actual
+ * column corrects it to the marquee's own numbers (SelectionNotice.tsx), so a narrow row or
+ * wide-lettered text is not cut off mid-scroll.
+ */
+function timedMs(text: string): number {
+  return cardMs(text, settings.get().translate.cardSpeed, { textW: measureText(text, CAPTION_FONT), column: CARD_TEXT_MAX });
+}
+
 /** An outcome card: the answer capped to the card's share and timed to its scroll, the failure capped wider, so more of it can be read. */
 function outcomeCard(id: number, source: string, state: "done" | "error", text: string, via?: Via) {
-  const s = settings.get().translate;
   if (state === "done") {
-    const capped = cardText(text, s.cardMax);
-    showSelectionCard({ id, state, source, text: capped.text, full: text, truncated: capped.truncated, via }, cardMs(capped.text, s.cardSpeed));
+    const capped = cardText(text, settings.get().translate.cardMax);
+    showSelectionCard({ id, state, source, text: capped.text, full: text, truncated: capped.truncated, via }, timedMs(capped.text));
   } else {
     // A provider's error can echo the input or carry a whole endpoint answer: the card shows
     // a capped share of it.
     const capped = cardText(text, 320);
-    showSelectionCard({ id, state, source, text: capped.text, full: text, truncated: capped.truncated }, cardMs(capped.text, s.cardSpeed));
+    showSelectionCard({ id, state, source, text: capped.text, full: text, truncated: capped.truncated }, timedMs(capped.text));
   }
 }
 
@@ -115,11 +125,25 @@ async function translate(id: number, source: string, stop: AbortController) {
     failTranslateCard(id, text);
   };
   let kind: Via | null = null;
+  // One deadline for the whole run, key checks included: a hung key lookup must end on the
+  // timeout card like a hung engine, not spin the busy card without end. The capture before
+  // this is the shortcut's own and is not counted.
+  const startedAt = Date.now();
+  const leftMs = () => Math.max(0, 60_000 - (Date.now() - startedAt));
   try {
-    const [askKey, deeplKey] = await Promise.all([
-      secrets.has(`ai.${ask.provider}`).catch(() => false),
-      secrets.has("translate.deepl").catch(() => false),
-    ]);
+    const keyRun = await runSelection(
+      () =>
+        Promise.all([
+          secrets.has(`ai.${ask.provider}`).catch(() => false),
+          secrets.has("translate.deepl").catch(() => false),
+        ]),
+      stop,
+      leftMs(),
+    );
+    if (keyRun.kind === "cancelled") return;
+    if (keyRun.kind === "timeout") return fail(t("Zeitüberschreitung: keine Antwort nach 60 Sekunden"));
+    if (keyRun.kind === "error") throw keyRun.error;
+    const [askKey, deeplKey] = keyRun.text;
     // Cancelled or superseded while the keys were checked: the text goes nowhere.
     if (stop.signal.aborted) return;
     const config = { ...ask.configs[ask.provider], effort: "off" as const };
@@ -156,8 +180,9 @@ async function translate(id: number, source: string, stop: AbortController) {
       return out;
     };
     // The busy card has no timer of its own, and the engines' own limits are long (the provider reads for
-    // 180 s, DeepL 30 s, the local worker none of its own): a selection gives up after a minute and says so.
-    const run = await runSelection(work, stop, 60_000);
+    // 180 s, DeepL 30 s, the local worker none of its own): a selection gives up a minute after it
+    // started, key checks counted, and says so.
+    const run = await runSelection(work, stop, leftMs());
     if (run.kind === "cancelled" || selectionCard.get()?.id !== id) return;
     if (run.kind === "timeout") return fail(t("Zeitüberschreitung: keine Antwort nach 60 Sekunden"));
     if (run.kind === "error") throw run.error;
@@ -181,27 +206,44 @@ function translateToolOn(): boolean {
  */
 function emptyNote(password: boolean, error: string | undefined): string {
   const tool = translateToolOn();
-  if (password)
-    return tool
-      ? t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
-      : t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
-  if (error === "private")
-    return tool
-      ? t("Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
-      : t("Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
-  if (error === "unconfirmed")
-    return tool
-      ? t("Nicht gelesen: ob das ein Passwortfeld ist, ließ sich nicht sicher feststellen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
-      : t("Nicht gelesen: ob das ein Passwortfeld ist, ließ sich nicht sicher feststellen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
-  if (error === "terminal")
-    return tool
-      ? t("Im Terminal wird nicht kopiert, damit Strg+C nichts abbricht. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
-      : t("Im Terminal wird nicht kopiert, damit Strg+C nichts abbricht. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
-  if (error === "clipboard-other")
-    return t("Nicht kopiert: der Inhalt der Zwischenablage würde überschrieben und ließe sich nicht wiederherstellen. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken");
-  if (error === "clipboard")
-    return t("Die Zwischenablage enthält ein Bild oder Dateien; Kopieren würde sie überschreiben, also wurde nicht kopiert. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken");
-  return t("Nichts markiert. Zum Übersetzen Text markieren und das Kürzel erneut drücken");
+  switch (emptyNoteKind(password, error)) {
+    case "password":
+      return tool
+        ? t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
+        : t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
+    case "private":
+      return tool
+        ? t("Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
+        : t("Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
+    case "unconfirmed":
+      return tool
+        ? t("Nicht gelesen: ob das ein Passwortfeld ist, ließ sich nicht sicher feststellen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
+        : t("Nicht gelesen: ob das ein Passwortfeld ist, ließ sich nicht sicher feststellen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
+    case "terminal":
+      return tool
+        ? t("Im Terminal wird nicht kopiert, damit Strg+C nichts abbricht. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
+        : t("Im Terminal wird nicht kopiert, damit Strg+C nichts abbricht. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
+    case "clipboard-other":
+      return t("Nicht kopiert: der Inhalt der Zwischenablage würde überschrieben und ließe sich nicht wiederherstellen. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken");
+    case "clipboard":
+      return t("Die Zwischenablage enthält ein Bild oder Dateien; Kopieren würde sie überschreiben, also wurde nicht kopiert. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken");
+    case "foreground":
+      return t("Nicht gelesen: das Fenster im Vordergrund hat gewechselt, oder Windows hat das Kopieren blockiert. Zum Übersetzen Text markieren und das Kürzel erneut drücken");
+    case "vault":
+      return t("Nicht kopiert: die Zwischenablage enthält ein Geheimnis aus dem Tresor, und es wiederherzustellen würde sein zeitgesteuertes Löschen aufheben. Zum Übersetzen warten, bis es gelöscht ist, und das Kürzel erneut drücken");
+    case "clipboard-busy":
+      return t("Nicht kopiert: die Zwischenablage ist gerade belegt oder nicht lesbar. Zum Übersetzen einen Moment warten und das Kürzel erneut drücken");
+    case "imprecise":
+      return tool
+        ? t("Nicht gelesen: die Auswahl ließ sich nicht genau lesen, und Kopieren war hier nicht möglich. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
+        : t("Nicht gelesen: die Auswahl ließ sich nicht genau lesen, und Kopieren war hier nicht möglich. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
+    case "failed":
+      return tool
+        ? t("Nicht gelesen: etwas ist schiefgegangen. Zum Übersetzen das Kürzel erneut drücken oder selbst kopieren und im Werkzeug einfügen")
+        : t("Nicht gelesen: etwas ist schiefgegangen. Zum Übersetzen das Kürzel erneut drücken oder selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
+    case "nothing":
+      return t("Nichts markiert. Zum Übersetzen Text markieren und das Kürzel erneut drücken");
+  }
 }
 
 /** The shortcut's text: "" when nothing was selected, with why nothing was read. Started once in the notch window, on the first press (selectionStart.ts loads this file then and hands the press over). */
@@ -211,7 +253,7 @@ let pressHandler: ((text: string, password: boolean, error?: string) => void) | 
 export function pressTranslateSelection(text: string, password: boolean, error?: string) {
   pressHandler?.(text, password, error);
 }
-export function startTranslateSelection(first: [string, boolean, string?][] = [], initialHidden = false) {
+export function startTranslateSelection(first: { press: [string, boolean, string?]; at: number }[] = [], initialHidden = false) {
   if (started) return;
   started = true;
   // A hidden notch stays hidden for this, as it does for a notice that waits for an answer: the press
@@ -225,11 +267,14 @@ export function startTranslateSelection(first: [string, boolean, string?][] = []
   let windowHidden = initialHidden;
   let screenHidden = false;
   let screenReady = false;
-  const waiting: [string, boolean, string?][] = [...first];
+  const waiting: { press: [string, boolean, string?]; at: number }[] = [...first];
   const drain = () => {
     while (waiting.length) {
-      const [text, password, error] = waiting.shift()!;
-      handlePress(text, password, error);
+      const { press, at } = waiting.shift()!;
+      // A press that waited too long for the screen rule is stale: replaying it would flash
+      // a refusal, or translate a selection, from a moment the user has moved past.
+      if (Date.now() - at > 5000) continue;
+      handlePress(...press);
     }
   };
   const onScreen = (behavior: string) => {
@@ -250,6 +295,11 @@ export function startTranslateSelection(first: [string, boolean, string?][] = []
   settings.subscribe(dropWhilePresenting);
   recording.subscribe(dropWhilePresenting);
   windowShell.onScreen(onScreen);
+  // The screen rule never answering must not queue presses without end: after five seconds
+  // it counts as hidden, as a failed answer does, and the stale queue drains away above.
+  window.setTimeout(() => {
+    if (!screenReady) onScreen("hide");
+  }, 5000);
   void windowShell.screen().then(
     (behavior) => {
       if (!screenReady) onScreen(behavior);
@@ -277,20 +327,20 @@ export function startTranslateSelection(first: [string, boolean, string?][] = []
         const note = emptyNote(password, error);
         const card: SelectionCard = { id, state: "error", source: "", text: note, truncated: false };
         followPending(prevId, card);
-        return showSelectionCard(card, cardMs(note, settings.get().translate.cardSpeed));
+        return showSelectionCard(card, timedMs(note));
       }
       const id = nextId++;
       const note = emptyNote(password, error);
       // Timed to its scroll like an answer: the note is longer than the card, and a flat few seconds
       // closed it before its second half had been read.
-      return showSelectionCard({ id, state: "error", source: "", text: note, truncated: false }, cardMs(note, settings.get().translate.cardSpeed));
+      return showSelectionCard({ id, state: "error", source: "", text: note, truncated: false }, timedMs(note));
     }
     const { id, stop } = beginTranslateRun(source);
     void translate(id, source, stop);
   };
   const onPress = (text: string, password: boolean, error?: string) => {
     if (!screenReady) {
-      waiting.push([text, password, error]);
+      waiting.push({ press: [text, password, error], at: Date.now() });
       return;
     }
     handlePress(text, password, error);

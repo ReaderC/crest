@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAX_CHARS, applyPendingError, applyPendingResult, cardMs, cardText, clearPending, editPending, emptySelectionAction, joinLines, linesOf, pendingFromCard, pendingLanguages, plan, providerPrompt, runSelection, selectionPanelClears, sourceOf, swapPending, targetOf } from "./logic.ts";
+import { MAX_CHARS, applyPendingError, applyPendingResult, cardMs, cardMsFor, cardText, charCount, clearPending, editPending, emptyNoteKind, emptySelectionAction, joinLines, linesOf, pendingFromCard, pendingLanguages, plan, providerPrompt, runSelection, selectionPanelClears, sourceOf, swapPending, targetOf } from "./logic.ts";
 
 const none = { engine: false, pairs: [] as [string, number, boolean][] };
 const have = (...pairs: string[]) => ({ engine: true, pairs: pairs.map((p) => [p, 40_000_000, false] as [string, number, boolean]) });
@@ -107,6 +107,42 @@ test("cardMs gives a short text a glance and a long one its whole scroll, capped
   assert.ok(cardMs("译".repeat(60)) > cardMs("x".repeat(60)));
   // Only the slowest speed with the longest text runs into the cap.
   assert.equal(cardMs("译".repeat(320), 16), 90_000);
+});
+
+test("cardMsFor times the measured text in its actual column, narrow columns included", () => {
+  // The marquee's own numbers: 160 Latin characters measured at 880 px scroll 580 px past a
+  // 300 px column at the normal speed, and 760 px past the narrowest 120 px column, so the
+  // narrow card stays the 7.5 s longer its scroll needs instead of closing mid-scroll.
+  assert.equal(cardMsFor(880, 300), 27_167);
+  assert.equal(cardMsFor(880, 120), 34_667);
+  assert.equal(cardMsFor(880, 120, 16), 50_500);
+  // Wide-lettered text measured wider than any per-character estimate stays for its whole lap.
+  assert.equal(cardMsFor(1490, 300), 52_583);
+  // A text that fits its column gets the glance, whatever the column.
+  assert.equal(cardMsFor(200, 300), 4000);
+  assert.equal(cardMsFor(100, 120), 4000);
+  // The estimate stands only until the drawn card reports its measured layout.
+  assert.equal(cardMs("x".repeat(160), 24, { textW: 880, column: 120 }), 34_667);
+});
+
+test("the character limit counts code points, not UTF-16 units", () => {
+  const astral = "\u{1f600}".repeat(MAX_CHARS);
+  assert.equal(charCount(astral), MAX_CHARS);
+  assert.equal(plan(astral, "de", "en", have("de-en"), false).kind, "local");
+  assert.equal(plan(astral + "\u{1f600}", "de", "en", have("de-en"), false).kind, "too-long");
+  // The card's cap counts the same way and never halves a surrogate pair.
+  assert.deepEqual(cardText("\u{1f600}".repeat(10), 10), { text: "\u{1f600}".repeat(10), truncated: false });
+  assert.equal(cardText("\u{1f600}".repeat(11), 10).text, `${"\u{1f600}".repeat(10)}…`);
+});
+
+test("each capture error keeps its own note, and an unknown code is a failure, not nothing selected", () => {
+  assert.equal(emptyNoteKind(true, undefined), "password");
+  assert.equal(emptyNoteKind(true, "foreground"), "password");
+  for (const code of ["private", "unconfirmed", "terminal", "clipboard", "clipboard-other", "foreground", "vault", "clipboard-busy", "imprecise"] as const)
+    assert.equal(emptyNoteKind(false, code), code);
+  assert.equal(emptyNoteKind(false, undefined), "nothing");
+  assert.equal(emptyNoteKind(false, ""), "nothing");
+  assert.equal(emptyNoteKind(false, "some-future-code"), "failed");
 });
 
 test("a press that read nothing leaves the card up, a refusal replaces it", () => {

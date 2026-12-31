@@ -7,6 +7,7 @@ import { BusyDots } from "../../ui/BusyDots";
 import { Marquee } from "./Marquee";
 import { hoverOpens } from "./noticeOpen";
 import { useStill } from "../../design/still";
+import { CARD_TEXT_MAX } from "../../features/translate/cardLimits";
 import { cardLineFraction, cardLineStartFraction, freezeCardLine, resumeCardLine, tailCardLine, type CardLineSegment } from "./cardLine";
 
 /*
@@ -19,7 +20,7 @@ import { cardLineFraction, cardLineStartFraction, freezeCardLine, resumeCardLine
 export const CARD_H = 46;
 /** The icon's box; an app's own icon (NoticePop, AskNotice) has the same size. */
 export const ICON_BOX = 28;
-const GAP = 10, PAD = 6, TEXT_MAX = 300, TEXT_MIN = 120;
+const GAP = 10, PAD = 6, TEXT_MAX = CARD_TEXT_MAX, TEXT_MIN = 120;
 /** The busy dots and the gap before them, reserved in the text line so the card holds still while they move. */
 const DOTS_W = 16;
 /**
@@ -96,6 +97,8 @@ export interface CardSpec {
    * time it has left, instead of starting both over. Read once, at mount.
    */
   elapsedMs?: number;
+  /** The measured text width and the column it scrolls in, reported once drawn and whenever they change: a card timed to its scroll (the selection card) corrects its life to the same numbers the marquee runs on. */
+  onLayout?: (textW: number, column: number) => void;
 }
 
 /** The light shade of a hue: the card always sits on the black notch. */
@@ -103,12 +106,12 @@ export function tintOf(hue: Hue): string {
   return HUE_PALETTE[hue][0];
 }
 
-/** The scrolling line: it stops while the pointer is on the text itself (unless the card's scroll runs on under it, hoverScrolls), and a text to be read has its whole text as a tooltip. */
+/** The scrolling line: it stops while the pointer is on the text itself (unless the card's scroll runs on under it, hoverScrolls), and a text to be read, or one that stays at its end, has its whole text as a tooltip, so a truncated line under reduced motion can still be read whole. */
 function CardText({ text, textWidth, width, read, speed, busy, paused, stay, elapsedMs, onHover }: { text: string; textWidth: number; width: number; read: boolean; speed?: number; busy?: boolean; paused: boolean; stay?: boolean; elapsedMs?: number; onHover: (hovered: boolean) => void }) {
   return (
     <span
       className="flex h-[15px] items-center text-label-2"
-      title={read ? text : undefined}
+      title={read || stay ? text : undefined}
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
     >
@@ -308,6 +311,11 @@ function CardBody({ spec, column, textW, tint }: { spec: CardSpec; column: numbe
   onScrollDone.current = spec.onScrollDone;
   const onScrollRuns = useRef(spec.onScrollRuns);
   onScrollRuns.current = spec.onScrollRuns;
+  const onLayout = useRef(spec.onLayout);
+  onLayout.current = spec.onLayout;
+  useEffect(() => {
+    onLayout.current?.(textW, column);
+  }, [textW, column]);
   const still = useStill();
   // The scroll runs on under the pointer only where the card asks for it and there is a scroll to
   // run: a text that fits, or reduced motion, holds clock and line under the pointer as before.
@@ -386,6 +394,7 @@ function CardBody({ spec, column, textW, tint }: { spec: CardSpec; column: numbe
       {!spec.plain && (spec.lifetimeMs && spec.lifetimeMs >= 4000 ? (
         scrolling ? (
           <ScrollLifetimeLine
+            key={spec.lifetimeMs}
             tint={tint}
             lifetimeMs={spec.lifetimeMs}
             clockElapsedMs={spec.elapsedMs ?? 0}
@@ -399,7 +408,7 @@ function CardBody({ spec, column, textW, tint }: { spec: CardSpec; column: numbe
             onTailStart={spec.onTailStart}
           />
         ) : (
-          <LifetimeLine ms={spec.lifetimeMs} elapsedMs={spec.elapsedMs ?? 0} tint={tint} paused={spec.onHover ? hovered : textHovered} />
+          <LifetimeLine key={spec.lifetimeMs} ms={spec.lifetimeMs} elapsedMs={spec.elapsedMs ?? 0} tint={tint} paused={spec.onHover ? hovered : textHovered} />
         )
       ) : (
         <motion.span

@@ -6,8 +6,9 @@ import { noticeCard } from "../../notch/row/NoticeCard";
 import { t } from "../../i18n";
 import { settings } from "../../settings/store";
 import { openOn } from "../../notch/nav";
-import { SELECTION_TAIL_MS, dismissSelection, pauseSelectionCard, pendingSelection, selectionCard, selectionCardScrollDone, selectionCardScrollMs, selectionCardScrollRuns, selectionCardShownMs, selectionCardTailElapsedMs, selectionCardTailFraction, selectionCardTailStart, selectionPanel, type SelectionCard } from "./card";
+import { SELECTION_TAIL_MS, dismissSelection, pauseSelectionCard, pendingSelection, selectionCard, selectionCardScrollDone, selectionCardScrollMs, selectionCardScrollRuns, selectionCardShownMs, selectionCardTailElapsedMs, selectionCardTailFraction, selectionCardTailStart, selectionPanel, correctSelectionCardMs, type SelectionCard } from "./card";
 import { pendingFromCard } from "./card";
+import { cardMsFor } from "./cardLimits";
 import { showOwnCopyNotice } from "../status/store";
 
 /**
@@ -52,6 +53,9 @@ export function selectionNotice(card: SelectionCard, max: number) {
       tailElapsedMs: selectionCardTailElapsedMs(),
       tailFraction: selectionCardTailFraction(),
       onTailStart: selectionCardTailStart,
+      // Timed to the marquee's own numbers once drawn: the measured text width in the actual
+      // column, which on a narrow row is well under the widest column the estimate assumed.
+      onLayout: busy ? undefined : (textW, column) => correctSelectionCardMs(card.id, card.state, cardMsFor(textW, column, settings.get().translate.cardSpeed)),
       onOpen: () => openSelection(card),
       actionsWidth: buttons * NOTICE_BUTTON + (buttons - 1) * 6,
       actions: (
@@ -62,7 +66,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
               label={card.state === "done" && card.truncated ? t("Ganze Übersetzung im Werkzeug öffnen") : t("Im Werkzeug öffnen")}
               onClick={() => openSelection(card)}
           />
-          <NoticeButton label={t("Schließen")} onClick={() => dismissSelection()}>
+          <NoticeButton label={t("Schließen")} onClick={() => dismissSelection(card.id)}>
             <X size={12} weight="bold" />
           </NoticeButton>
         </span>
@@ -86,15 +90,23 @@ function CopyButton({ card }: { card: SelectionCard }) {
     const timer = window.setTimeout(() => setFailed(false), 1600);
     return () => window.clearTimeout(timer);
   }, [failed]);
-  const copy = () =>
+  const copy = () => {
+    // Already replaced: copying the old card's text would leave the clipboard holding an
+    // answer the user no longer sees, mistaken for the new card's.
+    if (selectionCard.get()?.id !== card.id) return;
     void navigator.clipboard.writeText(card.full ?? card.text).then(
       () => {
-        if (selectionCard.get()?.id !== card.id) return;
-        dismissSelection();
+        // Replaced while the copy was in flight: the clipboard holds this card's text, and
+        // the copied notice still says so, without taking the newer card down.
+        if (selectionCard.get()?.id === card.id) dismissSelection(card.id);
         showOwnCopyNotice(true);
       },
-      () => setFailed(true),
+      () => {
+        if (selectionCard.get()?.id === card.id) setFailed(true);
+        else showOwnCopyNotice(false);
+      },
     );
+  };
   return (
     <NoticeButton label={failed ? t("Kopieren fehlgeschlagen") : t("Kopieren")} onClick={copy}>
       {failed ? <X size={12} weight="bold" className="text-red" /> : <Copy size={12} weight="bold" />}
@@ -131,12 +143,16 @@ function ExpandButton({ label, onClick }: { label: string; onClick: () => void }
  * the panel closes. Set before openOn, so the panel's first render already shows the tool.
  */
 function openSelection(card: SelectionCard) {
+  // A click meant for a card since replaced, or since turned from busy to its answer, must
+  // not expand the stale text over the newer card or cancel its run.
+  const current = selectionCard.get();
+  if (!current || current.id !== card.id || current.state !== card.state) return;
   pendingSelection.set(pendingFromCard({ ...card, state: card.state }));
   selectionPanel.set(true);
   // A busy card stays: dismissing it would cancel the run whose answer the panel is
   // waiting for. It is hidden behind the open panel and lands in the pending state;
   // closing the panel first leaves the run going and its answer comes back as a card.
-  if (card.state !== "busy") dismissSelection();
+  if (card.state !== "busy") dismissSelection(card.id);
   openOn("translate");
 }
 
@@ -154,17 +170,30 @@ export function selectionColumn(card: SelectionCard): { w: number; h: number; dr
 /**
  * The side icon itself. The pointer on it holds the card's clock, as on the top edge's card: the
  * tooltip is the text here, and it must not go while it is being read or reached for. There is no
- * scroll on this edge, so the hold is the short card's kind, without a tail.
+ * scroll on this edge, so the hold is the short card's kind, without a tail, but it is capped:
+ * a pointer parked on the icon must not hold the card, and the notices behind it, without end.
  */
+const COLUMN_HOLD_MAX_MS = 30_000;
 function SelectionColumnButton({ card }: { card: SelectionCard }) {
   const busy = card.state === "busy";
   const label = card.text;
   const root = useRef<HTMLButtonElement>(null);
   const id = useId();
+  const holdTimer = useRef<number | undefined>(undefined);
+  const hold = (on: boolean) => {
+    window.clearTimeout(holdTimer.current);
+    pauseSelectionCard(`hover:${id}`, on);
+    if (on) holdTimer.current = window.setTimeout(() => pauseSelectionCard(`hover:${id}`, false), COLUMN_HOLD_MAX_MS);
+  };
   useEffect(() => {
     // A remount under a pointer that never moved gets no enter; unmounting under it sends no leave.
-    if (root.current?.matches(":hover")) pauseSelectionCard(`hover:${id}`, true);
-    return () => pauseSelectionCard(`hover:${id}`, false);
+    if (root.current?.matches(":hover")) hold(true);
+    return () => {
+      window.clearTimeout(holdTimer.current);
+      pauseSelectionCard(`hover:${id}`, false);
+    };
+    // hold reads only the mount's id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   return (
     <button
@@ -173,8 +202,8 @@ function SelectionColumnButton({ card }: { card: SelectionCard }) {
       title={label}
       className="pointer-events-auto flex flex-col items-center justify-center"
       style={{ gap: 4, color: card.state === "error" ? "var(--color-red)" : card.state === "done" ? "var(--color-green)" : "var(--accent)" }}
-      onPointerEnter={() => pauseSelectionCard(`hover:${id}`, true)}
-      onPointerLeave={() => pauseSelectionCard(`hover:${id}`, false)}
+      onPointerEnter={() => hold(true)}
+      onPointerLeave={() => hold(false)}
       onClick={() => openSelection(card)}
     >
       {busy ? <Translate size={17} weight="fill" /> : card.state === "done" ? <CheckCircle size={17} weight="fill" /> : <WarningCircle size={17} weight="fill" />}
