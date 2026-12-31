@@ -517,32 +517,51 @@ fn read_selection(automation: &windows::Win32::UI::Accessibility::IUIAutomation,
                     // fallback, which needs no child check, decides under its gates.
                     return Sel::Unseen;
                 }
+                // Count first, password-check second. Two or more interactive children
+                // already settle it: the copy fallback copies only the selection, so a
+                // password neighbour cannot ride along and need not be confirmed first.
+                // Checking every child up front also spends the read budget on ancestor
+                // walks for children the count alone would have dismissed, and a budget
+                // blown there answered Unconfirmed where the copy would have read the
+                // selection exactly (the GitHub header in a normal window).
                 let mut interactive = 0;
+                let mut kinds = Vec::new();
                 for index in 0..child_count {
                     if over_budget() {
-                        return Sel::Unconfirmed;
+                        return Sel::Imprecise;
                     }
                     let Ok(child) = children.GetElement(index) else {
-                        return Sel::Unconfirmed;
+                        return Sel::Imprecise;
                     };
                     let child_kind = control_type(&child);
-                    let child_pw = is_password(&automation, &child);
-                    if child_pw == Pw::Yes || looks_like_password(&automation, &child) {
-                        return Sel::Password;
-                    }
-                    if child_pw == Pw::Unknown && child_kind == UIA_EditControlTypeId.0 {
-                        return Sel::Unconfirmed;
-                    }
+                    kinds.push(child_kind);
                     // Button, Edit, Hyperlink, ListItem, MenuItem, TabItem: the controls a
                     // widened range picks up beside the selection. Text and plain
                     // containers do not count; a paragraph's spans are not neighbours
                     // leaking in.
                     if matches!(child_kind, 50000 | 50004 | 50005 | 50007 | 50011 | 50019) {
                         interactive += 1;
+                        if interactive >= 2 {
+                            return Sel::Imprecise;
+                        }
                     }
                 }
-                if interactive >= 2 {
-                    return Sel::Imprecise;
+                // Fewer than two interactive children: this range may still be read, so
+                // every child it spans is password-checked before any text is taken.
+                for (index, child_kind) in kinds.iter().enumerate() {
+                    if over_budget() {
+                        return Sel::Imprecise;
+                    }
+                    let Ok(child) = children.GetElement(index as i32) else {
+                        return Sel::Imprecise;
+                    };
+                    let child_pw = is_password(&automation, &child);
+                    if child_pw == Pw::Yes || looks_like_password(&automation, &child) {
+                        return Sel::Password;
+                    }
+                    if child_pw == Pw::Unknown && *child_kind == UIA_EditControlTypeId.0 {
+                        return Sel::Unconfirmed;
+                    }
                 }
             }
         }
