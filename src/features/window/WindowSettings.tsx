@@ -200,6 +200,7 @@ const hotkeyLabel: Record<HotkeyKind, string> = {
   mic: "Mikrofon stummschalten",
   search: "Suche der Leiste öffnen",
   todoDone: "Nächstes To-do abhaken",
+  translateSelection: "Auswahl übersetzen",
 };
 const hotkeyHint: Record<HotkeyKind, string> = {
   open: "Öffnet und schließt die Notch von überall",
@@ -211,6 +212,7 @@ const hotkeyHint: Record<HotkeyKind, string> = {
   mic: "Schaltet das Standard-Mikrofon stumm und wieder ein, von überall",
   search: "Öffnet die Suche von Crests Leiste aus jeder App; ruht, solange eine App im Vollbild läuft",
   todoDone: "Hakt das nächste offene To-do im Widget „Nächstes To-do“ der Leiste als erledigt ab",
+  translateSelection: "Übersetzt den markierten Text und zeigt die Übersetzung in der geschlossenen Notch",
 };
 const recordErrors: Record<RecordError, string> = {
   "need-modifier": isMac ? "Buchstaben und Ziffern brauchen Ctrl, Option oder Cmd; F1 bis F24 gehen allein" : isLinux ? "Buchstaben und Ziffern brauchen Strg, Alt oder Super; F1 bis F24 gehen allein" : "Buchstaben und Ziffern brauchen Strg, Alt oder Win; F1 bis F24 gehen allein",
@@ -229,6 +231,7 @@ function Shortcuts() {
       <HotkeyRow kind="mic" icon="mic_off" />
       {!noWinApis && <HotkeyRow kind="search" icon="search" />}
       {!noWinApis && <HotkeyRow kind="todoDone" icon="check_circle" />}
+      {!noWinApis && <HotkeyRow kind="translateSelection" icon="translate" />}
       <ToolHotkeys />
     </Group>
   );
@@ -343,7 +346,8 @@ function ShortcutBox({ rec, value, name, onClear }: { rec: ReturnType<typeof use
   );
 }
 
-function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
+/** One shortcut's state, shared by its row and its captioned field. */
+function useHotkey(kind: HotkeyKind) {
   const s = settings.use();
   const status = hotkeyStatus.use()[kind];
   const value = s.behavior.hotkeys[kind];
@@ -353,6 +357,28 @@ function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
   const clash = conflicts(usableHotkeys(s), takenByLauncher(s))[kind];
   // AltGr is a Windows and Linux key; a Mac types its characters with Option alone.
   const altGr = !isMac && altGrRisk(kind, value);
+  return { s, status, value, save, rec, byDesktop, clash, altGr };
+}
+
+/**
+ * One shortcut as a captioned field for a shared row (the Translate settings): the name above the box, and
+ * below it only what is wrong with this combination (AltGr risk, clash, taken) — each field keeps its own
+ * warning, since it belongs to the combination, not the row.
+ */
+export function HotkeyField({ kind }: { kind: HotkeyKind }) {
+  const { status, value, save, rec, clash, altGr } = useHotkey(kind);
+  const warn = !!rec.error || !!clash || status === "in-use" || status === "invalid" || altGr;
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <span className="text-caption text-label-2">{t(hotkeyLabel[kind])}</span>
+      <ShortcutBox rec={rec} value={value} name={t(hotkeyLabel[kind])} onClear={() => save("")} />
+      {warn && <span className="max-w-56 text-center text-caption">{shortcutHint({ error: rec.error, clash, status, altGr }, "")}</span>}
+    </div>
+  );
+}
+
+function HotkeyRow({ kind, icon }: { kind: HotkeyKind; icon: RowSymbol }) {
+  const { s, status, value, save, rec, byDesktop, clash, altGr } = useHotkey(kind);
   const off =
     kind === "todoDone" && value
       ? !s.taskbar.enabled

@@ -1,14 +1,24 @@
+import type { ReactNode } from "react";
 import { settings, updateSettings } from "../../settings/store";
 import { Group, Row, Select, Switch } from "../../ui/controls";
 import { SecretRow } from "../settings/SettingsView";
 import { lang, locale, t } from "../../i18n";
 import { modelCode } from "../now-playing/offline";
+import { noWinApis } from "../../platform/native";
+import { HotkeyField } from "../window/WindowSettings";
+import { CARD_MAXES, CARD_SPEEDS } from "./cardLimits";
 import { LANGS } from "./logic";
 
-/** Settings > Tools: the Translate tool's target language, DeepL API key (#207), and the provider set in Ask. Shown once the tool is on. */
+/**
+ * Settings > Tools: the Translate tool's target language, DeepL API key (#207), the provider set in
+ * Ask, and the selection shortcut. Shown with the tool itself off too, as translating the selection
+ * by shortcut uses the same settings; on macOS and Linux there is no shortcut, so with the tool
+ * off the group has nothing to do and stays away. The engines keep their order: DeepL first when on with a key,
+ * then the local models, then the Ask provider.
+ */
 export function TranslateSettings() {
   const s = settings.use();
-  if (!s.tools.some((x) => x.id === "translate" && x.enabled)) return null;
+  if (noWinApis && !s.tools.some((x) => x.id === "translate" && x.enabled)) return null;
   const names = new Intl.DisplayNames([lang()], { type: "language" });
   const nameOf = (code: string) => {
     const name = names.of(code) ?? code;
@@ -42,6 +52,56 @@ export function TranslateSettings() {
       <Row icon="cloud" label={t("Anbieter von Ask nutzen")} hint={t("Fehlt das Modell für zwei Sprachen, übersetzt der in Ask eingestellte Anbieter. Der Text geht dann an ihn.")}>
         <Switch label={t("Anbieter von Ask nutzen")} checked={s.translate.provider} onChange={(provider) => set({ provider })} />
       </Row>
+      {!noWinApis && (
+        <Row
+          icon="keyboard"
+          label={t("Tastenkürzel")}
+          hint={t("Nicht voreingestellt: erst ein Kürzel wählen, dann übersetzt es die Auswahl in der geschlossenen Notch, auch bei ausgeschaltetem Werkzeug. Löschen schaltet es aus.")}
+        >
+          <HotkeyField kind="translateSelection" />
+        </Row>
+      )}
+      {!noWinApis && (
+        <Row
+          icon="visibility"
+          label={t("Auswahl lesen")}
+          hint={t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt, außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren.")}
+        >
+          <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />
+        </Row>
+      )}
+      {/* The card only exists where the selection shortcut does: without the Windows APIs there is
+          no card whose length or speed could be set. */}
+      {!noWinApis && (
+        <Row icon="keyboard" label={t("Übersetzung in der Notch")} hint={t("Maximale Zeichenzahl und Laufgeschwindigkeit der Übersetzung in der geschlossenen Notch")}>
+          <div className="flex items-start gap-3">
+            <Captioned caption={t("Zeichen")}>
+              <Select
+                value={String(s.translate.cardMax)}
+                options={CARD_MAXES.map((n) => ({ value: String(n), label: t("bis {n} Zeichen", { n }) }))}
+                onChange={(v) => set({ cardMax: Number(v) })}
+              />
+            </Captioned>
+            <Captioned caption={t("Geschwindigkeit")}>
+              <Select
+                value={String(s.translate.cardSpeed)}
+                options={CARD_SPEEDS.map((n) => ({ value: String(n), label: t(n === 16 ? "Langsam" : n === 40 ? "Schnell" : "Normal") }))}
+                onChange={(v) => set({ cardSpeed: Number(v) })}
+              />
+            </Captioned>
+          </div>
+        </Row>
+      )}
     </Group>
+  );
+}
+
+/** A control with its name above it, for rows that hold two controls side by side. */
+function Captioned({ caption, children }: { caption: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <span className="text-caption text-label-2">{caption}</span>
+      {children}
+    </div>
   );
 }

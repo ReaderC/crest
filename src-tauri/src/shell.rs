@@ -46,6 +46,18 @@ struct Bound {
     search: Option<Shortcut>,
     /// Completing the bar's Next to-do objective without opening the notch.
     todo_done: Option<Shortcut>,
+    /// Translating the selected text (clipboard.rs `capture_selection`).
+    translate_selection: Option<Shortcut>,
+    /// Whether the selection is read through UI Automation before copying (clipboard.rs).
+    translate_uia: bool,
+    /// Whether a hidden notch still answers the selection shortcut with a card: the notch
+    /// is off and its alerts are wanted, and no hide rule is in force (the page judges
+    /// both, as only it holds the settings). Without it a hidden notch reads nothing.
+    translate_alerts: bool,
+    /// Whether presentation mode is on: the selection shortcut then does nothing,
+    /// decided before anything is read, as Find does. The page judges it, as only
+    /// it holds the settings and the screen-sharing state.
+    translate_presenting: bool,
     /// The tools' own shortcuts and the tool id each opens.
     tools: Vec<(Shortcut, String)>,
     /// The launcher's Alt+N keys and the app id each opens.
@@ -75,6 +87,19 @@ pub struct HotkeyConfig {
     /// Optional like `mic`: complete the bar's Next to-do objective, sent only while the bar and widget are on.
     #[serde(default)]
     todo_done: String,
+    /// Optional like `mic`: translate the selection, apart from the Translate tool. Unset by
+    /// default; the frontend sends a combination only once the user has set one (#280).
+    #[serde(default)]
+    translate_selection: String,
+    /// Read the selection through UI Automation first (clipboard.rs); on unless switched off.
+    #[serde(default = "yes")]
+    translate_uia: bool,
+    /// A hidden notch answers with a card (see Bound::translate_alerts).
+    #[serde(default)]
+    translate_alerts: bool,
+    /// Presentation mode is on (see Bound::translate_presenting).
+    #[serde(default)]
+    translate_presenting: bool,
     /// Optional like `mic`: the tools whose shortcut the frontend found free, in dock order.
     #[serde(default)]
     tools: Vec<ToolKey>,
@@ -100,6 +125,7 @@ pub struct HotkeyStatus {
     mic: &'static str,
     search: &'static str,
     todo_done: &'static str,
+    translate_selection: &'static str,
     /// By tool id, for the tools sent.
     tools: HashMap<String, &'static str>,
 }
@@ -108,6 +134,10 @@ pub struct HotkeyStatus {
 fn parse(text: &str) -> Option<Shortcut> {
     let spelled: Vec<&str> = text.split('+').map(|p| if p.eq_ignore_ascii_case("win") { "Super" } else { p }).collect();
     Shortcut::from_str(&spelled.join("+")).ok()
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn label_text(text: &str, label: &str) -> String {
@@ -149,15 +179,15 @@ fn bind_arrows(app: &AppHandle, text: &str, slots: &mut Vec<(Shortcut, &'static 
 pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_, Hotkeys>) -> Result<HotkeyStatus, String> {
     // Not locked while registering: that waits for the main thread, where the shortcut handler locks too.
     // Only Crest's own keys are taken out; the launcher's stay as they are (`bind_launch`).
-    let (open, hide, resize, find, mic, search, todo_done, tools) = {
+    let (open, hide, resize, find, mic, search, todo_done, translate_selection, tools) = {
         let mut b = state.0.lock().unwrap();
-        (b.open.take(), b.hide.take(), std::mem::take(&mut b.resize), b.find.take(), b.mic.take(), b.search.take(), b.todo_done.take(), std::mem::take(&mut b.tools))
+        (b.open.take(), b.hide.take(), std::mem::take(&mut b.resize), b.find.take(), b.mic.take(), b.search.take(), b.todo_done.take(), b.translate_selection.take(), std::mem::take(&mut b.tools))
     };
-    let old = open.into_iter().chain(hide).chain(find).chain(mic).chain(search).chain(todo_done).chain(resize.into_iter().map(|(s, _)| s)).chain(tools.into_iter().map(|(s, _)| s));
+    let old = open.into_iter().chain(hide).chain(find).chain(mic).chain(search).chain(todo_done).chain(translate_selection).chain(resize.into_iter().map(|(s, _)| s)).chain(tools.into_iter().map(|(s, _)| s));
     for s in old {
         let _ = app.global_shortcut().unregister(s);
     }
-    let (mut open, mut hide, mut resize, mut find, mut mic, mut search, mut todo_done) = (None, None, Vec::new(), None, None, None, None);
+    let (mut open, mut hide, mut resize, mut find, mut mic, mut search, mut todo_done, mut translate_selection) = (None, None, Vec::new(), None, None, None, None, None);
     // On a Wayland session the desktop's portal holds open, hide and mic (linux/shortcuts.rs), not the plugin.
     #[cfg(target_os = "linux")]
     let by_desktop = crate::linux::shortcuts::start(&app, [&config.open, &config.hide, &config.mic]);
@@ -172,6 +202,9 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
         mic: if by_desktop { "active" } else { bind(&app, &config.mic, &mut mic) },
         search: bind(&app, &config.search, &mut search),
         todo_done: bind(&app, &config.todo_done, &mut todo_done),
+        // Windows-only: elsewhere the key is not taken at all, so it is not swallowed
+        // system-wide for a handler that does nothing.
+        translate_selection: if cfg!(windows) { bind(&app, &config.translate_selection, &mut translate_selection) } else { "unset" },
         tools: HashMap::new(),
     };
     // After Crest's own, which the frontend never lets a tool take.
@@ -188,7 +221,10 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
     if let Some(item) = &b.tray_open {
         let _ = item.set_text(label_text(&b.open_text, &b.open_label));
     }
-    (b.open, b.hide, b.resize, b.find, b.mic, b.search, b.todo_done, b.tools) = (open, hide, resize, find, mic, search, todo_done, tools);
+    (b.open, b.hide, b.resize, b.find, b.mic, b.search, b.todo_done, b.translate_selection, b.tools) = (open, hide, resize, find, mic, search, todo_done, translate_selection, tools);
+    b.translate_uia = config.translate_uia;
+    b.translate_alerts = config.translate_alerts;
+    b.translate_presenting = config.translate_presenting;
     Ok(status)
 }
 
@@ -208,6 +244,7 @@ pub fn bind_launch(app: &AppHandle, keys: Vec<(Shortcut, String)>) -> Vec<bool> 
         old.extend(b.mic.take_if(taken));
         old.extend(b.search.take_if(taken));
         old.extend(b.todo_done.take_if(taken));
+        old.extend(b.translate_selection.take_if(taken));
         let (lost, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut b.tools).into_iter().partition(|(s, _)| keys.iter().any(|(k, _)| k.id() == s.id()));
         b.tools = kept;
         old.extend(lost.into_iter().map(|(s, _)| s));
@@ -256,18 +293,30 @@ pub enum Action {
     Find,
     Mic,
     Search,
+    /// Translate the selection: whether it may be read directly (clipboard.rs), and
+    /// whether a hidden notch still answers with a card.
+    TranslateSelection { uia: bool, alerts: bool, presenting: bool },
     TodoDone,
     Tool(String),
     Launch(String),
     Bar(String),
 }
 
+fn selection_allowed(app: &AppHandle, alerts: bool, presenting: bool) -> bool {
+    !presenting && (!display::is_hidden(app) || (alerts && !display::is_rule_hidden(app)))
+}
+
 /// For the global-shortcut plugin's handler.
 pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
-    if event.state() != ShortcutState::Pressed {
-        return;
+    // Translating the selection starts when the keys come up, not when they go down:
+    // the capture lifts the modifiers for its Ctrl+C, and a letter still held then
+    // repeats into the app in front as plain typing over the selection. Every other
+    // shortcut acts on the press, as before. On the press the selection shortcut only
+    // sends the menu mask key, while Alt is still held (clipboard.rs mask_alt).
+    let pressed = event.state() == ShortcutState::Pressed;
+    if pressed {
+        note_foreground(app);
     }
-    note_foreground(app);
     let id = shortcut.id();
     let action = {
         let b = app.state::<Hotkeys>();
@@ -281,11 +330,19 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
             .or_else(|| b.find.is_some_and(|s| s.id() == id).then_some(Action::Find))
             .or_else(|| b.mic.is_some_and(|s| s.id() == id).then_some(Action::Mic))
             .or_else(|| b.search.is_some_and(|s| s.id() == id).then_some(Action::Search))
+            .or_else(|| b.translate_selection.is_some_and(|s| s.id() == id).then_some(Action::TranslateSelection { uia: b.translate_uia, alerts: b.translate_alerts, presenting: b.translate_presenting }))
             .or_else(|| b.todo_done.is_some_and(|s| s.id() == id).then_some(Action::TodoDone))
             .or_else(|| b.tools.iter().find(|(s, _)| s.id() == id).map(|(_, tool)| Action::Tool(tool.clone())))
     };
-    if let Some(action) = action {
-        run(app, action);
+    match action {
+        Some(Action::TranslateSelection { alerts, presenting, .. }) if pressed => {
+            #[cfg(windows)]
+            if selection_allowed(app, alerts, presenting) {
+                crate::clipboard::mask_alt();
+            }
+        }
+        Some(action) if pressed || matches!(action, Action::TranslateSelection { .. }) => run(app, action),
+        _ => {}
     }
 }
 
@@ -356,6 +413,41 @@ pub fn run(app: &AppHandle, action: Action) {
             display::bring_back(app);
             #[cfg(windows)]
             crate::taskbar::keys::pressed(app, "search");
+        }
+        Action::TranslateSelection { uia, alerts, presenting } => {
+            // A hidden notch does nothing, decided here before anything is read or
+            // copied: the page dropping the result afterwards would still have read
+            // the selection. The one exception is the notch switched off with its
+            // alerts wanted, where the card comes out as an alert (`alerts`).
+            // Presentation mode stops it the same way, before reading, as Find does.
+            if !selection_allowed(app, alerts, presenting) {
+                return;
+            }
+            // Copying the selection waits on the app in front: not on the thread that handles the key.
+            // Windows-only; the frontend sends the shortcut only there.
+            #[cfg(not(windows))]
+            let _ = uia;
+            #[cfg(windows)]
+            {
+                // The letter may come up while Alt is still held: the mask key again,
+                // so that Alt release does not open the app in front's menu either
+                // (clipboard.rs). Sent on the press already; harmless twice.
+                crate::clipboard::mask_alt();
+                // One capture at a time: holding the key down must not pile up threads behind a
+                // hung app's UIA, each answering out of order when it finally returns.
+                static CAPTURING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !CAPTURING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        // A panic must not leave the gate shut and the shortcut dead; the answer
+                        // goes out before the gate opens, so two presses cannot answer out of order.
+                        let (text, password, error) = std::panic::catch_unwind(|| crate::clipboard::capture_selection(uia))
+                            .unwrap_or_else(|_| (String::new(), false, Some("unconfirmed")));
+                        let _ = app.emit_to("notch", "notch://translate-selection", serde_json::json!({ "text": text, "password": password, "error": error }));
+                        CAPTURING.store(false, std::sync::atomic::Ordering::SeqCst);
+                    });
+                }
+            }
         }
         Action::TodoDone => {
             // Completes the bar's current Next to-do objective in the notch window without unhiding or opening anything.

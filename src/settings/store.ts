@@ -28,6 +28,7 @@ import { normalizeRainRadius, type RainRadius } from "../features/weather/rain";
 import { LYRIC_SOURCE_DEFAULTS, normalizeSources, type LyricSourceSetting } from "../features/now-playing/lyricSources";
 import { normalizeSearch, type SearchSetting } from "../features/overview/search";
 import { TASKBAR_DEFAULTS, normalizeTaskbar, type TaskbarSettings } from "../features/taskbar/model";
+import { CARD_MAXES, CARD_SPEEDS } from "../features/translate/cardLimits";
 import { normalizeCloudflare, type CloudflareZone } from "../features/cloudflare/cloudflare";
 import { WALLPAPER_DEFAULTS, normalizeWallpapers, type WallpaperSettings } from "../features/wallpapers/model";
 
@@ -219,8 +220,8 @@ export interface Settings {
   clipPaste: boolean;
   /** Note tool: lines that start with "- ", "1. " or "- [ ] " are drawn as bullets, numbers and checkboxes (ListNote in NotesView). Off by default: the note stays the plain text field. */
   noteLists: boolean;
-  /** Translate tool: the target language ("" = Crest's own), whether DeepL (with saved API key, #207) or the Ask provider translates. Both off by default: text would leave the PC. */
-  translate: { target: string; provider: boolean; deepl: boolean };
+  /** Translate tool and selection: the target language ("" = Crest's own), whether DeepL (with saved API key, #207) or the Ask provider translates (both off by default: text would leave the PC), the card's length and speed, and direct selection reading. */
+  translate: { target: string; provider: boolean; deepl: boolean; cardMax: number; cardSpeed: number; uia: boolean };
   /** Crest's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
   /** Screen Time records which app is in front, per hour, only on this PC and only once turned on (src/features/screentime). */
@@ -309,7 +310,7 @@ const defaults: Settings = {
   clipChips: true,
   clipPaste: false,
   noteLists: false,
-  translate: { target: "", provider: false, deepl: false },
+  translate: { target: "", provider: false, deepl: false, cardMax: 160, cardSpeed: 24, uia: true },
   taskbar: TASKBAR_DEFAULTS,
   screenTime: { on: false },
   wallpapers: WALLPAPER_DEFAULTS,
@@ -456,7 +457,16 @@ function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s 
     notices: normalizeNotices(s.notices),
     ask: migrateAsk(s.ask),
     // Only an explicit true sends text to the provider.
-    translate: { target: typeof s.translate?.target === "string" ? s.translate.target : "", provider: s.translate?.provider === true, deepl: s.translate?.deepl === true },
+    translate: {
+      target: typeof s.translate?.target === "string" ? s.translate.target : "",
+      provider: s.translate?.provider === true,
+      deepl: s.translate?.deepl === true,
+      // How much of a translation the closed notch's card scrolls through; the rest waits in the tool.
+      cardMax: (CARD_MAXES as readonly number[]).includes(s.translate?.cardMax as number) ? (s.translate!.cardMax as number) : 160,
+      cardSpeed: (CARD_SPEEDS as readonly number[]).includes(s.translate?.cardSpeed as number) ? (s.translate!.cardSpeed as number) : 24,
+      // UI Automation first, copying only as the fallback; off only when switched off.
+      uia: s.translate?.uia !== false,
+    },
     behavior: normalizeWindow(s.behavior, s.display?.visibility),
     dock: normalizeDock(s.dock),
     // Only a fresh install starts from the defaults (done: false); settings saved by 0.2.x have no `setup` and never see it.

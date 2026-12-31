@@ -37,6 +37,45 @@ export const powerState = createStore<PowerState | null>(null);
 
 let started = false;
 
+let ownCopyHide = 0;
+/** When Crest's own copy button last wrote the clipboard: the watcher below suppresses that copy by this, as the card copy happens with the notch closed, outside the open/just-closed window the other own copies fall in. */
+let ownCopyAt = 0;
+/** Which status alert the hide timer in startStatusWatch belongs to: a newer alert (showOwnCopyNotice) takes the screen and the old timer must not take it down. */
+let statusHideGen = 0;
+/** Which generation holds the "status" bring-out reason: a replaced alert's timer releases it only while it still owns it, never from under the alert that took its place. */
+let statusRevealGen = 0;
+/**
+ * A copy made by Crest's own button (the selection card's): the clipboard watcher below suppresses
+ * own copies, so the button asks for the same "Text copied" alert directly instead. It shows in
+ * the closed notch. Neither the Copy indicator's switch nor focus mode silences it: those govern
+ * alerts about copies made elsewhere, and this one is the answer to a button the user just pressed,
+ * whose card has gone to make room for it — silenced, the press would seem to have done nothing.
+ * The timer takes down only this alert: one that replaced it meanwhile keeps its own time.
+ */
+export function showOwnCopyNotice(ok = true) {
+  if (ok) ownCopyAt = Date.now();
+  const alert: StatusAlert = ok ? clipAlert({ kind: "text", text: "", folders: 0 }, t) : { kind: "clip", tone: "normal", accent: "teal", icon: "text", text: t("Kopieren fehlgeschlagen") };
+  // The status watch's hide timer belongs to the alert this replaces: disown it, so its expiry
+  // cannot clear this notice early. A generation, not the alert's identity, because the watch
+  // also replaces its own alert in place (an upgraded plug alert) and that one keeps the timer.
+  const gen = ++statusHideGen;
+  statusAlert.set(alert);
+  // The card that brought a hidden/off notch out goes with the copy press; this notice must hold
+  // the window out itself for its whole time, by the same rule a status alert reveals by.
+  const everywhere = settings.get().closed.statusAlerts.everywhere;
+  const reveals = everywhere || settings.get().behavior.behind || alertsRevealNow();
+  revealAlert("status", reveals);
+  statusRevealGen = reveals ? gen : 0;
+  window.clearTimeout(ownCopyHide);
+  ownCopyHide = window.setTimeout(() => {
+    if (statusAlert.get() === alert) statusAlert.set(null);
+    if (statusRevealGen === gen) {
+      statusRevealGen = 0;
+      revealAlert("status", false);
+    }
+  }, STATUS.showMs);
+}
+
 /** Listens to sysevents.rs from the seed on and turns each change into an alert by the rules in status.ts. */
 export function startStatusWatch() {
   if (started) return;
@@ -57,12 +96,21 @@ export function startStatusWatch() {
     const everywhere = settings.get().closed.statusAlerts.everywhere;
     if (!alert || !on || focusMode.get() || heldBack(alert.kind, { fullscreen: fullscreen.get(), everywhere }) || ((alert.kind === "bt" || alert.kind === "output") && presentingNow())) return false;
     statusAlert.set(alert);
-    // Not with the panel open, as one kept open under the windows is: only the closed notch draws an alert, so the panel alone would come out.
-    reveal(!notchOpen.get() && (((everywhere || settings.get().behavior.behind) && INDICATORS.has(alert.kind)) || alertsRevealNow()));
+    const reveals = !notchOpen.get() && (((everywhere || settings.get().behavior.behind) && INDICATORS.has(alert.kind)) || alertsRevealNow());
+    reveal(reveals);
     clearTimeout(hide);
+    const gen = ++statusHideGen;
+    statusRevealGen = reveals ? gen : 0;
     hide = window.setTimeout(() => {
-      statusAlert.set(null);
-      reveal(false);
+      // Only this alert's own expiry takes it down: one that replaced it (the card's copy notice)
+      // keeps its own time, as ownCopyHide already ensures from its side. The bring-out reason is
+      // released by whichever generation still owns it, so a replaced alert leaves none behind
+      // and never takes the window from under its replacement.
+      if (gen === statusHideGen) statusAlert.set(null);
+      if (statusRevealGen === gen) {
+        statusRevealGen = 0;
+        reveal(false);
+      }
     }, STATUS.showMs);
     return true;
   };
@@ -137,7 +185,7 @@ export function startStatusWatch() {
     if (!top || top.copiedAt <= seenCopy) return;
     seenCopy = top.copiedAt;
     const now = Date.now();
-    if (now - top.copiedAt > COPY_FRESH_MS || notchOpen.get() || now - closedAt < OWN_COPY_MS) return;
+    if (now - top.copiedAt > COPY_FRESH_MS || notchOpen.get() || now - closedAt < OWN_COPY_MS || now - ownCopyAt < OWN_COPY_MS) return;
     // A screenshot Windows also saved shows as one, with its picture, rather than as "Image copied" (#189).
     if (top.kind === "image") void noticeWindowsShot().then((shot) => shot || show(clipAlert(top, t), settings.get().closed.statusAlerts.clip));
     else show(clipAlert(top, t), settings.get().closed.statusAlerts.clip);

@@ -2218,7 +2218,7 @@ export interface RunningApp {
 export type HotkeyState = "unset" | "active" | "in-use" | "invalid";
 /** `tools`: each tool shortcut sent, by tool id (an older backend leaves it out). */
 /** `byDesktop`: on Linux the desktop's shortcut portal holds open, hide and mic, and the desktop chooses their keys. */
-export type HotkeyStates = { byDesktop?: boolean; open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; tools?: Record<string, HotkeyState> };
+export type HotkeyStates = { byDesktop?: boolean; open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; todoDone?: HotkeyState; translateSelection?: HotkeyState; tools?: Record<string, HotkeyState> };
 export interface HotkeyConfig {
   open: string;
   hide: string;
@@ -2229,6 +2229,14 @@ export interface HotkeyConfig {
   search: string;
   /** Complete the bar's Next to-do objective: only while the bar and Next to-do widget are on. */
   todoDone: string;
+  /** Translate the selected text in the closed notch, also with the Translate tool off; unset by default, clearing it turns it off. */
+  translateSelection: string;
+  /** Read the selection through UI Automation before copying it (clipboard.rs). */
+  translateUia: boolean;
+  /** A hidden notch still answers the selection shortcut with a card (the notch is off, its alerts wanted, no hide rule): Rust decides before reading. */
+  translateAlerts: boolean;
+  /** Presentation mode is on: the selection shortcut does nothing, decided in Rust before reading, as Find does. */
+  translatePresenting: boolean;
   /** The tools' own shortcuts: each opens the notch on its tool (shell.rs). */
   tools: { id: string; keys: string }[];
   openLabel: string;
@@ -2276,6 +2284,7 @@ export const windowShell = {
           mic: config.mic ? "active" : "unset",
           search: config.search ? "active" : "unset",
           todoDone: config.todoDone ? "active" : "unset",
+          translateSelection: config.translateSelection ? "active" : "unset",
           tools: Object.fromEntries(config.tools.map((x) => [x.id, "active" as const])),
         }),
   /** On Linux the desktop's shortcut portal let go of open, hide and mic (the dialog was turned down, or the desktop closed the session): the shortcuts are registered again (linux/shortcuts.rs). */
@@ -2306,6 +2315,22 @@ export const windowShell = {
   onTodoDoneKey: (handler: () => void): (() => void) => {
     if (!isNative || !isNotchWindow) return () => {};
     const off = listen("notch://todo-done", handler);
+    return () => void off.then((f) => f());
+  },
+  /**
+   * The translate-selection shortcut: the selected text ("" when nothing was read), whether it sits
+   * in a password field, which is refused, and why nothing was read when it was not ("unconfirmed":
+   * the password state could not be told; "terminal": no simulated copy in a terminal; "private":
+   * the copy carried a private mark; "clipboard": the clipboard holds an image or files and was
+   * not overwritten; "clipboard-other": it holds content only text could not be put back over).
+   */
+  onTranslateSelection: (handler: (text: string, password: boolean, error?: string) => void): (() => void) => {
+    if (!isNative || !isNotchWindow) return () => {};
+    const off = listen<unknown>("notch://translate-selection", (e) => {
+      const p = e.payload as { text?: unknown; password?: unknown; error?: unknown } | null;
+      if (!p || typeof p.text !== "string") return;
+      handler(p.text, p.password === true, typeof p.error === "string" ? p.error : undefined);
+    });
     return () => void off.then((f) => f());
   },
   crashLog: (text: string) => {

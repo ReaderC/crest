@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { AlarmIcon, CheckCircle, FilmStrip, Pause, Play, Stop, Waveform, ArrowSquareOut, ImageSquare } from "../../ui/iconset";
 import { batteryWidth } from "../../ui/glyphModel";
@@ -24,6 +24,8 @@ import { waterDue } from "../../features/water/store";
 import { waterNotice } from "../../features/water/WaterNotice";
 import { breakShown } from "../../features/breaks/store";
 import { breaksNotice } from "../../features/breaks/BreakNotice";
+import { pauseSelectionCard, selectionCard } from "../../features/translate/card";
+import { selectionNotice } from "../../features/translate/SelectionNotice";
 import { calendarDue } from "../../features/calendar/store";
 import { calendarNotice } from "../../features/calendar/CalendarNotice";
 import { useWhatsNew } from "../../features/whatsnew/store";
@@ -149,6 +151,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
   const due = dueTasks.use();
   const drink = waterDue.use();
   const brk = breakShown.use();
+  const sel = selectionCard.use();
   const meeting = calendarDue.use();
   const news = useWhatsNew();
   const rec = recording.use();
@@ -168,6 +171,12 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     timer: finished,
     // A question shows on the idle line too: a coding agent waits on it.
     ask: !!ask,
+    // Asked for by the shortcut just now: shows on the idle line too, like a question.
+    // The card's title is the selected text itself: not while presenting, like the thumbnail. A hidden
+    // notch is out only for the notice that brought it out (a status alert, a power warning), so the card
+    // waits there too, its clock held below — unless alerts bring the notch out anyway, when it is the
+    // card that brings it out.
+    translate: !!sel && !presenting && (!hidden || alertsRevealNow()),
     saved: !urgentOnly && !!shot && !presenting,
     download: !urgentOnly && !!download && !presenting,
     status: !!status,
@@ -182,6 +191,16 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
     water: !urgentOnly && drink,
     whatsnew: !urgentOnly && !!news,
   }, powerWarning?.final, hidden);
+
+  // The translation card's clock runs only while it is the notice on show. Unmounting (the panel opened
+  // over it) pauses it too, with the time already shown deducted; mounting again resumes what is left,
+  // instead of the whole life starting over on every open-and-close. This layer reports under its own
+  // name, so its exit on an edge switch cannot hold a card the column already shows (selection.ts).
+  const shownAs = `hidden:${useId()}`;
+  useEffect(() => {
+    pauseSelectionCard(shownAs, kind !== "translate");
+    return () => pauseSelectionCard(shownAs, true);
+  }, [kind, shownAs]);
 
   // Notices on one line keep the row's 30; a card (NoticeCard.tsx) is taller and the notch grows to it.
   let width = 0, height = ROW_H, key = "", body: ReactNode = null;
@@ -318,6 +337,8 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, breakAnyway = fals
         <span dir="auto" className={`truncate text-footnote font-medium ${bar ? "tabular" : ""}`} style={{ width: textW }}>{status.text}</span>
       </span>
     );
+  } else if (kind === "translate" && sel) {
+    ({ width, height, key, body } = selectionNotice(sel, max));
   } else if (kind === "ask" && ask) {
     ({ width, height, key, body } = askNotice(ask, max));
   } else if (kind === "notice" && pop) {

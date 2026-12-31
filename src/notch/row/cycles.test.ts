@@ -47,6 +47,8 @@ test("a lyric line scrolls once and stays at its end", () => {
   assert.equal(s.period, 5); assert.equal(s.done(4.9), false); assert.equal(s.done(5), true);
   near(s.shift(2.5), -24); assert.equal(s.shift(s.doneAt!), -48);
   assert.equal(marqueeCycle(48).doneAt, undefined);   // the title and notices still rest at their start
+  const fast = stayCycle(48, 48);
+  assert.equal(fast.period, 4); assert.equal(fast.shift(fast.doneAt!), -48);   // a set speed still ends at the end, not the start
 });
 test("turn", () => {
   assert.deepEqual(planTurn({ moving: true, start: 2, end: 5 }, { moving: false, start: 5, end: 7 }, 3), { into: 1, wait: 2 });
