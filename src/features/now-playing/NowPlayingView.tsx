@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
-import { ArrowUpRight, ImageSquare, MicrophoneStage, MusicNoteSimple, MusicNotesSimple, Pause, Play, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward } from "../../ui/iconset";
+import { ArrowUpRight, ImageSquare, MicrophoneStage, MusicNoteSimple, MusicNotesSimple, Pause, Play, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward, SlidersHorizontal } from "../../ui/iconset";
 import { artwork as artworkSwap, content, springs } from "../../design/motion";
 import { useSmoothArtwork, useTinyArtwork } from "./artwork";
 import { coverBackdrop } from "./CoverBackdrop";
@@ -13,6 +13,7 @@ import { requestExtra } from "../../notch/size";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { findTab } from "../../notch/tabs";
 import { MIXER_MAX_ROWS, MIXER_ROW, MixerList, MixerToggle, useMixer } from "./Mixer";
+import { idleMixerExtra, idleMixerVisible, mixerRowCount } from "./mixerModel";
 import { Equalizer } from "./Equalizer";
 import { LyricsPanel, lyricsPanel } from "./LyricsPanel";
 import { SourcePanel, SourceToggle, sourcePanelRows } from "./SourcePanel";
@@ -41,12 +42,15 @@ export function NowPlayingView() {
   const music = settings.use().music;
   // The lyrics stay open from one visit to the next; the other panels close with the notch.
   const [panel, setPanelState] = useState<Panel>(() => (music.lyricsOpen ? "lyrics" : null));
+  const [idleMixerToggle, setIdleMixerToggle] = useState<boolean | null>(null);
+  useEffect(() => setIdleMixerToggle(null), [music.mixerWhenIdle, !!np]);
+  const showIdleMixer = idleMixerVisible(!!np, isMac, music.mixerWhenIdle, idleMixerToggle);
   const setPanel = (p: Panel) => {
     setPanelState(p);
     if ((p === "lyrics") !== music.lyricsOpen) setMusic({ lyricsOpen: p === "lyrics" });
   };
   const toggle = (p: Panel) => setPanel(panel === p ? null : p);
-  const mix = useMixer(panel === "mixer", np?.appId);
+  const mix = useMixer(panel === "mixer" || showIdleMixer, np?.appId);
   const source = mix.source?.name;
   // The player menu closes for good when the choice goes away (a player quit), so it doesn't pop up again later.
   const noChoice = panel === "sources" && !!np && !offersSources(np.sources, music.pinned);
@@ -64,8 +68,9 @@ export function NowPlayingView() {
   useEffect(() => () => coverBackdrop.set(null), []);
 
   // A panel grows the notch by its rows (at most MIXER_MAX_ROWS, then it scrolls).
-  const mixerRows = Math.min(MIXER_MAX_ROWS, (mix.system ? 1 : 0) + Math.max(1, mix.apps.length));
-  const extra = !np ? 0
+  const mixerRows = Math.min(MIXER_MAX_ROWS, mixerRowCount(mix.apps.length, !!mix.system));
+  const extra = !np
+    ? idleMixerExtra(showIdleMixer, mix.apps.length, !!mix.system, MIXER_MAX_ROWS, MIXER_ROW)
     : shown === "mixer" ? mixerRows * MIXER_ROW + 14
     : shown === "sources" ? sourcePanelRows(np, music.pinned) * MIXER_ROW + 14
     : shown === "lyrics" ? lyricsPanel(music.lyricRoman || music.lyricTranslation)
@@ -74,7 +79,29 @@ export function NowPlayingView() {
   useEffect(() => requestExtra("media", extra), [extra]);
   useEffect(() => () => requestExtra("media", 0), []);
 
-  if (!np) return <Empty />;
+  if (!np) {
+    const mixerAction = !isMac && (
+      <HeaderActions>
+        <HeaderButton label={t("Lautstärkemixer")} active={showIdleMixer} onClick={() => setIdleMixerToggle(!showIdleMixer)}>
+          <SlidersHorizontal size={14} weight="bold" />
+        </HeaderButton>
+      </HeaderActions>
+    );
+    if (!showIdleMixer) {
+      return (
+        <>
+          {mixerAction}
+          <Empty />
+        </>
+      );
+    }
+    return (
+      <div className="flex h-full flex-col px-5 pt-1 pb-2">
+        {mixerAction}
+        <MixerList data={mix} topGap={false} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col px-5 pt-1 pb-2">

@@ -85,6 +85,8 @@ const REAPPBAR: u32 = WM_APP + 3;
 const REORDER: u32 = WM_APP + 5;
 /// Posted by `start_changed`: Start showed or hid, so the bars stepped aside for SearchHost's panel come back or go (search.rs `retell`).
 const START_CHANGED: u32 = WM_APP + 6;
+/// Posted by `input_changed`: the input language is read again, and the bar hears it if it is another (tasks.rs `language_changed`).
+const INPUT_CHANGED: u32 = WM_APP + 7;
 /// Auto-hide a hide could not set is tried again this often while it is still to do (`try_autohide`).
 const AUTOHIDE_TIMER: usize = 3;
 const AUTOHIDE_MS: u32 = 5000;
@@ -175,6 +177,11 @@ pub(crate) fn start_changed() {
     post_to_thread(START_CHANGED, 0);
 }
 
+/// The app in front may type in another language than the bar shows (input.rs `poll`, on the display poll's thread, which has no COM).
+fn input_changed() {
+    post_to_thread(INPUT_CHANGED, 0);
+}
+
 fn post_to_thread(msg: u32, wparam: usize) -> bool {
     // Only to the thread running now: a window handle kept from before may belong to another app by then.
     if let Some((window, _)) = THREAD.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
@@ -207,6 +214,7 @@ pub(crate) fn stop() {
     start::end(true);
     pins::unwatch();
     badges::unwatch();
+    input::clear();
     tasks::clear();
 }
 
@@ -366,6 +374,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     }
     if msg == START_CHANGED {
         search::retell();
+        return LRESULT(0);
+    }
+    if msg == INPUT_CHANGED {
+        tasks::language_changed();
         return LRESULT(0);
     }
     if msg == REAPPBAR {

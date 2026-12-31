@@ -464,8 +464,6 @@ pub(super) fn on_event(event: u32, hwnd: HWND) {
         }
         FOREGROUND.store(id, Ordering::SeqCst);
         super::tray::on_front(hwnd);
-        // Each thread has its layout: the one in front decides what the bar's input language shows.
-        language_changed();
     }
     let (armed, listed) = TRACK.with_borrow(|t| t.as_ref().map_or((true, false), |t| (t.armed, t.order.contains(&id))));
     if event == EVENT_SYSTEM_FOREGROUND {
@@ -504,8 +502,9 @@ pub(super) fn on_shell(code: u32, hwnd: isize) {
     }
 }
 
-/// The bar's input language is read again (input.rs). Not while `on_timer` holds the list: the next event reads it.
-fn language_changed() {
+/// The bar's input language is read again (input.rs), on the shell hook's word or the display poll's (mod.rs `INPUT_CHANGED`). Not
+/// while `on_timer` holds the list: the next poll reads it.
+pub(super) fn language_changed() {
     if let Some(app) = TRACK.with_borrow(|t| t.as_ref().map(|t| t.app.clone())) {
         input::changed(&app);
     }

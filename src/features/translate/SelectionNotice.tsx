@@ -6,7 +6,7 @@ import { noticeCard } from "../../notch/row/NoticeCard";
 import { t } from "../../i18n";
 import { settings } from "../../settings/store";
 import { openOn } from "../../notch/nav";
-import { SELECTION_TAIL_MS, dismissSelection, pauseSelectionCard, pendingSelection, selectionCard, selectionCardScrollDone, selectionCardScrollMs, selectionCardShownMs, selectionCardTailElapsedMs, selectionCardTailFraction, selectionCardTailStart, selectionPanel, type SelectionCard } from "./card";
+import { SELECTION_TAIL_MS, dismissSelection, pauseSelectionCard, pendingSelection, selectionCard, selectionCardScrollDone, selectionCardScrollMs, selectionCardScrollRuns, selectionCardShownMs, selectionCardTailElapsedMs, selectionCardTailFraction, selectionCardTailStart, selectionPanel, type SelectionCard } from "./card";
 import { pendingFromCard } from "./card";
 import { showOwnCopyNotice } from "../status/store";
 
@@ -44,6 +44,7 @@ export function selectionNotice(card: SelectionCard, max: number) {
       // runs on to its end; then the tail counts down and the card goes (selection.ts).
       onHover: (hovered, id) => pauseSelectionCard(`hover:${id}`, hovered),
       hoverScrolls: true,
+      onScrollRuns: (running) => selectionCardScrollRuns(card.id, card.state, running),
       onScrollDone: selectionCardScrollDone,
       tailMs: SELECTION_TAIL_MS,
       // The tail stands in selection.ts, not in the card's mount: shown again mid-tail, the line

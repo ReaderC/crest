@@ -33,7 +33,7 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
 use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetCursorPos, GetWindowRect, IsIconic, GA_ROOTOWNER};
 
-use super::{reserve, screens, start, tasks};
+use super::{input, reserve, screens, start, tasks};
 use crate::display;
 
 /// "Hide when a window touches it" is on. The notch applies it, as it does the bar's other settings (`taskbar_auto_hide`).
@@ -233,6 +233,7 @@ pub(crate) fn poll(app: &AppHandle, raw: HWND, foreground: HWND) {
         HELD.store(false, Ordering::SeqCst);
         return;
     }
+    input::poll(raw);
     let own = unsafe { GetCurrentProcessId() };
     let seen = SEEN.get().next(Fg::of(foreground, own), pointer_monitor());
     SEEN.set(seen);

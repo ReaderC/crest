@@ -98,19 +98,19 @@ fn running_close(key: HKEY) -> bool {
     r
 }
 
-fn close(key: HKEY) {
+pub(crate) fn close(key: HKEY) {
     unsafe {
         let _ = RegCloseKey(key);
     }
 }
 
-fn open(parent: HKEY, path: &str) -> Option<HKEY> {
+pub(crate) fn open(parent: HKEY, path: &str) -> Option<HKEY> {
     let mut key = HKEY::default();
     let ok = unsafe { RegOpenKeyExW(parent, &HSTRING::from(path), Some(0), KEY_READ, &mut key) } == ERROR_SUCCESS;
     ok.then_some(key)
 }
 
-fn subkeys(key: HKEY) -> Vec<String> {
+pub(crate) fn subkeys(key: HKEY) -> Vec<String> {
     let mut out = Vec::new();
     for i in 0.. {
         let mut buf = [0u16; 512];

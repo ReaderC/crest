@@ -27,6 +27,7 @@ import { stepWallpaper } from "../../wallpapers/store";
 import { stopwatchActions, timerTab } from "../../timer/store";
 import { PREVIEW_CLOSE, PREVIEW_DELAY, bridge, zones as hitZones, type Rect } from "../autoHide";
 import { barFeed } from "../barStores";
+import { startInput } from "../input";
 import { COMPACT_PAD, DRAG_REST, buttonBoxes, shiftMenu, WHEEL_STEP, appState, barArrow, barButtons, buttonAt, buttonIcon, clickAction, cycleKey, numberKey, compactIcon, fitIcon, indicator, insertPinned, labelSpan, launchId, trayIcon, wheelSteps, windowBadge, windowButtons, type BarButton, type BarEdge, type BarItem, type BarKey, type BarShape, type Click, type ClickMods, type Zone } from "../model";
 import { barGap, cornerButtons, groupBoxes, hitBoxes, itemGap, labelRise, tilePlaces, type Box } from "../look";
 import { barMargin, slideBy, toEdge } from "../position";
@@ -57,6 +58,7 @@ import { EjectMenu } from "./EjectMenu";
 import { FolderPanel } from "./FolderPanel";
 import { holdBriefly } from "./hold";
 import { HotspotMenu } from "./HotspotMenu";
+import { InputMenu } from "./InputMenu";
 import { Item, barHover, type ItemProps } from "./Item";
 import { markThick } from "../itemLook";
 import { ItemDrop } from "./ItemDrop";
@@ -86,10 +88,10 @@ export const primary = !isNative || getCurrentWebviewWindow().label === "taskbar
 
 /**
  * What a menu lists: an app's right-click menu, an app's windows (as they were when it opened), its window's or its group's, Move to
- * folder's, a folder's own, the Crest menu, the Recycle Bin's, the files opened last, the drives Eject can eject, the hotspot's, or a
- * widget's own.
+ * folder's, a folder's own, the Crest menu, the Recycle Bin's, the files opened last, the drives Eject can eject, the input languages,
+ * the hotspot's, or a widget's own.
  */
-type Menu = { kind: "app" | "list" | "window" | "group" | "move" | "folder"; b: BarButton } | { kind: "crest" } | { kind: "tray" } | { kind: "recycle" } | { kind: "recent" } | { kind: "eject" } | { kind: "hotspot" } | { kind: "widget"; id: PartId };
+type Menu = { kind: "app" | "list" | "window" | "group" | "move" | "folder"; b: BarButton } | { kind: "crest" } | { kind: "tray" } | { kind: "recycle" } | { kind: "recent" } | { kind: "eject" } | { kind: "input" } | { kind: "hotspot" } | { kind: "widget"; id: PartId };
 /** An open menu, the button it opened from (null: a right click beside the buttons) and the span it opens over, CSS px. */
 type OpenMenu = Menu & { anchor: Element | null; x: number; w: number };
 /** The open preview card: the app's button, the span it opens over, CSS px, and whether a rest on the button or a click opened it. */
@@ -317,6 +319,9 @@ export function TaskbarWindow() {
   useEffect(() => {
     if (!hidden.length && panel.get()?.content.kind === "widgets") closePanel();
   }, [hidden.length]);
+  // Followed here, not by its button: in the hidden widgets' panel that one is there only while the panel is open.
+  const inputOn = primary && ZONES.some(([z]) => zones[z].includes("sys:input"));
+  useEffect(() => (inputOn ? startInput() : undefined), [inputOn]);
   // The open folder, and with it gone (ungrouped on another bar, its last app unpinned) its panel.
   const folderId = open?.content.kind === "folder" ? open.content.id : null;
   const folderFocus = open?.content.kind === "folder" ? open.content.focus : undefined;
@@ -930,7 +935,7 @@ export function TaskbarWindow() {
           }}
           dragged={free ? () => false : afterDrag}
           onOpen={
-            sys === "recent" || sys === "eject"
+            sys === "recent" || sys === "eject" || sys === "input"
               ? (anchor) => toggle({ kind: sys }, anchor)
               : sys === "searchbox"
                 ? openSearch
@@ -1153,7 +1158,7 @@ export function TaskbarWindow() {
                     ? t("Papierkorb")
                     : menu.kind === "recent"
                       ? t("Zuletzt geöffnet")
-                      : menu.kind === "eject" || menu.kind === "hotspot"
+                      : menu.kind === "eject" || menu.kind === "input" || menu.kind === "hotspot"
                         ? t(SYS_INFO[menu.kind].label)
                         : menu.kind === "widget"
                           ? t(partInfo[menu.id].label)
@@ -1179,6 +1184,8 @@ export function TaskbarWindow() {
               ) : menu.kind === "eject" ? (
                 // Its answer goes above the button it opened over, as the button's own would.
                 <EjectMenu close={closeMenu} say={(text, failed) => (failed ? setError : setNote)({ key: "sys:eject", text })} />
+              ) : menu.kind === "input" ? (
+                <InputMenu close={closeMenu} fail={(text) => setError({ key: "sys:input", text })} />
               ) : menu.kind === "hotspot" ? (
                 <HotspotMenu close={closeMenu} />
               ) : menu.kind === "widget" ? (

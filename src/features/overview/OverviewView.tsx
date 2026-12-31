@@ -11,7 +11,8 @@ import { findTab } from "../../notch/tabs";
 import { togglePresentation, usePresenting } from "../privacy/store";
 import { media, useNowPlaying } from "../../platform/media";
 import { systemControls, type FocusState } from "../../platform/services";
-import { MIXER_MAX_ROWS, MIXER_ROW } from "../now-playing/Mixer";
+import { MIXER_MAX_ROWS, MIXER_ROW, MixerList, useMixer } from "../now-playing/Mixer";
+import { overviewDrawerRows, toggleOverviewDrawer, type OverviewDrawer } from "../now-playing/mixerModel";
 import { discordToolOn, useDiscordCall } from "../discord/store";
 import { Equalizer } from "../now-playing/Equalizer";
 import { ARTWORK_LAYOUT_ID, PlayPauseIcon } from "../now-playing/NowPlayingView";
@@ -50,9 +51,25 @@ export function OverviewView() {
   // `parts`: which parts show (parts.ts, Settings > Tools); a hidden one reads nothing, and the size getter (tabs.ts) leaves out its row.
   const { quotes, search, overview: parts, overviewPowerButtons } = settings.use().productivity;
 
-  const { outputs, listOpen: listWanted, device, toggle, pick } = useOutputs(parts.volume);
-  // The output list hangs from the volume tile.
+  const { outputs, listOpen: listWanted, device, toggle, close: closeOutputs, pick } = useOutputs(parts.volume);
+  const [mixerOpen, setMixerOpen] = useState(false);
+  // Both drawers hang from the volume tile, never open at the same time.
   const listOpen = listWanted && parts.volume;
+  const mixerActive = mixerOpen && parts.volume && !isMac;
+  const drawer: OverviewDrawer = listOpen ? "outputs" : mixerActive ? "mixer" : null;
+  const toggleOutputs = () => {
+    const next = toggleOverviewDrawer(drawer, "outputs");
+    setMixerOpen(next === "mixer");
+    if (next === "outputs") toggle();
+    else closeOutputs();
+  };
+  const toggleMixer = () => {
+    const next = toggleOverviewDrawer(drawer, "mixer");
+    closeOutputs();
+    setMixerOpen(next === "mixer");
+  };
+  // Only reads/polls WASAPI/PipeWire while the mixer drawer is actually open.
+  const mix = useMixer(mixerActive, undefined, mixerActive);
   const { bright, setBright, busy, hold } = useBrightness(parts.brightness);
 
   // The open list grows the notch by its rows, like the player menu in Now Playing; the brightness row by its height and gap.
@@ -64,8 +81,22 @@ export function OverviewView() {
   const [bin, reloadBin] = useRecycle(recycleOn);
   // The list gets the rows left under the window's maximum (it scrolls past them).
   const others = (bright !== null ? BRIGHTNESS_ROW : 0) + (quick || scheduled || refused ? CONTROLS_ROW : 0);
-  const rows = listOpen ? Math.max(1, Math.min(MIXER_MAX_ROWS, outputs.length, Math.floor((MAX_SIZE.h - findTab("overview")!.size.h - others - 14) / MIXER_ROW))) : 0;
+  const rows = overviewDrawerRows({
+    // The mixer's drawer waits for its first list: it would open on an empty row and then grow.
+    drawer: drawer === "mixer" && !mix.ready ? null : drawer,
+    outputsCount: outputs.length,
+    mixerAppsCount: mix.apps.length,
+    hasSystem: !!mix.system,
+    baseH: findTab("overview")!.size.h,
+    othersH: others,
+    maxH: MAX_SIZE.h,
+    rowH: MIXER_ROW,
+    maxRows: MIXER_MAX_ROWS,
+  });
   const extra = (rows ? rows * MIXER_ROW + 14 : 0) + others;
+  useEffect(() => {
+    if (!parts.volume && mixerOpen) setMixerOpen(false);
+  }, [parts.volume, mixerOpen]);
   useEffect(() => {
     if (!extra) return requestSize("overview", null);
     const base = findTab("overview")!.size;
@@ -87,10 +118,11 @@ export function OverviewView() {
         <div className="flex gap-2">
           {parts.focus && <FocusTile grow={!parts.volume} />}
           {parts.awake && <AwakeTile grow={!parts.volume} />}
-          {parts.volume && <VolumeTile device={device} open={listOpen} onDevices={toggle} />}
+          {parts.volume && <VolumeTile device={device} open={listOpen} onDevices={toggleOutputs} mixerOpen={mixerActive} onMixer={!isMac ? toggleMixer : undefined} />}
         </div>
       )}
       {listOpen && <OutputList outputs={outputs} rows={rows} onPick={pick} />}
+      {mixerActive && mix.ready && <MixerList data={mix} rows={rows} />}
       {bright !== null && <BrightnessTile level={bright} busy={busy} hold={hold} onLevel={setBright} />}
       {quick && <QuickControls state={quick} reload={reloadQuick} powerButtons={overviewPowerButtons} />}
       {!quick && (scheduled || refused) && (

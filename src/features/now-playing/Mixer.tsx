@@ -68,15 +68,15 @@ export interface MixerData {
 let lastApps: AppVolume[] | null = null;
 let lastSystem: VolumeState | null = null;
 
-/** `polling`: refresh every few seconds (the list is open), starting from the last answers; otherwise it is read once, and again when `player` changes, for the playing app's name. Nothing on a Mac, which has no mixer. */
-export function useMixer(polling: boolean, player?: string): MixerData {
+/** `polling`: refresh every few seconds (the list is open), starting from the last answers; otherwise it is read once, and again when `player` changes, for the playing app's name. `enabled`: false reads nothing at all (Overview while its mixer drawer is closed). Nothing on a Mac, which has no mixer. */
+export function useMixer(polling: boolean, player?: string, enabled = true): MixerData {
   const [apps, setApps] = useState<AppVolume[]>(() => (polling && lastApps) || []);
   const [system, setSystem] = useState<VolumeState | null>(() => (polling ? lastSystem : null));
   const [ready, setReady] = useState(() => polling && lastApps !== null);
   const held = useRef(0);
 
   useEffect(() => {
-    if (isMac) return;
+    if (isMac || !enabled) return;
     let alive = true;
     // A poll that finds nothing new renders nothing: each row would measure its layout again.
     const load = () => {
@@ -102,7 +102,7 @@ export function useMixer(polling: boolean, player?: string): MixerData {
       alive = false;
       clearInterval(id);
     };
-  }, [polling, player]);
+  }, [polling, player, enabled]);
 
   const unmute = (patch: { level?: number; muted?: boolean }) =>
     patch.level !== undefined && patch.level > 0 && patch.muted === undefined ? { ...patch, muted: false } : patch;
@@ -274,8 +274,10 @@ type Item = { key: string; name: string; icon: string | null; playing: boolean; 
 /**
  * Full list: the playing app on top, then the system, then every other app with sound.
  * When the playing app changes while the list is open, the rows slide to their new place.
+ * `rows`: fixed maximum visible rows (Overview's drawer, matching OutputList's sizing); omitted, fills the flex parent (Now Playing, taskbar).
+ * `topGap`: false hides the top separator when the mixer is the whole view (idle Now Playing).
  */
-export function MixerList({ data }: { data: MixerData }) {
+export function MixerList({ data, rows, topGap = true }: { data: MixerData; rows?: number; topGap?: boolean }) {
   const sys = data.system;
   const items: Item[] = data.apps.map((a) => ({
     key: a.id,
@@ -291,15 +293,19 @@ export function MixerList({ data }: { data: MixerData }) {
   // Stable sort: apps keep Windows' order among themselves.
   items.sort((a, b) => rank(a) - rank(b));
 
+  const bounded = rows !== undefined;
   return (
     <motion.div
-      className="flex min-h-0 flex-1 flex-col"
+      className={bounded ? "flex shrink-0 flex-col" : "flex min-h-0 flex-1 flex-col"}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1, transition: { ...content.enter, delay: 0.06 } }}
       exit={{ opacity: 0, transition: content.exit }}
     >
-      <div className="mx-0.5 mt-2 mb-1.5 h-px shrink-0 bg-separator" />
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 [scrollbar-width:none]">
+      {topGap && <div className={bounded ? "mx-0.5 mb-[3px] h-px shrink-0 bg-separator" : "mx-0.5 mt-2 mb-1.5 h-px shrink-0 bg-separator"} />}
+      <div
+        className={bounded ? "-mx-1 overflow-y-auto px-1 [scrollbar-width:none]" : "-mx-1 min-h-0 flex-1 overflow-y-auto px-1 [scrollbar-width:none]"}
+        style={bounded ? { maxHeight: rows * MIXER_ROW } : undefined}
+      >
         <AnimatePresence initial={false} mode="popLayout">
           {items.map((item, i) => (
             <motion.div key={item.key} layout="position" transition={springs.morph} exit={{ opacity: 0, transition: content.exit }}>

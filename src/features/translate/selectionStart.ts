@@ -14,6 +14,10 @@ export function startTranslateSelection() {
   if (started) return;
   started = true;
   const queue: [string, boolean, string?][] = [];
+  let windowHidden = false;
+  windowShell.onHidden((hidden) => {
+    windowHidden = hidden;
+  });
   let loading = false;
   let loaded: typeof import("./selection") | null = null;
   windowShell.onTranslateSelection((text, password, error) => {
@@ -24,7 +28,7 @@ export function startTranslateSelection() {
     void import("./selection")
       .then((m) => {
         loaded = m;
-        m.startTranslateSelection(queue.splice(0));
+        m.startTranslateSelection(queue.splice(0), windowHidden);
       })
       .catch(() => {
         loading = false;

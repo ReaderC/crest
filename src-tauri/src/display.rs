@@ -781,6 +781,11 @@ pub fn is_hidden(app: &AppHandle) -> bool {
     app.state::<DisplayState>().hidden.load(Ordering::Relaxed)
 }
 
+/// Whether a window rule (such as fullscreen) currently asks to hide the notch.
+pub fn is_rule_hidden(app: &AppHandle) -> bool {
+    app.state::<DisplayState>().rule_hide.load(Ordering::Relaxed)
+}
+
 /// Whether the notch is on screen: in sight, or hidden and out for an alert (`display_alert`).
 pub(crate) fn on_screen(app: &AppHandle) -> bool {
     let state = app.state::<DisplayState>();

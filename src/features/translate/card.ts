@@ -55,6 +55,14 @@ export const SELECTION_TAIL_MS = 4000;
  */
 let scrollDone = false;
 let tailArmed = false;
+/** Card mounts whose marquee is actually running (top edge, overflow, no reduced motion). */
+const cardScrollOwners = new Set<string>();
+const scrollOwner = (card: SelectionCard) => `${card.id}:${card.state}`;
+export function selectionCardScrollRuns(id: number, state: SelectionCard["state"], running: boolean) {
+  const owner = `${id}:${state}`;
+  if (running) cardScrollOwners.add(owner);
+  else cardScrollOwners.delete(owner);
+}
 /** The bottom line's fraction when the tail began (NoticeCard.tsx reports it): a card shown again mid-tail resumes the line from there, not from full. */
 let tailFraction: number | null = null;
 /** Shown time counting the hover stretches the clock holds through: the scroll runs during them, so its progress (and a resume after cover) is measured in this, not in the clock's elapsed. */
@@ -135,7 +143,7 @@ export function pauseSelectionCard(reason: string, paused: boolean) {
     // clock stopped — otherwise the card would sit out the whole hover again after being read.
     // A short card (no scroll, the glance minimum) keeps its held remainder as before.
     const card = selectionCard.get();
-    if (card?.ms && card.ms > SELECTION_TAIL_MS && !scrollDone && ![...cardPauses].some((r) => r.startsWith("hover:"))) {
+    if (card?.ms && card.ms > SELECTION_TAIL_MS && !scrollDone && cardScrollOwners.has(scrollOwner(card)) && ![...cardPauses].some((r) => r.startsWith("hover:"))) {
       cardLeft = Math.max(1000, Math.min(cardLeft, card.ms - selectionCardScrollMs()));
     }
     if (card) armCardTimer(card.id);
@@ -197,6 +205,7 @@ export function showSelectionCard(card: SelectionCard, ms?: number) {
   scrollDone = false;
   tailArmed = false;
   tailFraction = null;
+  cardScrollOwners.clear();
   scrollShownBase = 0;
   scrollSince = cardShownBy.size > 0 ? Date.now() : 0;
   selectionCard.set({ ...card, ms });
@@ -211,6 +220,7 @@ export function clearSelectionCard(id: number) {
   scrollDone = false;
   tailArmed = false;
   tailFraction = null;
+  cardScrollOwners.clear();
   selectionCard.set(null);
 }
 
@@ -233,6 +243,7 @@ export function dismissSelection() {
   scrollDone = false;
   tailArmed = false;
   tailFraction = null;
+  cardScrollOwners.clear();
   if (card?.state === "busy") cancelRun?.();
   selectionCard.set(null);
 }

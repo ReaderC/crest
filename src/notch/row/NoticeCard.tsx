@@ -68,6 +68,8 @@ export interface CardSpec {
    * holds clock and line as before. Other cards leave this unset and rest whole.
    */
   hoverScrolls?: boolean;
+  /** Reports whether this mount's marquee is actually running, for the clock owner to know. */
+  onScrollRuns?: (running: boolean) => void;
   /** The scroll reached its end; answers whether the tail now stands, for the line to enter it. */
   onScrollDone?: () => boolean | void;
   /** The tail after the scroll ends under the pointer, for the bottom line; the clock's owner times the same. */
@@ -101,10 +103,15 @@ export function tintOf(hue: Hue): string {
   return HUE_PALETTE[hue][0];
 }
 
-/** The scrolling line: it stops while the pointer is on the card (unless the card's scroll runs on under it, hoverScrolls), and a text to be read has its whole text as a tooltip. */
-function CardText({ text, textWidth, width, read, speed, busy, paused, stay, elapsedMs }: { text: string; textWidth: number; width: number; read: boolean; speed?: number; busy?: boolean; paused: boolean; stay?: boolean; elapsedMs?: number }) {
+/** The scrolling line: it stops while the pointer is on the text itself (unless the card's scroll runs on under it, hoverScrolls), and a text to be read has its whole text as a tooltip. */
+function CardText({ text, textWidth, width, read, speed, busy, paused, stay, elapsedMs, onHover }: { text: string; textWidth: number; width: number; read: boolean; speed?: number; busy?: boolean; paused: boolean; stay?: boolean; elapsedMs?: number; onHover: (hovered: boolean) => void }) {
   return (
-    <span className="flex h-[15px] items-center text-label-2" title={read ? text : undefined}>
+    <span
+      className="flex h-[15px] items-center text-label-2"
+      title={read ? text : undefined}
+      onPointerEnter={() => onHover(true)}
+      onPointerLeave={() => onHover(false)}
+    >
       {/* Busy, the text's box shrinks to the text itself when it fits, so the dots sit right after it instead of
           at the far edge of a column the title stretched; a text too wide still gets the whole room to scroll in. */}
       <Marquee text={text} textWidth={textWidth} width={busy ? Math.min(textWidth, width - DOTS_W) : width} paused={paused} once={!read} stay={stay} speed={speed} startAt={(elapsedMs ?? 0) / 1000} className="text-caption font-medium text-label-2" />
@@ -206,10 +213,10 @@ function ScrollLifetimeLine({ tint, lifetimeMs, clockElapsedMs, scrollElapsedMs,
   const enterAt = (now: number) => (tailElapsedMs !== null ? 1 : Math.min(1, (scrollElapsedMs + now - mountAt.current) / 620));
   const [fraction, setFraction] = useState(() => cardLineFraction(segment, 0) * enterAt(mountAt.current));
   const prevHovered = useRef(false);
-  // The clock's elapsed as this mount can follow it: from the owner's figure at mount, advancing
-  // only while the pointer is off the card (hover holds the clock, the scroll runs on).
-  const clockAtMount = useRef(clockElapsedMs);
-  const clockAdvanced = useRef(0);
+  // The remaining clock mirrored from card.ts: advancing only while the pointer is off the card,
+  // and on unhover before the scroll ends capped against the scroll's elapsed (which includes hover)
+  // so the bottom line expires at the same moment as the card timer.
+  const clockLeft = useRef(Math.max(0, lifetimeMs - clockElapsedMs));
   const clockSince = useRef(mountAt.current);
   const prevTail = useRef(tailActive);
   const onTailStartRef = useRef(onTailStart);
@@ -225,15 +232,18 @@ function ScrollLifetimeLine({ tint, lifetimeMs, clockElapsedMs, scrollElapsedMs,
       onTailStartRef.current?.(next.fraction);
       setSegment({ ...next, startedAt: now });
     } else if (!tailActive && hovered !== prevHovered.current) {
-      if (!prevHovered.current) clockAdvanced.current += now - clockSince.current;
+      if (!prevHovered.current) clockLeft.current = Math.max(0, clockLeft.current - (now - clockSince.current));
       clockSince.current = now;
       if (hovered) {
         setSegment({ ...freezeCardLine(current, elapsed), startedAt: now });
       } else if (!scrollDone) {
-        // What is left until the card goes, by the clock's elapsed (hover left out), with the
-        // owner's same one-second floor.
-        const clockElapsedNow = clockAtMount.current + clockAdvanced.current;
-        setSegment({ ...resumeCardLine(current, elapsed, Math.max(1000, lifetimeMs - clockElapsedNow)), startedAt: now });
+        // Mirror card.ts: only cap the remaining life by the scroll's progress when the card
+        // exceeds the tail length, so a 4000 ms scrolling card stays in lockstep with cardLeft.
+        if (lifetimeMs > tailMs) {
+          const scrollElapsedNow = scrollElapsedMs + (now - mountAt.current);
+          clockLeft.current = Math.max(1000, Math.min(clockLeft.current, lifetimeMs - scrollElapsedNow));
+        }
+        setSegment({ ...resumeCardLine(current, elapsed, clockLeft.current), startedAt: now });
       }
     }
     prevTail.current = tailActive;
@@ -289,9 +299,6 @@ function ScrollLifetimeLine({ tint, lifetimeMs, clockElapsedMs, scrollElapsedMs,
 
 function CardBody({ spec, column, textW, tint }: { spec: CardSpec; column: number; textW: number; tint: string }) {
   const [hovered, setHovered] = useState(false);
-  // The scrolling text rests only under the pointer on the text itself, as it always
-  // did: hovering a card's buttons (an agent question's answers) must not stop it.
-  // The whole-card hover above is for a card's own clock (onHover), nothing else.
   const [textHovered, setTextHovered] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   const id = useId();
@@ -299,10 +306,16 @@ function CardBody({ spec, column, textW, tint }: { spec: CardSpec; column: numbe
   onHover.current = spec.onHover;
   const onScrollDone = useRef(spec.onScrollDone);
   onScrollDone.current = spec.onScrollDone;
+  const onScrollRuns = useRef(spec.onScrollRuns);
+  onScrollRuns.current = spec.onScrollRuns;
   const still = useStill();
   // The scroll runs on under the pointer only where the card asks for it and there is a scroll to
   // run: a text that fits, or reduced motion, holds clock and line under the pointer as before.
   const scrolling = !!spec.hoverScrolls && !!spec.text && textW > column + 0.5 && !still;
+  useEffect(() => {
+    onScrollRuns.current?.(scrolling);
+    return () => onScrollRuns.current?.(false);
+  }, [scrolling]);
   const scrollElapsedAtMount = useRef(spec.scrollElapsedMs ?? spec.elapsedMs ?? 0);
   // One marquee lap (cycles.ts: 1.5 s rest, the overflow at the card's speed, 1.5 s rest).
   const periodMs = 3000 + ((textW - column) / (spec.speed ?? 24)) * 1000;
@@ -363,11 +376,9 @@ function CardBody({ spec, column, textW, tint }: { spec: CardSpec; column: numbe
         <span
           className="flex min-w-0 flex-col justify-center"
           style={{ width: column }}
-          onPointerEnter={() => setTextHovered(true)}
-          onPointerLeave={() => setTextHovered(false)}
         >
           <span dir="auto" className="truncate text-footnote font-semibold text-label">{spec.title}</span>
-          {spec.text && <CardText text={spec.text} textWidth={textW} width={column} read={!!spec.read} speed={spec.speed} busy={spec.busy} paused={spec.hoverScrolls ? false : textHovered} stay={!!spec.hoverScrolls} elapsedMs={spec.scrollElapsedMs ?? spec.elapsedMs} />}
+          {spec.text && <CardText text={spec.text} textWidth={textW} width={column} read={!!spec.read} speed={spec.speed} busy={spec.busy} paused={spec.hoverScrolls ? false : textHovered} stay={!!spec.hoverScrolls} elapsedMs={spec.scrollElapsedMs ?? spec.elapsedMs} onHover={setTextHovered} />}
         </span>
       </button>
       {spec.actions && <span className="flex shrink-0 items-center gap-1.5">{spec.actions}</span>}

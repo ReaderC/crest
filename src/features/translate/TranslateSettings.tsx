@@ -11,12 +11,14 @@ import { LANGS } from "./logic";
 
 /**
  * Settings > Tools: the Translate tool's target language, DeepL API key (#207), the provider set in
- * Ask, and the selection shortcut. Always shown: translating the selection by shortcut uses the same
- * settings with the tool itself off. The engines keep their order — DeepL first when on with a key,
+ * Ask, and the selection shortcut. Shown with the tool itself off too, as translating the selection
+ * by shortcut uses the same settings; on macOS and Linux there is no shortcut, so with the tool
+ * off the group has nothing to do and stays away. The engines keep their order: DeepL first when on with a key,
  * then the local models, then the Ask provider.
  */
 export function TranslateSettings() {
   const s = settings.use();
+  if (noWinApis && !s.tools.some((x) => x.id === "translate" && x.enabled)) return null;
   const names = new Intl.DisplayNames([lang()], { type: "language" });
   const nameOf = (code: string) => {
     const name = names.of(code) ?? code;
@@ -63,7 +65,7 @@ export function TranslateSettings() {
         <Row
           icon="visibility"
           label={t("Auswahl lesen")}
-          hint={t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt — außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren.")}
+          hint={t("Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt, außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren.")}
         >
           <Switch label={t("Auswahl direkt lesen")} checked={s.translate.uia} onChange={(uia) => set({ uia })} />
         </Row>

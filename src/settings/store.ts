@@ -159,6 +159,8 @@ export interface Settings {
     closedRoman: boolean;
     /** The Music tool's whole panel shows the cover behind it, blurred and darkened (NowPlayingView CoverBackdrop). */
     coverBackground: boolean;
+    /** Show the per-app volume mixer directly in the Music tool when nothing is playing (off by default, Windows and Linux). */
+    mixerWhenIdle: boolean;
     /** The closed notch's lyric line translated instead of as sung, where the song has a translation. */
     closedTranslation: boolean;
     /** Show the original line smaller directly under the translated line in the closed notch (#211). */
@@ -282,6 +284,7 @@ const defaults: Settings = {
     lyricRoman: false,
     closedRoman: false,
     coverBackground: false,
+    mixerWhenIdle: false,
     closedTranslation: false,
     closedTranslationOriginal: false,
     offlineTranslation: false,
@@ -430,7 +433,7 @@ function migrate({ language: _old, fullscreenClick: legacyFullscreenClick, ...s 
       overviewPowerButtons: normalizeOverviewPowerButtons(s.productivity?.overviewPowerButtons),
     },
     terminal: { ...defaults.terminal, ...s.terminal },
-    music: { ...defaults.music, ...s.music, lyricSources: normalizeSources(s.music?.lyricSources), hideWhenPaused: normalizeHideWhenPaused(s.music?.hideWhenPaused) },
+    music: { ...defaults.music, ...s.music, mixerWhenIdle: s.music?.mixerWhenIdle === true, lyricSources: normalizeSources(s.music?.lyricSources), hideWhenPaused: normalizeHideWhenPaused(s.music?.hideWhenPaused) },
     // Coloured icons moved from Hardware (closed-row readings only) to Themes (the whole app).
     themes: normalizeThemeSettings(s.themes, legacyIconColors(s.system)),
     system: (({ iconColors: _moved, ...rest }: Partial<Settings["system"]> & { iconColors?: unknown }) => ({ ...defaults.system, ...rest, interval: normalizeInterval(rest.interval), rowInterval: normalizeRowInterval(rest.rowInterval) }))(s.system ?? {}),

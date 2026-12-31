@@ -8,7 +8,7 @@ import { providerInfo, streamChat } from "../ask/providers";
 import { offlineStatus, translateOffline } from "../now-playing/offlineEngine";
 import { askReady } from "../taskbar/search/understand";
 import { cardMs, cardText, emptySelectionAction, joinLines, linesOf, MAX_CHARS, plan, providerPrompt, runSelection, sourceOf, targetOf } from "./logic";
-import { clearSelectionCard, pendingSelection, selectionCard, setSelectionRunCancel, showSelectionCard, type Via } from "./card";
+import { clearSelectionCard, pendingFromCard, pendingSelection, selectionCard, setSelectionRunCancel, showSelectionCard, type SelectionCard, type Via } from "./card";
 
 /*
  * Translate the selection: the shortcut (shell.rs) reads the text selected in the app in front —
@@ -26,11 +26,20 @@ let nextId = 1;
 let running: { id: number; stop: AbortController } | null = null;
 
 
+/** If the open panel is still waiting untouched on a superseded run, move it to the replacement card so it does not spin forever. */
+function followPending(oldId: number | undefined, next: SelectionCard) {
+  if (oldId === undefined) return;
+  const pending = pendingSelection.get();
+  if (pending?.id === oldId && !pending.text && !pending.stale && !pending.error)
+    pendingSelection.set(pendingFromCard(next));
+}
+
 /**
  * Start a selection translation, aborting the one before it. The busy card goes up at once; the
  * notch only draws it while closed.
  */
 function beginTranslateRun(source: string): { id: number; stop: AbortController } {
+  const prevId = running?.id;
   running?.stop.abort();
   const id = nextId++;
   const stop = new AbortController();
@@ -41,7 +50,9 @@ function beginTranslateRun(source: string): { id: number; stop: AbortController 
       running = null;
     }
   });
-  showSelectionCard({ id, state: "busy", source, text: t("Wird übersetzt …"), truncated: false });
+  const card: SelectionCard = { id, state: "busy", source, text: t("Wird übersetzt …"), truncated: false };
+  followPending(prevId, card);
+  showSelectionCard(card);
   return { id, stop };
 }
 
@@ -64,11 +75,16 @@ function outcomeCard(id: number, source: string, state: "done" | "error", text: 
 function finishTranslateCard(id: number, text: string, via: Via) {
   const card = selectionCard.get();
   if (card?.id !== id || card.state !== "busy") return;
-  // Expanded into the panel while busy: the answer lands there too, unless the source
-  // was edited meanwhile (then it is the panel's own translation to make).
+  // Expanded into the panel while busy: the answer lands there too (unless the source
+  // was edited meanwhile), and the hidden card is cleared so closing the panel does not
+  // pop up a result the user already saw or moved past.
   const pending = pendingSelection.get();
-  if (pending?.id === id && pending.source === card.source && !pending.text && !pending.stale && !pending.error)
-    pendingSelection.set({ ...pending, text, via, stale: false });
+  if (pending?.id === id) {
+    if (pending.source === card.source && !pending.text && !pending.stale && !pending.error)
+      pendingSelection.set({ ...pending, text, via, stale: false });
+    clearSelectionCard(id);
+    return;
+  }
   outcomeCard(id, card.source, "done", text, via);
 }
 
@@ -77,8 +93,12 @@ function failTranslateCard(id: number, text: string) {
   const card = selectionCard.get();
   if (card?.id !== id || card.state !== "busy") return;
   const pending = pendingSelection.get();
-  if (pending?.id === id && pending.source === card.source && !pending.text && !pending.stale && !pending.error)
-    pendingSelection.set({ ...pending, error: text, stale: false });
+  if (pending?.id === id) {
+    if (pending.source === card.source && !pending.text && !pending.stale && !pending.error)
+      pendingSelection.set({ ...pending, error: text, stale: false });
+    clearSelectionCard(id);
+    return;
+  }
   outcomeCard(id, card.source, "error", text);
 }
 
@@ -163,6 +183,10 @@ function emptyNote(password: boolean, error: string | undefined): string {
     return tool
       ? t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
       : t("Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
+  if (error === "private")
+    return tool
+      ? t("Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
+      : t("Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen");
   if (error === "unconfirmed")
     return tool
       ? t("Nicht gelesen: ob das ein Passwortfeld ist, ließ sich nicht sicher feststellen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen")
@@ -185,7 +209,7 @@ let pressHandler: ((text: string, password: boolean, error?: string) => void) | 
 export function pressTranslateSelection(text: string, password: boolean, error?: string) {
   pressHandler?.(text, password, error);
 }
-export function startTranslateSelection(first: [string, boolean, string?][] = []) {
+export function startTranslateSelection(first: [string, boolean, string?][] = [], initialHidden = false) {
   if (started) return;
   started = true;
   // A hidden notch stays hidden for this, as it does for a notice that waits for an answer: the press
@@ -194,14 +218,36 @@ export function startTranslateSelection(first: [string, boolean, string?][] = []
   // with the panel opened over it is visible and answers. The one standing exception is the notch
   // switched off with its alerts wanted (alertsRevealNow), where the card comes out as an alert like
   // the others — but not under a hide rule, where the row never renders it and it would queue stale.
-  // Rust has already read the selection by the time this runs; dropping it here keeps the text from
-  // going to an engine nobody will see answer.
-  let windowHidden = false;
+  // Rust has already decided before reading (shell.rs); this also waits for the initial screen rule
+  // so queued first presses are not judged against a default "normal".
+  let windowHidden = initialHidden;
   let screenHidden = false;
+  let screenReady = false;
+  const waiting: [string, boolean, string?][] = [...first];
+  const drain = () => {
+    while (waiting.length) {
+      const [text, password, error] = waiting.shift()!;
+      handlePress(text, password, error);
+    }
+  };
+  const onScreen = (behavior: string) => {
+    screenHidden = behavior === "hide";
+    if (!screenReady) {
+      screenReady = true;
+      drain();
+    }
+  };
   windowShell.onHidden((hidden) => (windowHidden = hidden));
-  windowShell.onScreen((behavior) => (screenHidden = behavior === "hide"));
-  void windowShell.screen().then((behavior) => (screenHidden = behavior === "hide"));
-  const onPress = (text: string, password: boolean, error?: string) => {
+  windowShell.onScreen(onScreen);
+  void windowShell.screen().then(
+    (behavior) => {
+      if (!screenReady) onScreen(behavior);
+    },
+    () => {
+      if (!screenReady) onScreen("hide");
+    },
+  );
+  const handlePress = (text: string, password: boolean, error?: string) => {
     if (windowHidden && (screenHidden || !alertsRevealNow())) return;
     // Defence in depth: a password refusal never carries text onward, whatever arrived with it.
     const source = password ? "" : text.trim();
@@ -209,8 +255,14 @@ export function startTranslateSelection(first: [string, boolean, string?][] = []
       const action = emptySelectionAction(selectionCard.get()?.state ?? null, password || !!error);
       if (action === "ignore") return;
       if (action === "supersede" && running) {
+        const prevId = running.id;
         running.stop.abort();
         running = null;
+        const id = nextId++;
+        const note = emptyNote(password, error);
+        const card: SelectionCard = { id, state: "error", source: "", text: note, truncated: false };
+        followPending(prevId, card);
+        return showSelectionCard(card, cardMs(note, settings.get().translate.cardSpeed));
       }
       const id = nextId++;
       const note = emptyNote(password, error);
@@ -221,6 +273,12 @@ export function startTranslateSelection(first: [string, boolean, string?][] = []
     const { id, stop } = beginTranslateRun(source);
     void translate(id, source, stop);
   };
+  const onPress = (text: string, password: boolean, error?: string) => {
+    if (!screenReady) {
+      waiting.push([text, password, error]);
+      return;
+    }
+    handlePress(text, password, error);
+  };
   pressHandler = onPress;
-  for (const [text, password, error] of first) onPress(text, password, error);
 }

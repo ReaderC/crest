@@ -274,6 +274,51 @@ test("tonight, evening, afternoon, morning", () => {
   none(["tonight", "stasera"], at(2026, 11, 4, 23, 30));
 });
 
+test("midnight of an evening is the one that ends it", () => {
+  const tonight = at(2026, 11, 5, 0);
+  table([
+    ["party tonight at 12", tonight],
+    ["at 12 tonight", tonight],
+    ["tonight 12:30", at(2026, 11, 5, 0, 30)],
+    ["tonight 12am", tonight],
+    ["tonight at midnight", tonight],
+    ["this evening at 12", tonight],
+    ["stasera alle 12", tonight],
+    ["stasera alle mezzanotte", tonight],
+    ["tomorrow night at 12", at(2026, 11, 6, 0)],
+    ["tomorrow night at midnight", at(2026, 11, 6, 0)],
+    ["domani sera alle 12", at(2026, 11, 6, 0)],
+    ["friday night at 12", at(2026, 11, 7, 0)],
+    ["2 dec evening at 12", at(2026, 12, 3, 0)],
+    ["31 dec evening at 12", at(2027, 1, 1, 0)],
+    ["end of the month evening at 12", at(2026, 12, 1, 0)],
+    // Noon when it says so, or when the day part is not an evening.
+    ["tonight 12pm", at(2026, 11, 4, 12)],
+    ["this afternoon at 12", at(2026, 11, 4, 12)],
+    ["tomorrow morning at 12", at(2026, 11, 5, 12)],
+    ["tomorrow at 12", at(2026, 11, 5, 12)],
+  ]);
+  // Late in the evening it is still ahead, on a weekday named today too.
+  table([["tonight at 12", tonight], ["wednesday night at 12", tonight]], at(2026, 11, 4, 22));
+  // Just after midnight "tonight" is the night still going on, while its time is ahead.
+  const soon = at(2026, 11, 4, 0, 30);
+  table(
+    [
+      ["tonight 12:30am", soon],
+      ["tonight 12:30", soon],
+      ["tonight 00:30", soon],
+      ["stasera alle 00:30", soon],
+      ["tonight 0:05", at(2026, 11, 5, 0, 5)],
+      ["tonight at 12", tonight],
+      ["tomorrow night 0:30", at(2026, 11, 6, 0, 30)],
+      // A named day is that day's own evening.
+      ["wednesday night 0:30", at(2026, 11, 5, 0, 30)],
+    ],
+    at(2026, 11, 4, 0, 10),
+  );
+  none(["31 apr evening at 12"]);
+});
+
 test("today and tomorrow with the default time", () => {
   const early = at(2026, 11, 4, 7, 0);
   assert.equal(due("today", early), at(2026, 11, 4, 9));

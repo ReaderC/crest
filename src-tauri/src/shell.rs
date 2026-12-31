@@ -54,6 +54,10 @@ struct Bound {
     /// is off and its alerts are wanted, and no hide rule is in force (the page judges
     /// both, as only it holds the settings). Without it a hidden notch reads nothing.
     translate_alerts: bool,
+    /// Whether presentation mode is on: the selection shortcut then does nothing,
+    /// decided before anything is read, as Find does. The page judges it, as only
+    /// it holds the settings and the screen-sharing state.
+    translate_presenting: bool,
     /// The tools' own shortcuts and the tool id each opens.
     tools: Vec<(Shortcut, String)>,
     /// The launcher's Alt+N keys and the app id each opens.
@@ -93,6 +97,9 @@ pub struct HotkeyConfig {
     /// A hidden notch answers with a card (see Bound::translate_alerts).
     #[serde(default)]
     translate_alerts: bool,
+    /// Presentation mode is on (see Bound::translate_presenting).
+    #[serde(default)]
+    translate_presenting: bool,
     /// Optional like `mic`: the tools whose shortcut the frontend found free, in dock order.
     #[serde(default)]
     tools: Vec<ToolKey>,
@@ -217,6 +224,7 @@ pub async fn hotkeys_apply(config: HotkeyConfig, app: AppHandle, state: State<'_
     (b.open, b.hide, b.resize, b.find, b.mic, b.search, b.todo_done, b.translate_selection, b.tools) = (open, hide, resize, find, mic, search, todo_done, translate_selection, tools);
     b.translate_uia = config.translate_uia;
     b.translate_alerts = config.translate_alerts;
+    b.translate_presenting = config.translate_presenting;
     Ok(status)
 }
 
@@ -287,11 +295,15 @@ pub enum Action {
     Search,
     /// Translate the selection: whether it may be read directly (clipboard.rs), and
     /// whether a hidden notch still answers with a card.
-    TranslateSelection { uia: bool, alerts: bool },
+    TranslateSelection { uia: bool, alerts: bool, presenting: bool },
     TodoDone,
     Tool(String),
     Launch(String),
     Bar(String),
+}
+
+fn selection_allowed(app: &AppHandle, alerts: bool, presenting: bool) -> bool {
+    !presenting && (!display::is_hidden(app) || (alerts && !display::is_rule_hidden(app)))
 }
 
 /// For the global-shortcut plugin's handler.
@@ -318,14 +330,16 @@ pub fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
             .or_else(|| b.find.is_some_and(|s| s.id() == id).then_some(Action::Find))
             .or_else(|| b.mic.is_some_and(|s| s.id() == id).then_some(Action::Mic))
             .or_else(|| b.search.is_some_and(|s| s.id() == id).then_some(Action::Search))
-            .or_else(|| b.translate_selection.is_some_and(|s| s.id() == id).then_some(Action::TranslateSelection { uia: b.translate_uia, alerts: b.translate_alerts }))
+            .or_else(|| b.translate_selection.is_some_and(|s| s.id() == id).then_some(Action::TranslateSelection { uia: b.translate_uia, alerts: b.translate_alerts, presenting: b.translate_presenting }))
             .or_else(|| b.todo_done.is_some_and(|s| s.id() == id).then_some(Action::TodoDone))
             .or_else(|| b.tools.iter().find(|(s, _)| s.id() == id).map(|(_, tool)| Action::Tool(tool.clone())))
     };
     match action {
-        Some(Action::TranslateSelection { .. }) if pressed => {
+        Some(Action::TranslateSelection { alerts, presenting, .. }) if pressed => {
             #[cfg(windows)]
-            crate::clipboard::mask_alt();
+            if selection_allowed(app, alerts, presenting) {
+                crate::clipboard::mask_alt();
+            }
         }
         Some(action) if pressed || matches!(action, Action::TranslateSelection { .. }) => run(app, action),
         _ => {}
@@ -400,12 +414,13 @@ pub fn run(app: &AppHandle, action: Action) {
             #[cfg(windows)]
             crate::taskbar::keys::pressed(app, "search");
         }
-        Action::TranslateSelection { uia, alerts } => {
+        Action::TranslateSelection { uia, alerts, presenting } => {
             // A hidden notch does nothing, decided here before anything is read or
             // copied: the page dropping the result afterwards would still have read
             // the selection. The one exception is the notch switched off with its
             // alerts wanted, where the card comes out as an alert (`alerts`).
-            if display::is_hidden(app) && !alerts {
+            // Presentation mode stops it the same way, before reading, as Find does.
+            if !selection_allowed(app, alerts, presenting) {
                 return;
             }
             // Copying the selection waits on the app in front: not on the thread that handles the key.

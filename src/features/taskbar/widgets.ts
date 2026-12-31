@@ -5,7 +5,7 @@ import { PART_IDS, partTool, type PartId } from "../../notch/row/parts.ts";
 import { ICON, SYS_IDS, TASKBAR_DEFAULTS, TOOL_BUTTONS, WIDGET_VARIANTS, fitIcon, isObj, variantOf, type BarItem, type SysId, type SysItem, type TaskbarSettings, type ToolItem, type WidgetVariants, type Zone } from "./model.ts";
 import { opensInBar } from "./panelModel.ts";
 import type { BarLook } from "./look.ts";
-import type { PrivacyState } from "../../platform/services.ts";
+import type { InputChoice, PrivacyState } from "../../platform/services.ts";
 
 /** What the settings take off the bar and put back like a widget: the widgets, the tray, Stato, the Crest button, the tool buttons and Windows' buttons. */
 export type Removable = PartId | "tray" | "status" | "crest" | ToolItem | SysItem;
@@ -51,6 +51,26 @@ export function methodShort(name: string): string {
   s = s.replace(METHOD_VENDOR, "") || s;
   const latin = /^[A-Za-z0-9]+/.exec(s);
   return latin ? latin[0].slice(0, 3).toUpperCase() : Array.from(s.replace(/\s/g, "")).slice(0, 2).join("");
+}
+
+/**
+ * A row of the input language's menu, in Crest's language: "English (United Kingdom)", or with the region's code alone before the name
+ * Rust gives an input method or one of a language's layouts ("Chinese (CN) · Microsoft Pinyin"), which then stays in sight.
+ */
+export function inputName({ locale, name }: InputChoice, lang: string): string {
+  // Windows writes a sort order into some names ("es-ES_tradnl"), which Intl refuses.
+  const code = locale.split("_")[0];
+  let language = code;
+  try {
+    const names = new Intl.DisplayNames([lang], { type: "language", languageDisplay: "standard" });
+    const tag = new Intl.Locale(code);
+    language = names.of(name ? tag.language : code) ?? code;
+    if (name && tag.region) language += ` (${tag.region})`;
+  } catch {
+    // Any other name Intl refuses is shown as Windows writes it.
+  }
+  language = language.charAt(0).toLocaleUpperCase(lang) + language.slice(1);
+  return name ? `${language} · ${name}` : language;
 }
 
 /** What the privacy button shows, in Windows' order. */

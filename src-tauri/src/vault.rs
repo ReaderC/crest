@@ -142,6 +142,8 @@ pub struct VaultState {
     hello_key: Mutex<Option<[u8; 32]>>,
     /// A Hello setup is waiting for its prompt. A second one would replace the TPM key the first sealed with.
     enabling: AtomicBool,
+    /// Windows is locked, as `follow_session` last heard.
+    session_locked: AtomicBool,
 }
 
 /// Clears `enabling` on every way out of `vault_hello_enable`.
@@ -396,6 +398,15 @@ pub fn vault_lock(state: State<'_, VaultState>) {
     // Behind a save or unlock still under way, as on the main thread before, so a lock right after an unlock is not undone by it.
     let _guard = state.lock.lock().unwrap();
     lock(&state);
+}
+
+/// Windows locks or unlocks (sysevents.rs): the vault closes with it, whether or not its page is left. On the way back too, as a
+/// Windows Hello prompt answered just before the lock opens it behind that.
+pub(crate) fn follow_session(state: &VaultState, locked: bool) {
+    if state.session_locked.swap(locked, Ordering::SeqCst) != locked {
+        let _guard = state.lock.lock().unwrap();
+        lock(state);
+    }
 }
 
 /// Leaves the backup that waits for its passphrase, which is still encrypted: the notch locks as its Vault closes, while the
@@ -1268,6 +1279,23 @@ mod tests {
         lock(&state);
         assert!(state.unlocked_until.lock().unwrap().is_none() && state.hello_key.lock().unwrap().is_none());
         assert_eq!(state.pending_import.lock().unwrap().as_deref(), Some("backup"));
+    }
+
+    #[test]
+    fn the_vault_closes_when_windows_locks_and_again_on_the_way_back() {
+        let state = VaultState::default();
+        let open = || *state.unlocked_until.lock().unwrap() = Some(Instant::now() + UNLOCK_IDLE);
+        open();
+        follow_session(&state, true);
+        assert!(!is_unlocked(&state));
+        // A Windows Hello prompt answered just as the lock came opens it behind that.
+        open();
+        follow_session(&state, false);
+        assert!(!is_unlocked(&state));
+        // The screen going off or a remote client is no lock.
+        open();
+        follow_session(&state, false);
+        assert!(is_unlocked(&state));
     }
 
     #[test]

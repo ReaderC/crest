@@ -2308,7 +2308,7 @@
 "Übersetzen": "翻譯",
 "Übersetzung fehlgeschlagen": "翻譯失敗",
 "Wird übersetzt …": "正在翻譯…",
-"Text oder Sprache geändert — Übersetzen drücken": "文字或語言已更改，點擊翻譯",
+"Text oder Sprache geändert, Übersetzen drücken": "文字或語言已更改，點擊翻譯",
 "Zu lang: höchstens {max} Zeichen": "內容過長：最多 {max} 個字元",
 "Der Text ist schon auf {lang}": "此文字已是 {lang}",
 "Sprache nicht erkannt, bitte oben wählen": "無法辨識語言，請在上方選擇",
@@ -2608,7 +2608,7 @@
  "Übersetzung in der Notch": "瀏海中的譯文",
  "Im Terminal wird nicht kopiert, damit Strg+C nichts abbricht. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "終端機中不自動複製，以免 Ctrl+C 中斷正在執行的命令。如需翻譯，請自行複製並貼到翻譯工具",
  "Die Zwischenablage enthält ein Bild oder Dateien; Kopieren würde sie überschreiben, also wurde nicht kopiert. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken": "剪貼簿中是圖片或檔案，複製會將其覆蓋，未自動複製。如需翻譯，請自行複製選取的文字，再次按快捷鍵。",
- "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt — außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren.": "透過 Windows 輔助功能直接讀取，不經過剪貼簿。讀取失敗時改為複製，並還原剪貼簿原有文字——但在終端機中、剪貼簿中是圖片或檔案、或沒有選取文字時不複製。選取的文字可能留在 Windows 剪貼簿歷程記錄中，原有內容的格式會遺失。",
+ "Direkt über die Barrierefreiheit von Windows, ohne die Zwischenablage. Schlägt das fehl, wird kopiert und der alte Zwischenablagetext wiederhergestellt, außer im Terminal, bei einem Bild oder Dateien in der Zwischenablage und wenn nichts markiert ist; dann wird nicht kopiert. Die Auswahl kann dabei in der Windows-Zwischenablagehistorie bleiben, und die Formatierung des bisherigen Inhalts geht verloren.": "透過 Windows 輔助功能直接讀取，不經過剪貼簿。讀取失敗時改為複製，並還原剪貼簿原有文字，但在終端機中、剪貼簿中是圖片或檔案、或沒有選取文字時不複製。選取的文字可能留在 Windows 剪貼簿歷程記錄中，原有內容的格式會遺失。",
  "Nicht voreingestellt: erst ein Kürzel wählen, dann übersetzt es die Auswahl in der geschlossenen Notch, auch bei ausgeschaltetem Werkzeug. Löschen schaltet es aus.": "預設未設定：先選一個快捷鍵，之後它會在關閉的瀏海中翻譯選取文字，翻譯工具關閉時也能用。清除快捷鍵即關閉此功能。",
  "Nichts markiert. Zum Übersetzen Text markieren und das Kürzel erneut drücken": "沒有選取文字。如需翻譯，請先選取文字，再次按快速鍵",
  "Passwortfelder werden nicht gelesen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen": "不自動讀取密碼欄位。如需翻譯，請自行複製，在設定中開啟「翻譯」工具並貼到其中",
@@ -2618,5 +2618,9 @@
  "Ganze Übersetzung im Werkzeug öffnen": "在工具中開啟完整譯文",
  "Im Werkzeug öffnen": "在工具中開啟",
  "Ausgeblendete Symbole von Windows anzeigen": "顯示 Windows 隱藏的圖示",
- "Nicht kopiert: der Inhalt der Zwischenablage würde überschrieben und ließe sich nicht wiederherstellen. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken": "未複製：剪貼簿裡的內容會被覆蓋且無法還原。要翻譯，請自己複製選取的文字，再按一次快速鍵"
+ "Nicht kopiert: der Inhalt der Zwischenablage würde überschrieben und ließe sich nicht wiederherstellen. Zum Übersetzen die Auswahl selbst kopieren und das Kürzel erneut drücken": "未複製：剪貼簿裡的內容會被覆蓋且無法還原。要翻譯，請自己複製選取的文字，再按一次快速鍵",
+ "Lautstärkemixer im Leerlauf anzeigen": "閒置時顯示音量混音器",
+ "Zeigt den Lautstärkemixer im Musik-Tool auch dann, wenn gerade nichts läuft": "即使目前沒有播放任何內容，也在音樂工具中顯示音量混音器",
+ "Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren und im Werkzeug einfügen": "未讀取：應用程式要求不記錄此文字。如需翻譯，請自行複製並貼到翻譯工具",
+ "Nicht gelesen: Die App hat darum gebeten, diesen Text nicht aufzuzeichnen. Zum Übersetzen selbst kopieren, in den Einstellungen das Werkzeug „Übersetzen“ einschalten und dort einfügen": "未讀取：應用程式要求不記錄此文字。如需翻譯，請自行複製，在設定中開啟「翻譯」工具並貼到其中"
 }

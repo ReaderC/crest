@@ -6,8 +6,8 @@ import { taskbar, type InputLang } from "../../platform/services";
 export const inputLang = createStore<InputLang | null>(null);
 
 /**
- * Follows the input language while the bar draws its button; returns the stop. Not in the browser, where the dev sample stands in
- * (dev/barSample.ts).
+ * Follows the input language while its button is on the bar; returns the stop, after which Rust reads nothing either. Not in the
+ * browser, where the dev sample stands in (dev/barSample.ts).
  */
 export function startInput(): () => void {
   if (!isNative) return () => {};
@@ -17,8 +17,11 @@ export function startInput(): () => void {
     inputLang.set(lang);
   });
   // The language before this page listened; a newer one may already be here.
-  void taskbar.input().then((lang) => {
+  void taskbar.input(true).then((lang) => {
     if (!fresh) inputLang.set(lang);
   }, () => {});
-  return off;
+  return () => {
+    off();
+    void taskbar.input(false).catch(() => {});
+  };
 }

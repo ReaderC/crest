@@ -7,6 +7,7 @@ import { settings, updateSettings, type Settings } from "../../settings/store";
 import { hotkeysPaused } from "../launcher/shortcuts";
 import { alertsReveal } from "../../notch/reveal";
 import { fullscreen } from "../system/gaming";
+import { presentingNow, privacy, snoozed } from "../privacy/store";
 import { todoOnBar } from "../taskbar/widgets";
 import { todoActions } from "../todos/store";
 import { conflicts, label, launcherKeys, normalize, toolConflicts, type HotkeyKind } from "./hotkeys";
@@ -32,6 +33,7 @@ export function updateBehavior(patch: Partial<WindowSettings> | ((b: WindowSetti
 }
 
 let lastHotkeys = "";
+let screenKnown = false;
 let applying: Promise<unknown> = Promise.resolve();
 /** While a shortcut is being recorded, none is registered: Windows would take the keys before the page sees them. */
 let paused = false;
@@ -73,9 +75,13 @@ function applyHotkeys() {
   const translateSel = !noWinApis;
   // A hidden notch answers the selection shortcut only as an alert: the notch off with its alerts
   // wanted, and no hide rule in force. Rust decides that before reading (shell.rs), so the page
-  // tells it here, where the settings and the screen rule are.
-  const translateAlerts = screen.get() !== "hide" && alertsReveal(s.behavior, s.taskbar.enabled);
-  const key = `${translateAlerts}|${s.translate.uia}|${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${translateSel ? h.translateSelection : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
+  // tells it here, where the settings and the screen rule are. Stay false until Rust reports the
+  // initial screen rule so a startup hide rule cannot be bypassed by the default "normal".
+  const translateAlerts = screenKnown && screen.get() !== "hide" && alertsReveal(s.behavior, s.taskbar.enabled);
+  // Presentation mode stops the shortcut in Rust before anything is read, as Find
+  // stops in the page; the page tells Rust here, where the presenting state is.
+  const translatePresenting = presentingNow();
+  const key = `${translatePresenting}|${translateAlerts}|${s.translate.uia}|${paused}|${h.open}|${h.hide}|${h.resize}|${h.find}|${h.mic}|${barSearch ? h.search : ""}|${barTodo ? h.todoDone : ""}|${translateSel ? h.translateSelection : ""}|${launcher.join()}|${JSON.stringify(tools)}`;
   if (key === lastHotkeys) return;
   lastHotkeys = key;
   const clash = conflicts(h, launcher);
@@ -92,6 +98,7 @@ function applyHotkeys() {
     translateSelection: translateSel ? send("translateSelection") : "",
     translateUia: translateSel && s.translate.uia,
     translateAlerts: translateSel && translateAlerts,
+    translatePresenting: translateSel && translatePresenting,
     tools: paused ? [] : tools.filter(([id]) => !toolClash[id]).map(([id, keys]) => ({ id, keys })),
     openLabel: label(h.open),
   };
@@ -132,13 +139,31 @@ export function startCrashLog() {
 
 export function startWindowBehavior() {
   startCrashLog();
-  void windowShell.screen().then((b) => screen.set(b));
-  windowShell.onScreen((b) => screen.set(b));
+  const setScreen = (b: ScreenBehavior) => {
+    screenKnown = true;
+    screen.set(b);
+    applyHotkeys();
+  };
+  const readScreen = (retriesLeft: number) => {
+    void windowShell.screen().then(
+      (b) => {
+        if (!screenKnown) setScreen(b);
+      },
+      () => {
+        // Stay fail-closed (screenKnown=false) while unknown; retry once if the initial IPC failed.
+        if (!screenKnown && retriesLeft > 0) window.setTimeout(() => readScreen(retriesLeft - 1), 1000);
+      },
+    );
+  };
+  readScreen(1);
+  windowShell.onScreen(setScreen);
   windowShell.onTodoDoneKey(() => {
     if (!noWinApis && todoOnBar(settings.get().taskbar)) todoActions.doneNext();
   });
   applyHotkeys();
   settings.subscribe(applyHotkeys);
+  privacy.subscribe(applyHotkeys);
+  snoozed.subscribe(applyHotkeys);
   fullscreen.subscribe(applyHotkeys);
   screen.subscribe(applyHotkeys);
   // The desktop let go of the keys it held: register them with the plugin, which the same set of keys would not otherwise cause.

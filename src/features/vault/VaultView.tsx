@@ -22,6 +22,7 @@ import { createStore } from "../../lib/store";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { navigate } from "../../notch/nav";
 import { Button, Empty, Segmented, Skeleton } from "../../ui/controls";
+import { onSessionState } from "../../platform/native";
 import { refreshVault, vault, vaultError, vaultStatus, type VaultCode, type VaultItem, type VaultKind } from "../../platform/vault";
 import { PinEntry, unlockResult } from "./PinEntry";
 import { HelloPrompt } from "./HelloPrompt";
@@ -41,10 +42,13 @@ type Screen = { kind: "list" } | { kind: "password"; item: VaultItem | null; pas
 
 /**
  * Vault: passwords and 2FA codes, encrypted on this PC (src-tauri/src/vault.rs).
- * Leaving the tool or closing the notch locks it again.
+ * Leaving the tool, closing the notch or locking Windows locks it again.
  */
 export function VaultView() {
   const hidden = usePresenting();
+  // Rust closes the vault as Windows locks; a new view then leaves no password, code or open form of the old one on the screen.
+  const [locked, setLocked] = useState(false);
+  useEffect(() => onSessionState((s) => setLocked(s.locked)), []);
   return (
     <AnimatePresence mode="popLayout" initial={false}>
       {hidden ? (
@@ -70,7 +74,7 @@ export function VaultView() {
           animate={{ opacity: 1, transition: content.enter }}
           exit={{ opacity: 0, transition: content.exit }}
         >
-          <VaultContent />
+          <VaultContent key={String(locked)} />
         </motion.div>
       )}
     </AnimatePresence>
